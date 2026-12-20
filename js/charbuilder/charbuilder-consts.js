@@ -6,7 +6,7 @@ export const CHARBUILDER_STEP_PROFICIENCIES = "proficiencies";
 export const CHARBUILDER_STEP_SPELLS = "spells";
 export const CHARBUILDER_STEP_EQUIPMENT = "equipment";
 export const CHARBUILDER_STEP_DETAILS = "details";
-export const CHARBUILDER_STEP_SHEET = "sheet";
+export const CHARBUILDER_STEP_OVERVIEW = "overview";
 
 export const CHARBUILDER_STEPS = [
 	{id: CHARBUILDER_STEP_CLASS, name: "Class", icon: "fa-shield-halved"},
@@ -17,8 +17,13 @@ export const CHARBUILDER_STEPS = [
 	{id: CHARBUILDER_STEP_SPELLS, name: "Spells", icon: "fa-book-sparkles"},
 	{id: CHARBUILDER_STEP_EQUIPMENT, name: "Equipment", icon: "fa-sack"},
 	{id: CHARBUILDER_STEP_DETAILS, name: "Details", icon: "fa-feather"},
-	{id: CHARBUILDER_STEP_SHEET, name: "Character Sheet", icon: "fa-scroll"},
+	{id: CHARBUILDER_STEP_OVERVIEW, name: "Overview", icon: "fa-scroll"},
 ];
+
+/** Step IDs used in old links, mapped to their current IDs. */
+export const CHARBUILDER_STEP_ALIASES = {
+	sheet: CHARBUILDER_STEP_OVERVIEW,
+};
 
 export const CHARBUILDER_STATUS_COMPLETE = "complete";
 export const CHARBUILDER_STATUS_INCOMPLETE = "incomplete";

@@ -11,6 +11,12 @@ export class CharBuilderStepProficiencies extends CharBuilderStepBase {
 			return picks.flat().some(it => it == null);
 		});
 		if (isMissing) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: "Choose your remaining proficiencies."};
+		const {cntChoosable} = summary.getExpertiseMeta();
+		if (cntChoosable) {
+			const profs = summary.getProficiencies();
+			const cntEligible = [...profs.skills].filter(sk => !profs.expertiseFixed.includes(sk)).length;
+			if (profs.expertiseChosen.length < Math.min(cntChoosable, cntEligible)) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: "Choose your expertise."};
+		}
 		if (!this._parent.getClassMetas().length) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: "Choose a class first."};
 		return {status: CHARBUILDER_STATUS_COMPLETE};
 	}
@@ -124,14 +130,23 @@ export class CharBuilderStepProficiencies extends CharBuilderStepBase {
 	}
 
 	_render_getSkillTable () {
-		const summ = this._parent.summary.getSummary();
+		const summary = this._parent.summary;
+		const summ = summary.getSummary();
+		const expertiseMeta = summary.getExpertiseMeta();
+		const {expertiseChosen, expertiseFixed} = summ.proficiencies;
+		const isAtMax = expertiseChosen.length >= expertiseMeta.cntChoosable;
 
 		const rows = Object.entries(summ.skills).map(([skill, meta]) => {
+			const isFixed = expertiseFixed.includes(skill);
 			const cbExpertise = veT`<input type="checkbox" title="Expertise (double proficiency bonus)">`;
 			cbExpertise.checked = meta.isExpertise;
-			if (!meta.isProficient) cbExpertise.disabled = true;
+			cbExpertise.disabled = !meta.isProficient || isFixed || (!meta.isExpertise && isAtMax);
+			if (isFixed) cbExpertise.title = "Expertise granted by a feature";
+			else if (!meta.isProficient) cbExpertise.title = "Expertise requires proficiency in the skill";
+			else if (!meta.isExpertise && isAtMax) cbExpertise.title = expertiseMeta.cntChoosable ? "You have chosen all your expertise; untick another skill first" : "None of your features grant expertise";
 			cbExpertise.vee.onn("change", () => {
-				const cur = new Set(this._state.expertise || []);
+				// Start from the currently-effective picks, dropping any stale picks beyond the limit
+				const cur = new Set(expertiseChosen);
 				if (cbExpertise.checked) cur.add(skill);
 				else cur.delete(skill);
 				this._state.expertise = [...cur];
@@ -142,13 +157,19 @@ export class CharBuilderStepProficiencies extends CharBuilderStepBase {
 				<div class="ve-w-20p ve-text-center">${meta.isProficient ? `<span class="fas fa-circle ve-charbuilder__icn-prof"></span>` : `<span class="far fa-circle ve-muted"></span>`}</div>
 				<div class="ve-col-6">${Renderer.get().render(`{@skill ${skill.toTitleCase()}}`)} <span class="ve-muted ve-small">(${meta.ability.toUpperCase()})</span></div>
 				<div class="ve-col-2 ve-text-center">${CharBuilderUtil.getSignedNumber(meta.bonus)}</div>
-				<label class="ve-col-3 ve-flex-v-center ve-small">${cbExpertise}<span class="ve-ml-1">Expertise</span></label>
+				<label class="ve-col-3 ve-flex-v-center ve-small ${cbExpertise.disabled && !meta.isExpertise ? "ve-muted" : ""}">${cbExpertise}<span class="ve-ml-1">Expertise</span></label>
 			</div>`;
 		});
 
+		const getCntCls = () => expertiseChosen.length === expertiseMeta.cntChoosable ? "text-success" : "text-warning";
+		const htmlExpertise = expertiseMeta.sources.length
+			? `<div class="ve-mb-1"><b>Expertise:</b> ${expertiseMeta.cntChoosable ? `<span class="${getCntCls()}">${expertiseChosen.length}/${expertiseMeta.cntChoosable}</span> chosen` : ""}${expertiseFixed.length ? `${expertiseMeta.cntChoosable ? "; " : ""}always: ${expertiseFixed.map(it => it.toTitleCase()).join(", ")}` : ""} <span class="ve-muted ve-small">(from ${expertiseMeta.sources.map(it => `${it.label}${it.count ? ` ×${it.count}` : ""}`).join(", ")})</span></div>`
+			: `<div class="ve-mb-1 ve-muted ve-small">None of your features or feats grant expertise.</div>`;
+
 		return veT`<div class="ve-flex-col ve-mt-2">
 			${CharBuilderStepBase.getSectionHeader("Skills")}
-			<div class="ve-small ve-muted ve-italic ve-mb-1">Bonuses include your current ability modifiers and proficiency bonus (+${summ.pb}).${summ.isJackOfAllTrades ? " Jack of All Trades is applied to skills you are not proficient in." : ""} Mark Expertise for skills granted it by features such as a Rogue's or Bard's Expertise.</div>
+			<div class="ve-small ve-muted ve-italic ve-mb-1">Bonuses include your current ability modifiers and proficiency bonus (+${summ.pb}).${summ.isJackOfAllTrades ? " Jack of All Trades is applied to skills you are not proficient in." : ""}</div>
+			${htmlExpertise}
 			<div class="ve-flex-col ve-charbuilder__skill-table">${rows}</div>
 		</div>`;
 	}

@@ -1,0 +1,86 @@
+/**
+ * Persistent storage for characters, shared between the Character Builder and Character Sheet pages.
+ *
+ * Each write re-reads the store and changes only the given character, so that several open pages (e.g. a sheet in one
+ * tab and the builder in another) do not overwrite each other's characters.
+ */
+export class CharBuilderStore {
+	static _PAGE = "charbuilder.html";
+	static _KEY = "characters";
+
+	static _KEY_LEGACY_STATGEN = "state";
+	static _PAGE_LEGACY_STATGEN = "statgen.html";
+
+	/** @return {Promise<{activeId: ?string, characters: Object<string, {id: string, name: string, lastModified: number, data: object, meta?: object}>}>} */
+	static async pGet () {
+		const stored = await StorageUtil.pGetForPage(this._KEY, {page: this._PAGE});
+		if (stored?.characters) return stored;
+
+		const out = {activeId: null, characters: {}};
+
+		// Migrate any state from the legacy Stat Generator page
+		const legacy = await StorageUtil.pGetForPage(this._KEY_LEGACY_STATGEN, {page: this._PAGE_LEGACY_STATGEN});
+		if (legacy?.state) {
+			const id = CryptUtil.uid();
+			out.activeId = id;
+			out.characters[id] = {id, name: "Imported from Stat Generator", lastModified: Date.now(), data: {statgen: legacy}};
+			await this._pSet(out);
+		}
+
+		return out;
+	}
+
+	static async _pSet (store) {
+		await StorageUtil.pSetForPage(this._KEY, store, {page: this._PAGE});
+	}
+
+	static async pGetCharacter (id) {
+		const store = await this.pGet();
+		return store.characters[id] || null;
+	}
+
+	/** Create or update a character. */
+	static async pSetCharacter (slot, {isActive = false} = {}) {
+		const store = await this.pGet();
+		store.characters[slot.id] = slot;
+		if (isActive) store.activeId = slot.id;
+		await this._pSet(store);
+		return store;
+	}
+
+	static async pDeleteCharacter (id) {
+		const store = await this.pGet();
+		delete store.characters[id];
+		if (store.activeId === id) store.activeId = null;
+		await this._pSet(store);
+		return store;
+	}
+
+	static async pSetActiveId (id) {
+		const store = await this.pGet();
+		store.activeId = id;
+		await this._pSet(store);
+		return store;
+	}
+
+	static getNewSlot ({name = "New Character", data = null, meta = null} = {}) {
+		return {id: CryptUtil.uid(), name, lastModified: Date.now(), data, meta};
+	}
+
+	static getSortedCharacters (store) {
+		return Object.values(store.characters)
+			.sort((a, b) => SortUtil.ascSort(b.lastModified || 0, a.lastModified || 0) || SortUtil.ascSortLower(a.name || "", b.name || ""));
+	}
+
+	/* -------------------------------------------- */
+
+	static getSheetUrl (id) { return `${UrlUtil.PG_CHARSHEET}#${encodeURIComponent(id)}`; }
+	static getBuilderUrl (stepId = null) { return `${UrlUtil.PG_CHARBUILDER}${stepId ? `#${stepId}` : ""}`; }
+	static getHomeUrl () { return `${UrlUtil.PG_CHARBUILDER}#home`; }
+
+	/** Open a character in the builder, at a given step. */
+	static async pOpenInBuilder (id, stepId = null) {
+		await this.pSetActiveId(id);
+		window.location.href = this.getBuilderUrl(stepId || "class");
+	}
+}

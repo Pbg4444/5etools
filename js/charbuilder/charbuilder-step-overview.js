@@ -2,9 +2,9 @@ import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
 import {CharBuilderFoundry} from "./charbuilder-foundry.js";
-import {CHARBUILDER_STEPS, CHARBUILDER_STEP_SHEET} from "./charbuilder-consts.js";
+import {CHARBUILDER_STEPS, CHARBUILDER_STEP_OVERVIEW} from "./charbuilder-consts.js";
 
-export class CharBuilderStepSheet extends CharBuilderStepBase {
+export class CharBuilderStepOverview extends CharBuilderStepBase {
 	render (wrp) {
 		const s = this._parent.summary.getSummary();
 
@@ -26,7 +26,7 @@ export class CharBuilderStepSheet extends CharBuilderStepBase {
 
 		const btnCopyMd = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Copy a Markdown version of this character sheet"><span class="fas fa-copy"></span> Copy as Markdown</button>`
 			.vee.onn("click", async () => {
-				await MiscUtil.pCopyTextToClipboard(this._getMarkdown(s));
+				await MiscUtil.pCopyTextToClipboard(this.constructor.getMarkdown(s));
 				JqueryUtil.showCopiedEffect(btnCopyMd);
 			});
 
@@ -67,7 +67,7 @@ export class CharBuilderStepSheet extends CharBuilderStepBase {
 
 	_getWarnings () {
 		return CHARBUILDER_STEPS
-			.filter(({id}) => id !== CHARBUILDER_STEP_SHEET)
+			.filter(({id}) => id !== CHARBUILDER_STEP_OVERVIEW)
 			.map(({id, name}) => {
 				const status = this._parent.getStepStatus(id);
 				if (status?.status !== "incomplete") return null;
@@ -321,7 +321,7 @@ export class CharBuilderStepSheet extends CharBuilderStepBase {
 
 	/* -------------------------------------------- */
 
-	_getMarkdown (s) {
+	static getMarkdown (s) {
 		const sign = CharBuilderUtil.getSignedNumber;
 		const lines = [];
 		lines.push(`# ${s.name || "Unnamed Character"}${s.isDeceased ? " (Deceased)" : ""}`);

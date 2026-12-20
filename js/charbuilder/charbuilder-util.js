@@ -144,6 +144,19 @@ export class CharBuilderUtil {
 		return total + hpBonus;
 	}
 
+	/** @return {Array<{faces: number, total: number}>} Hit dice by die size, largest first. */
+	static getHitDicePools (classMetas) {
+		const byFaces = {};
+		(classMetas || []).forEach(({cls, level}) => {
+			const faces = this.getHitDieFaces(cls);
+			if (!faces) return;
+			byFaces[faces] = (byFaces[faces] || 0) + level;
+		});
+		return Object.entries(byFaces)
+			.map(([faces, total]) => ({faces: Number(faces), total}))
+			.sort((a, b) => SortUtil.ascSort(b.faces, a.faces));
+	}
+
 	static getHitDiceSummary (classMetas) {
 		const byFaces = {};
 		(classMetas || []).forEach(({cls, level}) => {
@@ -552,6 +565,8 @@ export class CharBuilderUtil {
 			damage: item.dmg1 ? `${item.dmg1}${dmgBonus ? ` ${dmgBonus > 0 ? "+" : "\u2212"} ${Math.abs(dmgBonus)}` : ""}` : null,
 			damageVersatile: item.dmg2 && props.includes("V") ? `${item.dmg2}${dmgBonus ? ` ${dmgBonus > 0 ? "+" : "\u2212"} ${Math.abs(dmgBonus)}` : ""}` : null,
 			damageType: item.dmgType || null,
+			damageRoll: item.dmg1 ? `${item.dmg1}${dmgBonus ? `${dmgBonus > 0 ? "+" : "-"}${Math.abs(dmgBonus)}` : ""}` : null,
+			damageVersatileRoll: item.dmg2 && props.includes("V") ? `${item.dmg2}${dmgBonus ? `${dmgBonus > 0 ? "+" : "-"}${Math.abs(dmgBonus)}` : ""}` : null,
 		};
 	}
 

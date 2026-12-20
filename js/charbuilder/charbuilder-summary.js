@@ -242,9 +242,90 @@ export class CharBuilderSummary {
 				));
 			});
 
-		const expertise = new Set((this._parent.state.expertise || []).filter(sk => skills.has(sk)));
+		const {cntChoosable, fixed: expertiseFixed} = this.getExpertiseMeta();
+		const expertiseFixedProficient = expertiseFixed.filter(sk => skills.has(sk));
+		const expertiseChosen = this.getChosenExpertise({skills, cntChoosable, fixed: expertiseFixedProficient});
+		const expertise = new Set([...expertiseFixedProficient, ...expertiseChosen]);
 
-		return {saves, skills, expertise, tools, toolsText, languages, armor, weapons, weaponsNorm, armorNorm};
+		// Apply manual changes made on the character sheet
+		const st = this._parent.state;
+		Object.entries(st.skillOverrides || {}).forEach(([skill, val]) => {
+			if (val == null) return;
+			if (val >= 1) skills.add(skill);
+			else skills.delete(skill);
+			if (val >= 2) expertise.add(skill);
+			else expertise.delete(skill);
+		});
+		Object.entries(st.saveOverrides || {}).forEach(([ab, val]) => {
+			if (val == null) return;
+			if (val) saves.add(ab);
+			else saves.delete(ab);
+		});
+
+		return {saves, skills, expertise, expertiseChosen, expertiseFixed: expertiseFixedProficient, tools, toolsText, languages, armor, weapons, weaponsNorm, armorNorm};
+	}
+
+	/** The user's chosen expertise, limited to proficient skills and to the number of expertise picks available. */
+	getChosenExpertise ({skills, cntChoosable, fixed}) {
+		const fixedSet = new Set(fixed);
+		return [...new Set(this._parent.state.expertise || [])]
+			.filter(sk => skills.has(sk) && !fixedSet.has(sk))
+			.slice(0, cntChoosable);
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Expertise
+
+	/**
+	 * Class/subclass features which grant expertise. `count` is the number of skills chosen; `fixed` are skills which
+	 * are always granted expertise.
+	 */
+	static _EXPERTISE_FEATURES = {
+		"expertise": {count: 2},
+		"deft explorer": {count: 1},
+		"scholar": {count: 1},
+		"blessings of knowledge": {count: 2},
+		"survivalist": {count: 0, fixed: ["nature", "survival"]},
+	};
+
+	/**
+	 * @return {{sources: Array<{label: string, count: number, fixed: string[]}>, cntChoosable: number, fixed: string[]}}
+	 */
+	getExpertiseMeta () {
+		const sources = [];
+
+		this._parent.getClassMetas().forEach(meta => {
+			CharBuilderUtil.getFeatures(meta).forEach(({level, entity, isSubclass}) => {
+				const name = (entity.name || "").toLowerCase().trim();
+				const grant = this.constructor._EXPERTISE_FEATURES[name];
+				if (!grant) return;
+				sources.push({
+					label: `${isSubclass && meta.sc ? meta.sc.shortName || meta.sc.name : meta.cls.name} ${level}: ${entity.name}`,
+					count: grant.count,
+					fixed: grant.fixed || [],
+				});
+			});
+		});
+
+		[this._parent.race, this._parent.background, ...this.getFeats().map(({feat}) => feat)]
+			.filter(ent => ent?.expertise?.length)
+			.forEach(ent => {
+				// Use the first set of options, as with other proficiency blocks
+				const [set] = ent.expertise;
+				const fixed = Object.keys(set).filter(k => set[k] === true && Parser.SKILL_TO_ATB_ABV[k]);
+				const count = Number(set.anyProficientSkill || 0) + Number(set.anySkill || 0);
+				if (!count && !fixed.length) return;
+				sources.push({label: ent.name, count, fixed});
+			});
+
+		return {
+			sources,
+			cntChoosable: sources.map(it => it.count).sum(),
+			fixed: [...new Set(sources.flatMap(it => it.fixed))],
+		};
 	}
 
 	// endregion
@@ -465,11 +546,12 @@ export class CharBuilderSummary {
 				const refsChosen = optKey ? (group[optKey] || []).map((ref, ixItem) => ({ref, optKey, ixItem})) : [];
 
 				[...refsAlways, ...refsChosen].forEach(({ref, optKey, ixItem}) => {
-					const typeChoiceUid = this._parent.state.equipTypeChoices?.[this.getEquipTypeChoiceKey(src, ixGroup, optKey, ixItem)];
+					const key = this.getEquipTypeChoiceKey(src, ixGroup, optKey, ixItem);
+					const typeChoiceUid = this._parent.state.equipTypeChoices?.[key];
 					const resolved = this.resolveEquipmentRef(ref, {typeChoiceUid});
 					coinsCp += resolved.coinsCp;
 					if (resolved.kind === "coins") return;
-					entries.push({...resolved, source: src.label});
+					entries.push({...resolved, source: src.label, key});
 				});
 			});
 		});
@@ -487,13 +569,40 @@ export class CharBuilderSummary {
 				html: `${(quantity || 1) > 1 ? `${quantity}\u00D7 ` : ""}${Renderer.get().render(`{@item ${item.name}|${item.source}}`)}`,
 				source: "Added",
 				customId: id,
+				key: `custom__${id}`,
 			});
 		});
 
 		const st = this._parent.state;
 		coinsCp += (st.coinCp || 0) + (st.coinSp || 0) * 10 + (st.coinEp || 0) * 50 + (st.coinGp || 0) * 100 + (st.coinPp || 0) * 1000;
+		coinsCp = Math.max(0, coinsCp);
 
-		return {entries, coinsCp: Math.max(0, coinsCp)};
+		// Apply changes made on the character sheet
+		const itemState = st.itemState || {};
+		const entriesOut = entries
+			.filter(it => !itemState[it.key]?.isRemoved)
+			.map(it => {
+				const state = itemState[it.key] || {};
+				const quantity = state.quantity != null ? state.quantity : it.quantity;
+				return {
+					...it,
+					quantity,
+					isEquipped: this.constructor._isEquippable(it.item) ? state.isEquipped !== false : false,
+				};
+			});
+
+		// Coins entered on the character sheet replace those from starting equipment etc.
+		const currency = st.coinsOverride
+			? Object.fromEntries(Parser.COIN_ABVS.map(abv => [abv, Math.max(0, Number(st.coinsOverride[abv]) || 0)]))
+			: {...Object.fromEntries(Parser.COIN_ABVS.map(abv => [abv, 0])), ...CurrencyUtil.doSimplifyCoins({cp: coinsCp})};
+		if (st.coinsOverride) coinsCp = CurrencyUtil.getAsCopper(currency);
+
+		return {entries: entriesOut, coinsCp, currency};
+	}
+
+	static _isEquippable (item) {
+		if (!item) return false;
+		return CharBuilderUtil.isArmor(item) || CharBuilderUtil.isShield(item) || CharBuilderUtil.isWeapon(item);
 	}
 
 	// endregion
@@ -614,6 +723,23 @@ export class CharBuilderSummary {
 			.map(it => ({name: it.name.replace(/^feature:\s*/i, ""), entity: it}));
 	}
 
+	_getHpMeta ({hpMax, metas}) {
+		const st = this._parent.state;
+		const current = st.hpCurrent == null ? hpMax : Math.max(0, Math.min(hpMax, st.hpCurrent));
+		const hitDicePools = CharBuilderUtil.getHitDicePools(metas)
+			.map(({faces, total}) => {
+				const spent = Math.max(0, Math.min(total, Number(st.hitDiceSpent?.[faces]) || 0));
+				return {faces, total, spent, remaining: total - spent};
+			});
+		return {
+			max: hpMax,
+			current,
+			temp: Math.max(0, Number(st.hpTemp) || 0),
+			hitDice: CharBuilderUtil.getHitDiceSummary(metas),
+			hitDicePools,
+		};
+	}
+
 	getSummary () {
 		const st = this._parent.state;
 		const metas = this._parent.getClassMetas();
@@ -659,7 +785,7 @@ export class CharBuilderSummary {
 		const inventory = this.getInventory();
 		const inventoryItems = inventory.entries.map(it => it.item).filter(Boolean);
 		const acMeta = CharBuilderUtil.getArmorClass({
-			items: inventoryItems,
+			items: inventory.entries.filter(it => it.isEquipped).map(it => it.item).filter(Boolean),
 			abilityMods: mods,
 			unarmoredDefenses: this._getUnarmoredDefenses(metas),
 			bonus: st.acBonus || 0,
@@ -763,7 +889,7 @@ export class CharBuilderSummary {
 			passiveInsight: 10 + skills.insight.bonus,
 			isJackOfAllTrades,
 
-			hp: {max: Math.max(totalLevel ? 1 : 0, hpMax), hitDice: CharBuilderUtil.getHitDiceSummary(metas)},
+			hp: this._getHpMeta({hpMax: Math.max(totalLevel ? 1 : 0, hpMax), metas}),
 			ac: acMeta,
 			initiative: initiativeBonus,
 			speedWalk,
@@ -777,8 +903,18 @@ export class CharBuilderSummary {
 			feats: feats.map(({feat}) => feat),
 			spellcasting,
 			slots,
+			slotsSpent: Array.from({length: 9}, (_, i) => Math.max(0, Math.min(slots.slots[i] || 0, Number(st.slotsSpent?.[i]) || 0))),
+			pactSpent: Math.max(0, Math.min(slots.pact?.count || 0, Number(st.pactSlotsSpent) || 0)),
 			attacks,
 			inventory,
+
+			play: {
+				isInspired: !!st.isInspired,
+				exhaustion: Math.max(0, Math.min(10, Number(st.exhaustion) || 0)),
+				conditions: [...(st.conditions || [])],
+				deathSaveSuccesses: Math.max(0, Math.min(3, Number(st.deathSaveSuccesses) || 0)),
+				deathSaveFailures: Math.max(0, Math.min(3, Number(st.deathSaveFailures) || 0)),
+			},
 		};
 	}
 
@@ -829,7 +965,7 @@ export class CharBuilderSummary {
 			pactMagic: s.slots.pact,
 			attacks: s.attacks.map(atk => ({name: atk.item.name, toHit: atk.toHit, damage: atk.damage, damageType: atk.damageType})),
 			equipment: s.inventory.entries.map(it => ({name: it.name, quantity: it.quantity, ...(it.item ? {source: it.item.source} : {})})),
-			currency: CurrencyUtil.doSimplifyCoins({cp: s.inventory.coinsCp}),
+			currency: s.inventory.currency,
 			details: s.details,
 		};
 	}

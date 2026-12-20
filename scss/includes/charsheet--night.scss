@@ -1,0 +1,61 @@
+@use "../vars/vars--night";
+
+@layer vetools {
+	.ve-night-mode {
+		.ve-charbuilder-home {
+			&__card,
+			&__empty {
+				border-color: vars--night.$rgb-border-grey--night;
+				background-color: vars--night.$rgb-bg--alt-night;
+			}
+		}
+
+		.ve-charsheet {
+			&__header,
+			&__tabs {
+				border-color: vars--night.$rgb-name-red--night;
+			}
+
+			&__name,
+			&__box-title {
+				color: vars--night.$rgb-name-red--night;
+			}
+
+			&__ability,
+			&__stat {
+				border-color: vars--night.$rgb-border-grey--night;
+				background-color: vars--night.$rgb-bg--alt-night;
+			}
+
+			&__ability-score {
+				border-color: vars--night.$rgb-border-grey--night;
+				background-color: vars--night.$rgb-bg--night;
+			}
+
+			&__box,
+			&__box-title,
+			&__row,
+			&__passive,
+			&__chip,
+			&__spell-level-head,
+			&__spell-flag,
+			&__table th,
+			&__table td {
+				border-color: vars--night.$rgb-border-grey--night;
+			}
+
+			&__hp-bar {
+				background-color: vars--night.$rgb-border-grey--night;
+			}
+
+			&__edit-banner {
+				border-color: #806a1f;
+				background-color: #3a3214;
+			}
+		}
+
+		.ve-charsheet-levelup__section {
+			border-color: vars--night.$rgb-border-grey--night;
+		}
+	}
+}

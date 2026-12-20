@@ -576,10 +576,11 @@ export class CharBuilderFoundry {
 		let isArmorEquipped = false;
 		let isShieldEquipped = false;
 		s.inventory.entries.forEach(entry => {
+			// Only one suit of armor and one shield may be equipped in Foundry; use those which give the character's AC
 			let isEquipped = false;
 			if (entry.item && entry.item === armorEquipped && !isArmorEquipped) isEquipped = isArmorEquipped = true;
 			else if (entry.item && entry.item === shieldEquipped && !isShieldEquipped) isEquipped = isShieldEquipped = true;
-			else if (entry.item && CharBuilderUtil.isWeapon(entry.item)) isEquipped = true;
+			else if (entry.item && CharBuilderUtil.isWeapon(entry.item)) isEquipped = !!entry.isEquipped;
 			items.push(this._getItemDoc({item: entry.item, name: entry.name, quantity: entry.quantity || 1, isEquipped, sourceLabel: entry.source}));
 		});
 		// endregion
@@ -642,8 +643,8 @@ export class CharBuilderFoundry {
 
 		// region Spell slots
 		const spells = {};
-		s.slots.slots.forEach((cnt, ix) => spells[`spell${ix + 1}`] = {value: cnt, override: null});
-		spells.pact = {value: s.slots.pact?.count || 0, override: null};
+		s.slots.slots.forEach((cnt, ix) => spells[`spell${ix + 1}`] = {value: Math.max(0, cnt - (s.slotsSpent[ix] || 0)), override: null});
+		spells.pact = {value: Math.max(0, (s.slots.pact?.count || 0) - s.pactSpent), override: null};
 		// endregion
 
 		const unarmoredDefense = {con: "unarmoredBarb", wis: "unarmoredMonk"}[s.ac.unarmoredDefenseAbilities?.[0]] || null;
@@ -651,7 +652,7 @@ export class CharBuilderFoundry {
 			? {calc: "flat", flat: s.ac.ac, formula: ""}
 			: {calc: unarmoredDefense || "default", flat: null, formula: ""};
 
-		const currency = CurrencyUtil.doSimplifyCoins({cp: s.inventory.coinsCp});
+		const currency = s.inventory.currency;
 
 		const [firstCaster] = s.spellcasting;
 
@@ -669,14 +670,14 @@ export class CharBuilderFoundry {
 				abilities,
 				attributes: {
 					ac,
-					hp: {value: s.hp.max, max: s.hp.max, temp: 0, tempmax: 0},
+					hp: {value: s.hp.current, max: s.hp.max, temp: s.hp.temp, tempmax: 0},
 					init: {ability: "dex", bonus: `${s.initiative - s.abilities.dex.mod}`},
 					movement: {walk: s.speedWalk, burrow: 0, climb: 0, fly: 0, swim: 0, units: "ft", hover: false},
 					senses: {darkvision: s.darkvision || 0, blindsight: 0, tremorsense: 0, truesight: 0, units: "ft", special: ""},
 					spellcasting: firstCaster?.ability || "",
-					death: {success: 0, failure: s.isDeceased ? 3 : 0},
-					exhaustion: 0,
-					inspiration: false,
+					death: {success: s.play.deathSaveSuccesses, failure: s.isDeceased ? 3 : s.play.deathSaveFailures},
+					exhaustion: Math.min(6, s.play.exhaustion),
+					inspiration: s.play.isInspired,
 				},
 				details: {
 					biography: {value: biography, public: ""},
@@ -972,13 +973,8 @@ export class CharBuilderFoundry {
 		});
 
 		// region Ability scores
-		// Use "manual" entry; subtract any bonuses the builder will add, as Foundry's scores are final values
-		const foundryScores = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: Number(sys.abilities?.[ab]?.value) || 10}));
-		ui.state.statgenIxTab = 3;
-		const setManual = scores => ui.statGenUi.proxyAssignSimple("state", Parser.ABIL_ABVS.mergeMap(ab => ({[`manual_${ab}_abilValue`]: scores[ab]})));
-		setManual(foundryScores);
-		const totals = ui.getAbilityScores();
-		setManual(Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: foundryScores[ab] - ((totals[ab] || 0) - foundryScores[ab])})));
+		// Foundry's scores are final values; the builder accounts for any species/background bonuses
+		ui.setAbilityScoreTotals(Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: Number(sys.abilities?.[ab]?.value) || 10})));
 		// endregion
 
 		// region Optional features (e.g. fighting styles, invocations)

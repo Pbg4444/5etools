@@ -10,7 +10,7 @@ import {
 	CHARBUILDER_STEP_SPELLS,
 	CHARBUILDER_STEP_EQUIPMENT,
 	CHARBUILDER_STEP_DETAILS,
-	CHARBUILDER_STEP_SHEET,
+	CHARBUILDER_STEP_OVERVIEW,
 	CHARBUILDER_STATUS_COMPLETE,
 	CHARBUILDER_STATUS_INCOMPLETE,
 	CHARBUILDER_STATUS_NONE,
@@ -23,7 +23,7 @@ import {CharBuilderStepProficiencies} from "./charbuilder-step-proficiencies.js"
 import {CharBuilderStepSpells} from "./charbuilder-step-spells.js";
 import {CharBuilderStepEquipment} from "./charbuilder-step-equipment.js";
 import {CharBuilderStepDetails} from "./charbuilder-step-details.js";
-import {CharBuilderStepSheet} from "./charbuilder-step-sheet.js";
+import {CharBuilderStepOverview} from "./charbuilder-step-overview.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
 
 export class CharBuilderUi extends BaseComponent {
@@ -79,7 +79,7 @@ export class CharBuilderUi extends BaseComponent {
 			[CHARBUILDER_STEP_SPELLS]: new CharBuilderStepSpells({parent: this}),
 			[CHARBUILDER_STEP_EQUIPMENT]: new CharBuilderStepEquipment({parent: this}),
 			[CHARBUILDER_STEP_DETAILS]: new CharBuilderStepDetails({parent: this}),
-			[CHARBUILDER_STEP_SHEET]: new CharBuilderStepSheet({parent: this}),
+			[CHARBUILDER_STEP_OVERVIEW]: new CharBuilderStepOverview({parent: this}),
 		};
 
 		this._stepWrps = {};
@@ -210,9 +210,64 @@ export class CharBuilderUi extends BaseComponent {
 
 	getTotalLevel () { return CharBuilderUtil.getTotalLevel(this.getClassMetas()); }
 
+	/**
+	 * Summarize a saved character (e.g. for a list of characters), without loading it.
+	 * @param saved Output of `getSaveableState`.
+	 */
+	getCardMeta (saved) {
+		const st = saved?.builder?.state || {};
+		const sg = saved?.statgen?.state || {};
+
+		const classes = (st.classes || [])
+			.map(meta => {
+				const cls = this.getClassByHash(meta.classHash);
+				if (!cls) return null;
+				return {cls, sc: this.getSubclassByKey(cls, meta.scKey), level: Math.max(1, meta.level || 1)};
+			})
+			.filter(Boolean);
+
+		// Saves store the species/background as a page hash; older saves may store an index
+		const getEntity = ({arr, propHash, propIx, page}) => {
+			if (sg[propHash]) return arr.find(ent => UrlUtil.URL_TO_HASH_BUILDER[page](ent) === sg[propHash]) || null;
+			if (sg[propIx] != null) return arr[sg[propIx]] || null;
+			return null;
+		};
+		const race = getEntity({arr: this._races, propHash: "_pb_raceHash", propIx: "common_ixRace", page: UrlUtil.PG_RACES});
+		const background = getEntity({arr: this._backgrounds, propHash: "_pb_backgroundHash", propIx: "common_ixBackground", page: UrlUtil.PG_BACKGROUNDS});
+
+		return {
+			name: st.name?.trim() || null,
+			level: CharBuilderUtil.getTotalLevel(classes),
+			classesText: classes.map(({cls, sc, level}) => `${cls.name}${sc ? ` (${sc.shortName || sc.name})` : ""} ${level}`).join(" / "),
+			raceName: race?.name || null,
+			backgroundName: background?.name || null,
+			isDeceased: !!st.isDeceased,
+		};
+	}
+
 	getAbilityScores () {
 		const totals = this._statGenUi.getTotals();
 		return totals.totals[totals.mode] || Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: 0}));
+	}
+
+	static _IX_STATGEN_TAB_MANUAL = 3;
+
+	/**
+	 * Set the character's final ability scores. This switches the stat generator to "manual" entry, and accounts for any
+	 * bonuses (e.g. from species, background, or feats) which the stat generator adds.
+	 */
+	setAbilityScoreTotals (totals) {
+		const getManualState = scores => Parser.ABIL_ABVS.mergeMap(ab => ({[`manual_${ab}_abilValue`]: scores[ab]}));
+
+		const totalsCur = this.getAbilityScores();
+		const totalsNxt = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: totals[ab] ?? totalsCur[ab] ?? 10}));
+
+		this._state.statgenIxTab = this.constructor._IX_STATGEN_TAB_MANUAL;
+		this._statGenUi.ixActiveTab = this.constructor._IX_STATGEN_TAB_MANUAL;
+
+		this._statGenUi.proxyAssignSimple("state", getManualState(totalsNxt));
+		const withBonuses = this.getAbilityScores();
+		this._statGenUi.proxyAssignSimple("state", getManualState(Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: totalsNxt[ab] - ((withBonuses[ab] || 0) - totalsNxt[ab])}))));
 	}
 
 	getAbilityMods () {
@@ -506,6 +561,24 @@ export class CharBuilderUi extends BaseComponent {
 			allies: "",
 			notes: "",
 			isDeceased: false,
+			// endregion
+
+			// region Character sheet (play state and manual changes)
+			hpCurrent: null,
+			hpTemp: 0,
+			hitDiceSpent: {},
+			deathSaveSuccesses: 0,
+			deathSaveFailures: 0,
+			isInspired: false,
+			exhaustion: 0,
+			conditions: [],
+			slotsSpent: [],
+			pactSlotsSpent: 0,
+			itemState: {},
+			coinsOverride: null,
+			skillOverrides: {},
+			saveOverrides: {},
+			otherProficiencies: "",
 			// endregion
 		};
 	}
