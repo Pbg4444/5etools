@@ -1,5 +1,6 @@
 import {CharBuilderUi} from "./charbuilder/charbuilder-ui.js";
 import {CharBuilderFoundry} from "./charbuilder/charbuilder-foundry.js";
+import {CharBuilderPdf} from "./charbuilder/charbuilder-pdf.js";
 import {CharBuilderData} from "./charbuilder/charbuilder-data.js";
 import {CharBuilderStore} from "./charbuilder/charbuilder-store.js";
 import {
@@ -275,8 +276,8 @@ class CharBuilderPage {
 				window.location.href = `${CharBuilderStore.getSheetUrl(slot.id)}${HASH_PART_SEP}edit`;
 			});
 
-		const btnImport = veT`<button class="ve-btn ve-btn-default ve-charbuilder-home__btn-create" title="Load a Character Builder save, a Stat Generator save, or a Foundry VTT (dnd5e) actor export"><span class="fas fa-file-import ve-mr-2"></span>Import&hellip;</button>`
-			.vee.onn("click", () => this._pDoLoadFromFile({expectedFileTypes: null, isOpenWizard: false}));
+		const btnImport = veT`<button class="ve-btn ve-btn-default ve-charbuilder-home__btn-create" title="Load a Character Builder save, a Stat Generator save, a Foundry VTT (dnd5e) actor export, or a filled-in official character sheet PDF (2014 or 2024)"><span class="fas fa-file-import ve-mr-2"></span>Import&hellip;</button>`
+			.vee.onn("click", () => this._pDoLoadFromFile({isOpenWizard: false}));
 
 		veT(wrp)`<div class="ve-flex-col ve-w-100 ve-px-2 ve-py-2">
 			<div class="ve-flex-v-center ve-flex-wrap ve-mb-2">
@@ -319,6 +320,10 @@ class CharBuilderPage {
 						await this._pDoActivateCharacter(slot.id);
 						this._doExportFoundry();
 					}),
+					...[CharBuilderPdf.SHEET_2024, CharBuilderPdf.SHEET_2014].map(sheetType => new ContextUtil.Action(`Export to PDF (${sheetType} Sheet)`, async () => {
+						await this._pDoActivateCharacter(slot.id);
+						await CharBuilderPdf.pDoExportWithUi(this._ui, sheetType);
+					})),
 					null,
 					new ContextUtil.Action("Delete", async () => {
 						if (!await InputUiUtil.pGetUserBoolean({
@@ -385,8 +390,8 @@ class CharBuilderPage {
 				DataUtil.userDownload(this._getSafeFilename(this._ui.getCharacterName()), this._ui.getSaveableState(), {fileType: CHARBUILDER_FILE_TYPE});
 			});
 
-		const btnLoad = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Load from File, as a new character (accepts Character Builder, Stat Generator, and Foundry VTT actor files)"><span class="glyphicon glyphicon-upload"></span></button>`
-			.vee.onn("click", () => this._pDoLoadFromFile({expectedFileTypes: [CHARBUILDER_FILE_TYPE, "statgen"], isOpenWizard: true}));
+		const btnLoad = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Load from File, as a new character (accepts Character Builder, Stat Generator, Foundry VTT actor, and official character sheet PDF files)"><span class="glyphicon glyphicon-upload"></span></button>`
+			.vee.onn("click", () => this._pDoLoadFromFile({isOpenWizard: true}));
 
 		const btnLink = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Copy Link"><span class="glyphicon glyphicon-magnet"></span></button>`
 			.vee.onn("click", async () => {
@@ -399,7 +404,13 @@ class CharBuilderPage {
 			.vee.onn("click", () => this._doExportFoundry());
 
 		const btnFoundryImport = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Import from Foundry VTT (dnd5e system), as a new character. In Foundry, right-click an actor in the Actors sidebar and choose &quot;Export Data&quot; to get the file."><span class="fas fa-file-import"></span><span class="ve-charbuilder__toolbar-lbl"> Foundry</span></button>`
-			.vee.onn("click", () => this._pDoLoadFromFile({expectedFileTypes: null, isOpenWizard: true}));
+			.vee.onn("click", () => this._pDoLoadFromFile({isOpenWizard: true, accept: ".json"}));
+
+		const btnPdfExport = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Export to the official character sheet PDF (2014 or 2024)"><span class="fas fa-file-export"></span><span class="ve-charbuilder__toolbar-lbl"> PDF</span></button>`
+			.vee.onn("click", evt => CharBuilderPdf.pDoShowExportMenu(evt, this._ui));
+
+		const btnPdfImport = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Import a filled-in official character sheet PDF (2014 or 2024), as a new character"><span class="fas fa-file-import"></span><span class="ve-charbuilder__toolbar-lbl"> PDF</span></button>`
+			.vee.onn("click", () => this._pDoLoadFromFile({isOpenWizard: true, accept: ".pdf"}));
 
 		const btnReset = veT`<button class="ve-btn ve-btn-danger ve-btn-sm" title="Reset Character"><span class="glyphicon glyphicon-refresh"></span></button>`
 			.vee.onn("click", async () => {
@@ -425,6 +436,9 @@ class CharBuilderPage {
 			<div class="ve-btn-group ve-mr-2 ve-mb-1" title="Foundry VTT">
 				<span class="ve-btn ve-btn-sm ve-btn-default ve-charbuilder__toolbar-tag" title="Foundry VTT (dnd5e system)"><span class="fas fa-dice-d20"></span></span>${btnFoundryExport}${btnFoundryImport}
 			</div>
+			<div class="ve-btn-group ve-mr-2 ve-mb-1" title="Official character sheet (PDF)">
+				<span class="ve-btn ve-btn-sm ve-btn-default ve-charbuilder__toolbar-tag" title="Official character sheet (PDF)"><span class="fas fa-file-pdf"></span></span>${btnPdfExport}${btnPdfImport}
+			</div>
 			<div class="ve-btn-group ve-mb-1">${btnReset}</div>
 			${this._dispSaveStatus}
 		`;
@@ -447,11 +461,33 @@ class CharBuilderPage {
 
 	// region Loading files
 
-	async _pDoLoadFromFile ({expectedFileTypes, isOpenWizard}) {
-		const {jsons, errors} = await InputUiUtil.pGetUserUploadJson({expectedFileTypes});
-		DataUtil.doHandleFileLoadErrorsGeneric(errors);
-		if (!jsons?.length) return;
-		await this._pDoLoadJson(jsons[0], {isOpenWizard});
+	async _pDoLoadFromFile ({isOpenWizard, accept = ".json,.pdf"}) {
+		const file = await CharBuilderPdf.pGetUserFile({accept});
+		if (!file) return;
+
+		if (CharBuilderPdf.isPdfFile(file)) return this._pDoLoadPdf(await file.arrayBuffer(), {isOpenWizard});
+
+		let json;
+		try {
+			json = JSON.parse(await file.text());
+		} catch (e) {
+			JqueryUtil.doToast({type: "danger", content: `Failed to read "${file.name}": ${e.message}`});
+			return;
+		}
+		delete json.fileType;
+		delete json.siteVersion;
+		await this._pDoLoadJson(json, {isOpenWizard});
+	}
+
+	async _pDoLoadPdf (bytes, {isOpenWizard = true} = {}) {
+		await this._pDoLoadCharacter({
+			isOpenWizard,
+			title: "Imported from PDF",
+			pFnApply: async () => {
+				const {warnings} = await CharBuilderPdf.pDoImport(this._ui, bytes);
+				return warnings;
+			},
+		});
 	}
 
 	/**
@@ -460,24 +496,39 @@ class CharBuilderPage {
 	async _pDoLoadJson (json, {isOpenWizard = true} = {}) {
 		const isFoundry = CharBuilderFoundry.isFoundryActor(json);
 		if (!isFoundry && !json.builder && !json.state) {
-			JqueryUtil.doToast({type: "danger", content: `Unrecognised file! Expected a Character Builder save, or a Foundry VTT (dnd5e) actor export.`});
+			JqueryUtil.doToast({type: "danger", content: `Unrecognised file! Expected a Character Builder save, a Foundry VTT (dnd5e) actor export, or an official character sheet PDF.`});
 			return;
 		}
 
+		await this._pDoLoadCharacter({
+			isOpenWizard,
+			title: "Imported from Foundry VTT",
+			pFnApply: async () => {
+				if (!isFoundry) {
+					this._ui.setStateFrom(json, true);
+					return [];
+				}
+				const {saved} = CharBuilderFoundry.getImportMeta(this._ui, json);
+				if (!saved) return CharBuilderFoundry.doImportActor(this._ui, json);
+				this._ui.setStateFrom(saved, true);
+				return [];
+			},
+		});
+	}
+
+	/**
+	 * Load a character as a new character.
+	 * @param pFnApply Applies the character to the (reset) builder, and returns any warnings.
+	 */
+	async _pDoLoadCharacter ({pFnApply, title, isOpenWizard}) {
 		let warnings = [];
 		this._isLoadingCharacter = true;
 		try {
 			this._ui.doResetAll();
-			if (isFoundry) {
-				const {saved} = CharBuilderFoundry.getImportMeta(this._ui, json);
-				if (saved) this._ui.setStateFrom(saved, true);
-				else warnings = CharBuilderFoundry.doImportActor(this._ui, json);
-			} else {
-				this._ui.setStateFrom(json, true);
-			}
+			warnings = await pFnApply();
 			this._ui.state.ixStep = 0;
 		} catch (e) {
-			JqueryUtil.doToast({type: "danger", content: `Failed to load character! ${VeCt.STR_SEE_CONSOLE}`});
+			JqueryUtil.doToast({type: "danger", content: `Failed to load character! ${e.message}`});
 			throw e;
 		} finally {
 			this._isLoadingCharacter = false;
@@ -494,7 +545,7 @@ class CharBuilderPage {
 		}
 
 		const {eleModalInner} = UiUtil.getShowModal({
-			title: "Imported from Foundry VTT",
+			title,
 			isHeaderBorder: true,
 			isMaxWidth640p: true,
 			isMinHeight0: true,

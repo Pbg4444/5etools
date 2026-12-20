@@ -784,7 +784,8 @@ export class CharBuilderFoundry {
 		}
 		const score = ent => {
 			let out = 0;
-			const isEntModern = ent.edition === "one" || ent.source === Parser.SRC_XPHB;
+			// Note that "edition" can be set on 2014 content too, but only that has been reprinted
+			const isEntModern = [Parser.SRC_XPHB, Parser.SRC_XDMG, Parser.SRC_XMM].includes(ent.source) || (ent.edition === "one" && !ent.reprintedAs);
 			if (isEntModern === isModern) out += 4;
 			if ([Parser.SRC_PHB, Parser.SRC_XPHB, Parser.SRC_DMG, Parser.SRC_XDMG].includes(ent.source)) out += 2;
 			if (SourceUtil.isSiteSource(ent.source)) out += 1;
@@ -939,7 +940,7 @@ export class CharBuilderFoundry {
 		const cur = sys.currency || {};
 		const notes = [
 			htmlToText(details.notes?.value || ""),
-			unmatchedItems.length ? `Other equipment (from Foundry): ${unmatchedItems.join(", ")}` : "",
+			unmatchedItems.length ? `Other equipment (imported): ${unmatchedItems.join(", ")}` : "",
 		].filter(Boolean).join("\n\n");
 
 		ui.proxyAssignSimple("state", {

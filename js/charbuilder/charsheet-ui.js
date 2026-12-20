@@ -1,3 +1,4 @@
+import {CharBuilderPdf} from "./charbuilder-pdf.js";
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {
@@ -264,6 +265,7 @@ export class CharSheetUi {
 					}),
 					new ContextUtil.Action("Download", () => this._fnDownload()),
 					new ContextUtil.Action("Export to Foundry VTT", () => this._fnExportFoundry()),
+					...CharBuilderPdf.getExportMenuActions(() => this._ui),
 					null,
 					new ContextUtil.Action("Delete Character", () => this._pFnDelete()),
 				]);

@@ -323,8 +323,8 @@
 				max-width: none;
 			}
 
-			&__toolbar-lbl,
-			&__toolbar-tag {
+			// Keep the (icon-only) tags, so that e.g. the Foundry and PDF button groups can be told apart
+			&__toolbar-lbl {
 				display: none;
 			}
 
