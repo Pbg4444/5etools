@@ -14,7 +14,14 @@
 		}
 	}
 
+	// Let wide content scroll within the page, rather than widening it. The container's auto margins otherwise size it
+	//  to its content within the (column) viewport wrapper.
 	.container--main {
-		min-width: 420px;
+		min-width: 0;
+		max-width: 100%;
+
+		@media screen and (width <= #{vars.$width-screen-sm}) {
+			width: 100%;
+		}
 	}
 }

@@ -1,4 +1,5 @@
 import {CharBuilderUi} from "./charbuilder/charbuilder-ui.js";
+import {CharBuilderFoundry} from "./charbuilder/charbuilder-foundry.js";
 import {CHARBUILDER_FILE_TYPE, CHARBUILDER_STEPS, CHARBUILDER_STEP_ABILITIES} from "./charbuilder/charbuilder-consts.js";
 import {VetoolsConfig} from "./utils-config/utils-config-config.js";
 import {UtilsEntityBackground} from "./utils/utils-entity-background.js";
@@ -59,7 +60,7 @@ class CharBuilderPage {
 		const wrpToolbar = veT`<div class="ve-flex-v-center ve-flex-wrap ve-charbuilder__toolbar ve-print__hidden ve-mb-1"></div>`;
 		this._render_toolbar(wrpToolbar);
 
-		const wrpUi = veT`<div class="ve-flex-col ve-w-100 ve-h-100 ve-min-h-0"></div>`;
+		const wrpUi = veT`<div class="ve-flex-col ve-w-100 ve-h-100 ve-min-h-0 ve-min-w-0"></div>`;
 		wrpMain.vee.empty();
 		veT(wrpMain)`${wrpToolbar}${wrpUi}`;
 
@@ -262,7 +263,7 @@ class CharBuilderPage {
 				this._doLoadCharacter(id);
 			});
 
-		const btnNew = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="New Character"><span class="glyphicon glyphicon-plus"></span> New</button>`
+		const btnNew = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="New Character"><span class="glyphicon glyphicon-plus"></span><span class="ve-charbuilder__toolbar-lbl"> New</span></button>`
 			.vee.onn("click", async () => {
 				await this._pDoSaveActive();
 				this._isLoadingCharacter = true;
@@ -313,31 +314,19 @@ class CharBuilderPage {
 				this._doRefreshCharacterSelect();
 			});
 
-		const btnSave = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Save to File"><span class="glyphicon glyphicon-download"></span> Save</button>`
+		const btnSave = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Save to File"><span class="glyphicon glyphicon-download"></span><span class="ve-charbuilder__toolbar-lbl"> Save</span></button>`
 			.vee.onn("click", () => {
-				const name = (this._ui.getCharacterName() || "character").replace(/[^a-z0-9-_ ]/gi, "").trim() || "character";
-				DataUtil.userDownload(name, this._ui.getSaveableState(), {fileType: CHARBUILDER_FILE_TYPE});
+				DataUtil.userDownload(this._getDownloadName(), this._ui.getSaveableState(), {fileType: CHARBUILDER_FILE_TYPE});
 			});
 
-		const btnLoad = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Load from File (also accepts Stat Generator saves)"><span class="glyphicon glyphicon-upload"></span> Load</button>`
-			.vee.onn("click", async () => {
-				const {jsons, errors} = await InputUiUtil.pGetUserUploadJson({expectedFileTypes: [CHARBUILDER_FILE_TYPE, "statgen"]});
-				DataUtil.doHandleFileLoadErrorsGeneric(errors);
-				if (!jsons?.length) return;
+		const btnLoad = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Load from File (accepts Character Builder, Stat Generator, and Foundry VTT actor files)"><span class="glyphicon glyphicon-upload"></span><span class="ve-charbuilder__toolbar-lbl"> Load</span></button>`
+			.vee.onn("click", () => this._pDoLoadFromFile({expectedFileTypes: [CHARBUILDER_FILE_TYPE, "statgen"]}));
 
-				await this._pDoSaveActive();
-				this._isLoadingCharacter = true;
-				try {
-					this._ui.doResetAll();
-					this._ui.setStateFrom(jsons[0], true);
-					this._doCreateCharacterSlot();
-				} finally {
-					this._isLoadingCharacter = false;
-				}
-				this._ui.doRenderActiveStep();
-				await this._pDoSaveActive();
-				JqueryUtil.doToast("Character loaded!");
-			});
+		const btnFoundryExport = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Export to Foundry VTT (dnd5e system). In Foundry, create a character actor, right-click it in the Actors sidebar, and choose &quot;Import Data&quot;."><span class="fas fa-file-export"></span><span class="ve-charbuilder__toolbar-lbl"> Foundry</span></button>`
+			.vee.onn("click", () => this._doExportFoundry());
+
+		const btnFoundryImport = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Import from Foundry VTT (dnd5e system). In Foundry, right-click an actor in the Actors sidebar and choose &quot;Export Data&quot; to get the file."><span class="fas fa-file-import"></span><span class="ve-charbuilder__toolbar-lbl"> Foundry</span></button>`
+			.vee.onn("click", () => this._pDoLoadFromFile({expectedFileTypes: null}));
 
 		const btnLink = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Copy Link"><span class="glyphicon glyphicon-magnet"></span></button>`
 			.vee.onn("click", async () => {
@@ -358,14 +347,91 @@ class CharBuilderPage {
 			});
 
 		veT(wrp)`
-			<div class="ve-flex-v-center ve-mr-2 ve-mb-1">
+			<div class="ve-flex-v-center ve-mr-2 ve-mb-1 ve-charbuilder__wrp-sel-character">
 				<span class="fal fa-users ve-mr-2" title="Saved Characters"></span>
 				${this._selCharacter}
 			</div>
 			<div class="ve-btn-group ve-mr-2 ve-mb-1">${btnNew}${btnDuplicate}${btnDelete}</div>
 			<div class="ve-btn-group ve-mr-2 ve-mb-1">${btnSave}${btnLoad}${btnLink}</div>
+			<div class="ve-btn-group ve-mr-2 ve-mb-1" title="Foundry VTT">
+				<span class="ve-btn ve-btn-sm ve-btn-default ve-charbuilder__toolbar-tag" title="Foundry VTT (dnd5e system)"><span class="fas fa-dice-d20"></span></span>${btnFoundryExport}${btnFoundryImport}
+			</div>
 			<div class="ve-btn-group ve-mb-1">${btnReset}</div>
 		`;
+	}
+
+	_getDownloadName () {
+		return (this._ui.getCharacterName() || "character").replace(/[^a-z0-9-_ ]/gi, "").trim() || "character";
+	}
+
+	_doExportFoundry () {
+		try {
+			const actor = CharBuilderFoundry.getActor(this._ui);
+			DataUtil.userDownload(`fvtt-Actor-${this._getDownloadName()}`, actor, {isSkipAdditionalMetadata: true});
+			JqueryUtil.doToast(`Exported! In Foundry, right-click an actor in the Actors sidebar and choose "Import Data".`);
+		} catch (e) {
+			JqueryUtil.doToast({type: "danger", content: `Failed to export character! ${VeCt.STR_SEE_CONSOLE}`});
+			throw e;
+		}
+	}
+
+	async _pDoLoadFromFile ({expectedFileTypes}) {
+		const {jsons, errors} = await InputUiUtil.pGetUserUploadJson({expectedFileTypes});
+		DataUtil.doHandleFileLoadErrorsGeneric(errors);
+		if (!jsons?.length) return;
+		await this._pDoLoadJson(jsons[0]);
+	}
+
+	/**
+	 * Load a character from a Character Builder save, a Stat Generator save, or a Foundry VTT actor, into a new slot.
+	 */
+	async _pDoLoadJson (json) {
+		const isFoundry = CharBuilderFoundry.isFoundryActor(json);
+		if (!isFoundry && !json.builder && !json.state) {
+			JqueryUtil.doToast({type: "danger", content: `Unrecognised file! Expected a Character Builder save, or a Foundry VTT (dnd5e) actor export.`});
+			return;
+		}
+
+		await this._pDoSaveActive();
+
+		let warnings = [];
+		this._isLoadingCharacter = true;
+		try {
+			this._ui.doResetAll();
+			if (isFoundry) {
+				const {saved} = CharBuilderFoundry.getImportMeta(this._ui, json);
+				if (saved) this._ui.setStateFrom(saved, true);
+				else warnings = CharBuilderFoundry.doImportActor(this._ui, json);
+			} else {
+				this._ui.setStateFrom(json, true);
+			}
+			this._ui.state.ixStep = 0;
+			this._doCreateCharacterSlot();
+		} catch (e) {
+			JqueryUtil.doToast({type: "danger", content: `Failed to load character! ${VeCt.STR_SEE_CONSOLE}`});
+			throw e;
+		} finally {
+			this._isLoadingCharacter = false;
+		}
+		this._ui.doRenderActiveStep();
+		await this._pDoSaveActive();
+
+		if (!warnings.length) {
+			JqueryUtil.doToast("Character loaded!");
+			return;
+		}
+
+		const {eleModalInner} = UiUtil.getShowModal({
+			title: "Imported from Foundry VTT",
+			isHeaderBorder: true,
+			isMaxWidth640p: true,
+			isMinHeight0: true,
+		});
+		veT(eleModalInner)`<div class="ve-flex-col ve-py-2">
+			<p>The character was imported. Some things need your attention:</p>
+			<ul>${warnings.map(it => `<li>${it.qq()}</li>`).join("")}</ul>
+			<p class="ve-muted ve-small ve-mb-0">Check each step for remaining choices; incomplete steps are marked with <span class="fas fa-circle-exclamation ve-charbuilder__icn-incomplete"></span>.</p>
+		</div>`;
 	}
 
 	// endregion

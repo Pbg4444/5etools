@@ -452,7 +452,8 @@ export class CharBuilderSummary {
 		const entries = [];
 		let coinsCp = 0;
 
-		this.getEquipmentSources().forEach(src => {
+		const equipmentSources = this._parent.state.isSkipStartingEquipment ? [] : this.getEquipmentSources();
+		equipmentSources.forEach(src => {
 			if (src.isClass && src.goldAlternative && this._parent.state.isClassStartingGold) {
 				coinsCp += Math.round((this._parent.state.classStartingGold || 0) * 100);
 				return;

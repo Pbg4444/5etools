@@ -1,6 +1,14 @@
 @use "../vars/vars";
 
 @layer vetools {
+	// Allow wide content (e.g. the stat generator) to scroll, rather than widening the page
+	.ve-charbuilder,
+	.ve-charbuilder__content,
+	.ve-charbuilder__step,
+	.ve-charbuilder__wrp-statgen {
+		min-width: 0;
+	}
+
 	.ve-charbuilder {
 		&__toolbar {
 			min-height: 34px;
@@ -257,6 +265,135 @@
 			white-space: pre-wrap;
 		}
 	}
+
+	// region Small screens
+	@media screen and (width <= #{vars.$width-screen-sm}) {
+		// Inputs of at least 16px stop mobile browsers zooming in on focus
+		.ve-charbuilder input:not([type="checkbox"], [type="radio"]),
+		.ve-charbuilder select,
+		.ve-charbuilder textarea,
+		.ve-charbuilder__toolbar select {
+			font-size: 16px;
+		}
+
+		.ve-charbuilder {
+			&__wrp-sel-character {
+				flex: 1 1 100%;
+				margin-right: 0 !important;
+			}
+
+			&__sel-character {
+				min-width: 120px;
+				max-width: none;
+			}
+
+			&__toolbar-lbl,
+			&__toolbar-tag {
+				display: none;
+			}
+
+			// Steps become a single, horizontally-scrolling strip, labelled only for the active step
+			&__nav {
+				flex-wrap: nowrap !important;
+				overflow-x: auto;
+				scrollbar-width: none;
+				padding-bottom: 2px;
+			}
+
+			&__nav-btn {
+				flex-shrink: 0;
+				padding: 6px 8px;
+			}
+
+			&__nav-lbl {
+				display: none;
+			}
+
+			&__nav-btn.ve-active &__nav-lbl {
+				display: inline;
+			}
+
+			&__footer {
+				padding-left: 4px;
+				padding-right: 4px;
+			}
+
+			&__footer-title {
+				font-size: 0.9em;
+				margin-left: 4px !important;
+				margin-right: 4px !important;
+			}
+
+			&__wrp-content {
+				padding-left: 2px !important;
+				padding-right: 2px !important;
+			}
+
+			&__row-controls {
+				gap: 4px;
+
+				> * {
+					margin-left: 0 !important;
+				}
+			}
+
+			&__sel-class,
+			&__sel-entity,
+			&__sel-subclass,
+			&__sel-optfeature,
+			&__sel-equip,
+			&__sel-prof,
+			&__ipt-search {
+				min-width: 0;
+				max-width: 100%;
+				flex: 1 1 100%;
+			}
+
+			&__sel-level {
+				width: auto;
+			}
+
+			&__wrp-statgen {
+				overflow-x: auto;
+			}
+
+			&__detail-row {
+				flex-wrap: wrap;
+			}
+
+			&__detail-lbl {
+				width: 100%;
+				margin-bottom: 2px;
+			}
+		}
+
+		.ve-charbuilder-sheet {
+			&__col-left {
+				min-width: 0;
+				max-width: none;
+			}
+
+			&__stat {
+				min-width: 0;
+				flex: 1 1 30%;
+			}
+
+			&__ability {
+				min-width: 0;
+				flex: 1 1 30%;
+			}
+
+			&__equipment {
+				columns: 1;
+			}
+		}
+
+		.container--main {
+			padding-left: 6px;
+			padding-right: 6px;
+		}
+	}
+	// endregion
 
 	@media print {
 		.ve-charbuilder__wrp-content {

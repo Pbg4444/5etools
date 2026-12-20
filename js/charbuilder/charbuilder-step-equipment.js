@@ -14,12 +14,25 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 		const summary = this._parent.summary;
 		const srcs = summary.getEquipmentSources();
 
+		const cbSkipStarting = veT`<input type="checkbox">`;
+		cbSkipStarting.checked = !!this._state.isSkipStartingEquipment;
+		cbSkipStarting.vee.onn("change", () => {
+			this._state.isSkipStartingEquipment = cbSkipStarting.checked;
+			this._parent.doRenderActiveStep();
+		});
+		const stgSkipStarting = veT`<label class="ve-flex-v-center ve-mb-2" title="Useful for imported or existing characters, whose inventory is listed under Additional Items.">
+			${cbSkipStarting}<span class="ve-ml-1">Don't use starting equipment (list all items under Additional Items instead)</span>
+		</label>`;
+
 		const wrpSources = veT`<div class="ve-flex-col"></div>`;
-		if (!srcs.length) veT`<div class="ve-italic ve-muted ve-mb-2">Choose a class and background to see their starting equipment.</div>`.vee.appendTo(wrpSources);
-		srcs.forEach(src => this._render_source({wrpSources, src}));
+		if (!this._state.isSkipStartingEquipment) {
+			if (!srcs.length) veT`<div class="ve-italic ve-muted ve-mb-2">Choose a class and background to see their starting equipment.</div>`.vee.appendTo(wrpSources);
+			else srcs.forEach(src => this._render_source({wrpSources, src}));
+		}
 
 		veT(wrp)`
 			${CharBuilderStepBase.getHeader("Equipment", "Choose your starting equipment, add any other items, and record your coins.")}
+			${stgSkipStarting}
 			${wrpSources}
 			${this._render_getCustomItems()}
 			${this._render_getCoins()}

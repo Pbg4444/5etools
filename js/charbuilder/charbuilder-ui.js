@@ -280,7 +280,7 @@ export class CharBuilderUi extends BaseComponent {
 			.vee.onn("click", () => this._state.ixStep = Math.max(0, this._state.ixStep - 1));
 		const btnNext = veT`<button class="ve-btn ve-btn-primary">Next <span class="glyphicon glyphicon-chevron-right"></span></button>`
 			.vee.onn("click", () => this._state.ixStep = Math.min(CHARBUILDER_STEPS.length - 1, this._state.ixStep + 1));
-		const dispStepTitle = veT`<div class="ve-bold ve-mx-3 ve-text-center"></div>`;
+		const dispStepTitle = veT`<div class="ve-bold ve-mx-3 ve-text-center ve-charbuilder__footer-title"></div>`;
 
 		const wrpFooter = veT`<div class="ve-flex-v-center ve-charbuilder__footer ve-py-2 ve-print__hidden">
 			${btnPrev}
@@ -296,6 +296,12 @@ export class CharBuilderUi extends BaseComponent {
 				this._stepNavMetas[id].btn.vee.toggleClass("ve-active", ix === ixStep);
 				this._stepWrps[id].vee.toggle(ix === ixStep);
 			});
+
+			// Keep the active step visible when the step bar scrolls horizontally (on small screens)
+			const btnActive = this._stepNavMetas[stepMeta.id].btn;
+			if (wrpNav.scrollWidth > wrpNav.clientWidth) {
+				wrpNav.scrollLeft = btnActive.offsetLeft - wrpNav.offsetLeft - (wrpNav.clientWidth - btnActive.offsetWidth) / 2;
+			}
 
 			btnPrev.vee.attr("disabled", ixStep === 0);
 			btnNext.vee.attr("disabled", ixStep === CHARBUILDER_STEPS.length - 1);
@@ -457,6 +463,7 @@ export class CharBuilderUi extends BaseComponent {
 			// endregion
 
 			// region Equipment
+			isSkipStartingEquipment: false,
 			equipChoices: {},
 			equipTypeChoices: {},
 			isClassStartingGold: false,

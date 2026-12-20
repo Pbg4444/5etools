@@ -1,6 +1,7 @@
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
+import {CharBuilderFoundry} from "./charbuilder-foundry.js";
 import {CHARBUILDER_STEPS, CHARBUILDER_STEP_SHEET} from "./charbuilder-consts.js";
 
 export class CharBuilderStepSheet extends CharBuilderStepBase {
@@ -16,6 +17,13 @@ export class CharBuilderStepSheet extends CharBuilderStepBase {
 				DataUtil.userDownload(`${name}-summary`, this._parent.summary.getExportableSummary(), {fileType: "charbuilder-summary"});
 			});
 
+		const btnFoundry = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-mr-2" title="Download a Foundry VTT (dnd5e system) actor. In Foundry, create a character actor, right-click it in the Actors sidebar, and choose &quot;Import Data&quot;."><span class="fas fa-dice-d20"></span> Export to Foundry VTT</button>`
+			.vee.onn("click", () => {
+				const name = (s.name || "character").replace(/[^a-z0-9-_ ]/gi, "").trim() || "character";
+				DataUtil.userDownload(`fvtt-Actor-${name}`, CharBuilderFoundry.getActor(this._parent), {isSkipAdditionalMetadata: true});
+				JqueryUtil.doToast(`Exported! In Foundry, right-click an actor in the Actors sidebar and choose "Import Data".`);
+			});
+
 		const btnCopyMd = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Copy a Markdown version of this character sheet"><span class="fas fa-copy"></span> Copy as Markdown</button>`
 			.vee.onn("click", async () => {
 				await MiscUtil.pCopyTextToClipboard(this._getMarkdown(s));
@@ -25,8 +33,9 @@ export class CharBuilderStepSheet extends CharBuilderStepBase {
 		const warnings = this._getWarnings();
 
 		veT(wrp)`
-			<div class="ve-flex-v-center ve-flex-wrap ve-mb-2 ve-print__hidden">
+			<div class="ve-flex-v-center ve-flex-wrap ve-mb-2 ve-print__hidden ve-charbuilder__sheet-actions">
 				${btnPrint}
+				${btnFoundry}
 				${btnExport}
 				${btnCopyMd}
 			</div>

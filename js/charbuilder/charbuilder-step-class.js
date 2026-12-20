@@ -139,7 +139,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const htmlInfo = cls ? this._getClassInfoHtml({cls, ix}) : "";
 
 		veT`<div class="ve-flex-col ve-charbuilder__class-row ve-mb-2 ve-p-2">
-			<div class="ve-flex-v-center ve-flex-wrap">
+			<div class="ve-flex-v-center ve-flex-wrap ve-charbuilder__row-controls">
 				<div class="ve-bold ve-mr-2 ve-no-wrap">${ix === 0 ? "Starting Class" : "Multiclass"}</div>
 				${selClass}
 				<div class="ve-ml-2">${selLevel}</div>

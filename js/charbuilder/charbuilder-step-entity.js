@@ -101,7 +101,7 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 
 		veT(wrp)`
 			${CharBuilderStepBase.getHeader(this._title, this._description)}
-			<div class="ve-flex-v-center ve-flex-wrap">
+			<div class="ve-flex-v-center ve-flex-wrap ve-charbuilder__row-controls">
 				${selEntity}
 				${btnFilter}
 				${btnRandom}

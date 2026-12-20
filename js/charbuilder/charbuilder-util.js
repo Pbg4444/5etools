@@ -491,7 +491,7 @@ export class CharBuilderUtil {
 	 * @param [unarmoredDefenses] Array of `{abilities, isNoShield}`, where `abilities` are added to `10 + DEX` when
 	 *   unarmored (e.g. `["con"]` for a Barbarian), and `isNoShield` marks options which a shield breaks (e.g. Monk).
 	 * @param [bonus] Flat bonus.
-	 * @return {{ac: number, armor: ?object, shield: ?object, isUnarmored: boolean}}
+	 * @return {{ac: number, armor: ?object, shield: ?object, isUnarmored: boolean, unarmoredDefenseAbilities?: string[]}}
 	 */
 	static getArmorClass ({items, abilityMods, unarmoredDefenses = [], bonus = 0}) {
 		const dexMod = abilityMods.dex || 0;
@@ -513,6 +513,7 @@ export class CharBuilderUtil {
 					armor: null,
 					shield: isNoShield ? null : shield,
 					isUnarmored: true,
+					unarmoredDefenseAbilities: abilities,
 				};
 			}),
 		];
