@@ -145,8 +145,8 @@ export class StatGenUiRenderLevelOneEntityBase {
 		const {hrPreview} = this._getHrPreviewMeta();
 
 		const stgSel = veT`<div class="ve-flex-col ve-mt-3">
-			<div class="ve-mb-1">Select a ${this._title}</div>
-			<div class="ve-flex-v-center ve-mb-2">
+			<div class="ve-mb-1 ve-statgen__sel-entity-lbl">Select a ${this._title}</div>
+			<div class="ve-flex-v-center ve-mb-2 ve-statgen__sel-entity-row">
 				<div class="ve-flex-v-center ve-btn-group ve-w-100 ve-mr-2">${btnFilterForEntity}${selEntity}</div>
 				<div>${btnPreview}</div>
 			</div>

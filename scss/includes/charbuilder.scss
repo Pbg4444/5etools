@@ -9,6 +9,12 @@
 		min-width: 0;
 	}
 
+	// Species and background are chosen in their own steps; hide the stat generator's own pickers
+	.ve-charbuilder__wrp-statgen .ve-statgen__sel-entity-lbl,
+	.ve-charbuilder__wrp-statgen .ve-statgen__sel-entity-row {
+		display: none !important;
+	}
+
 	// After an option is picked, keep the options hidden (despite any lingering hover) until the dropdown is next used
 	.ve-ui-sel2__wrp--closed > .ve-ui-sel2__wrp-options {
 		display: none !important;
@@ -137,6 +143,8 @@
 			min-width: 0;
 			max-width: 100%;
 			gap: 2px;
+			// The "Filter" button matches the dropdown's height
+			align-items: stretch !important;
 
 			> .ve-ui-sel2__wrp {
 				flex: 1 1 auto;
@@ -145,7 +153,9 @@
 
 		&__btn-sel-filter {
 			flex-shrink: 0;
-			height: 22px;
+			display: flex;
+			align-items: center;
+			gap: 3px;
 		}
 
 		&__sel-level.ve-ui-sel2__wrp {

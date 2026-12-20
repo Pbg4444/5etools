@@ -140,7 +140,7 @@ export class CharBuilderStepBase {
 	}
 
 	static _getSelSearchable_withFilter ({values, comp, wrp, setFnFilter, isDisabled, filter}) {
-		const {modalFilter, title = "", filterExpression = null, pFnSelect = null} = filter;
+		const {modalFilter, title = "", filterExpression = null, pFnSelect = null, isHideButton = false} = filter;
 		const fnIsVisible = filter.fnIsVisible || ((f, v) => modalFilter.pageFilter.toDisplay(f, v));
 		const filterBox = modalFilter.pageFilter.filterBox;
 
@@ -175,19 +175,34 @@ export class CharBuilderStepBase {
 			btnFilter.vee.attr("title", cntHidden ? `${titleBtn} (${cntHidden} option${cntHidden === 1 ? " is" : "s are"} hidden by the current filter)` : titleBtn);
 		};
 
+		let wrpOuter = null;
 		if (filterBox) {
 			const evtName = `${FILTER_BOX_EVNT_VALCHANGE}.charbuilderSel${this._selFilterId++}`;
 			const hkFilter = () => {
 				// Stop listening once this dropdown has been removed from the page
-				if (!wrpOuter.isConnected) return filterBox.off(evtName);
+				if (wrpOuter && !wrpOuter.isConnected) return filterBox.off(evtName);
 				doApplyFilter();
 			};
 			filterBox.on(evtName, hkFilter);
 			doApplyFilter();
 		}
 
-		const wrpOuter = veT`<div class="ve-flex-v-center ve-charbuilder__sel-filter-wrp">${wrp}${btnFilter}</div>`;
+		// The dropdown is filtered, but its "Filter" button lives elsewhere (e.g. shared by a class and subclass)
+		if (isHideButton) {
+			wrpOuter = wrp;
+			return wrp;
+		}
+
+		wrpOuter = veT`<div class="ve-flex-v-center ve-charbuilder__sel-filter-wrp">${wrp}${btnFilter}</div>`;
 		return wrpOuter;
+	}
+
+	/** A standalone "Filter" button, e.g. one shared by a class and a subclass dropdown. */
+	static getBtnFilter ({title, pFnSelect, isDisabled = false}) {
+		const btn = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-charbuilder__btn-sel-filter" title="${title.qq()}"><span class="glyphicon glyphicon-filter"></span> Filter</button>`
+			.vee.onn("click", () => pFnSelect());
+		if (isDisabled) btn.vee.attr("disabled", true);
+		return btn;
 	}
 
 	/** Filter options for a class dropdown, where the "Filter" button can also pick a subclass. */
@@ -197,7 +212,9 @@ export class CharBuilderStepBase {
 			modalFilter,
 			title: "class",
 			pFnSelect: async () => {
-				const res = await modalFilter.pGetUserSelection({selectedClass: cls, selectedSubclass: sc});
+				// Show every class (passing the current class would hide all others, and the current class itself may be
+				//  hidden by the filter, leaving an empty list)
+				const res = await modalFilter.pGetUserSelection();
 				if (!res?.class) return;
 				const nxtCls = classes.find(it => it.name === res.class.name && it.source === res.class.source);
 				if (!nxtCls) return JqueryUtil.doToast({type: "warning", content: `"${res.class.name}" is not an available option here.`});

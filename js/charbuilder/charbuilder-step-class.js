@@ -122,9 +122,34 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const doSetClass = ({cls: nxtCls, sc: nxtSc}) => {
 			const classHash = nxtCls ? this._parent.constructor.getClassHash(nxtCls) : null;
 			const scKey = nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null;
-			if (!this._state.classes?.length) return this._setClasses([{id: CryptUtil.uid(), classHash, scKey, level: 1}]);
-			this._updateClassMeta(ix, {classHash, scKey});
+
+			// Picking a subclass (from the filter) before the level which grants it raises the class's level
+			let level = meta?.level || 1;
+			const lvlSubclass = nxtSc ? CharBuilderUtil.getSubclassLevel(nxtCls) : null;
+			if (lvlSubclass != null && level < lvlSubclass) {
+				const levelMax = CharBuilderUtil.MAX_LEVEL - (totalLevel - (meta?.level || 0));
+				if (lvlSubclass <= levelMax) {
+					level = lvlSubclass;
+					JqueryUtil.doToast(`${nxtCls.name} level raised to ${level}, so that it has a ${(nxtCls.subclassTitle || "subclass").toLowerCase()}.`);
+				}
+			}
+
+			if (!this._state.classes?.length) return this._setClasses([{id: CryptUtil.uid(), classHash, scKey, level}]);
+			this._updateClassMeta(ix, {classHash, scKey, level});
 		};
+
+		const sc = cls ? this._parent.getSubclassByKey(cls, meta.scKey) : null;
+		const filterClass = CharBuilderStepBase.getClassFilter({
+			ui: this._parent,
+			classes,
+			cls,
+			sc,
+			fnSelect: ({cls, sc}) => doSetClass({cls, sc}),
+		});
+		const btnFilter = CharBuilderStepBase.getBtnFilter({
+			title: `Filter for a class${cls?.subclassTitle ? ` and ${cls.subclassTitle.toLowerCase()}` : " and subclass"}`,
+			pFnSelect: filterClass.pFnSelect,
+		});
 
 		const selClass = CharBuilderStepBase.getSelSearchable({
 			values: classes,
@@ -133,13 +158,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 			nullDisplay: "Select a class\u2026",
 			clazz: "ve-charbuilder__sel-class",
 			fnChange: nxtCls => doSetClass({cls: nxtCls, sc: null}),
-			filter: CharBuilderStepBase.getClassFilter({
-				ui: this._parent,
-				classes,
-				cls,
-				sc: cls ? this._parent.getSubclassByKey(cls, meta.scKey) : null,
-				fnSelect: ({cls, sc}) => doSetClass({cls, sc}),
-			}),
+			filter: {...filterClass, isHideButton: true},
 		});
 
 		const maxLevel = meta ? CharBuilderUtil.MAX_LEVEL - (totalLevel - (meta.level || 1)) : CharBuilderUtil.MAX_LEVEL;
@@ -161,7 +180,6 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		if (cls) {
 			const lvlSubclass = CharBuilderUtil.getSubclassLevel(cls);
 			const subclasses = [...(cls.subclasses || [])].sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase));
-			const sc = this._parent.getSubclassByKey(cls, meta.scKey);
 
 			if (subclasses.length && lvlSubclass != null) {
 				const isSubclassLocked = meta.level < lvlSubclass;
@@ -173,13 +191,10 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 					clazz: "ve-charbuilder__sel-subclass",
 					fnChange: nxtSc => this._updateClassMeta(ix, {scKey: nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null}),
 					isDisabled: isSubclassLocked,
-					filter: CharBuilderStepBase.getSubclassFilter({
-						ui: this._parent,
-						cls,
-						subclasses,
-						sc,
-						fnSelect: nxtSc => this._updateClassMeta(ix, {scKey: this._parent.constructor.getSubclassKey(nxtSc)}),
-					}),
+					filter: {
+						...CharBuilderStepBase.getSubclassFilter({ui: this._parent, cls, subclasses, sc, fnSelect: () => {}}),
+						isHideButton: true,
+					},
 				});
 
 				if (isSubclassLocked) {
@@ -202,9 +217,9 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		veT`<div class="ve-flex-col ve-charbuilder__class-row ve-mb-2 ve-p-2">
 			<div class="ve-flex-v-center ve-flex-wrap ve-charbuilder__row-controls">
 				<div class="ve-bold ve-mr-2 ve-no-wrap">${ix === 0 ? "Starting Class" : "Multiclass"}</div>
-				${selClass}
+				${selSubclass ? selClass : ""}
+				<div class="ve-flex-v-center ve-ml-2 ve-charbuilder__sel-filter-wrp ve-charbuilder__sel-filter-wrp--class">${selSubclass || selClass}${btnFilter}</div>
 				<div class="ve-ml-2">${selLevel}</div>
-				${selSubclass ? veT`<div class="ve-ml-2">${selSubclass}</div>` : ""}
 				${dispSubclassNote || ""}
 				${btnView}
 				${btnRemove}
