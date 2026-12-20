@@ -76,17 +76,27 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const classes = this._getAvailableClasses();
 		const cls = meta ? this._parent.getClassByHash(meta.classHash) : null;
 
+		const doSetClass = ({cls: nxtCls, sc: nxtSc}) => {
+			const classHash = nxtCls ? this._parent.constructor.getClassHash(nxtCls) : null;
+			const scKey = nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null;
+			if (!this._state.classes?.length) return this._setClasses([{id: CryptUtil.uid(), classHash, scKey, level: 1}]);
+			this._updateClassMeta(ix, {classHash, scKey});
+		};
+
 		const selClass = CharBuilderStepBase.getSelSearchable({
 			values: classes,
 			value: cls,
 			fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it),
 			nullDisplay: "Select a class\u2026",
 			clazz: "ve-charbuilder__sel-class",
-			fnChange: nxtCls => {
-				const classHash = nxtCls ? this._parent.constructor.getClassHash(nxtCls) : null;
-				if (!this._state.classes?.length) return this._setClasses([{id: CryptUtil.uid(), classHash, scKey: null, level: 1}]);
-				this._updateClassMeta(ix, {classHash, scKey: null});
-			},
+			fnChange: nxtCls => doSetClass({cls: nxtCls, sc: null}),
+			filter: CharBuilderStepBase.getClassFilter({
+				ui: this._parent,
+				classes,
+				cls,
+				sc: cls ? this._parent.getSubclassByKey(cls, meta.scKey) : null,
+				fnSelect: ({cls, sc}) => doSetClass({cls, sc}),
+			}),
 		});
 
 		const maxLevel = meta ? CharBuilderUtil.MAX_LEVEL - (totalLevel - (meta.level || 1)) : CharBuilderUtil.MAX_LEVEL;
@@ -120,6 +130,13 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 					clazz: "ve-charbuilder__sel-subclass",
 					fnChange: nxtSc => this._updateClassMeta(ix, {scKey: nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null}),
 					isDisabled: isSubclassLocked,
+					filter: CharBuilderStepBase.getSubclassFilter({
+						ui: this._parent,
+						cls,
+						subclasses,
+						sc,
+						fnSelect: nxtSc => this._updateClassMeta(ix, {scKey: this._parent.constructor.getSubclassKey(nxtSc)}),
+					}),
 				});
 
 				if (isSubclassLocked) {
@@ -221,6 +238,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 						this._parent.setStateObjKey("optFeatures", key, nxt);
 						this._parent.doRenderActiveStep();
 					},
+					filter: CharBuilderStepBase.getOptFeatureFilter({ui: this._parent, featureTypes: prog.featureType, title: prog.name}),
 				});
 			});
 

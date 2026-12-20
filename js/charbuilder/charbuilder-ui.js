@@ -1,5 +1,7 @@
 import {StatGenUi} from "../statgen/statgen-ui.js";
+import {ModalFilterClasses} from "../filter-classes-raw.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
+import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {
 	CHARBUILDER_STEPS,
 	CHARBUILDER_STEP_CLASS,
@@ -57,6 +59,8 @@ export class CharBuilderUi extends BaseComponent {
 		this._modalFilterBackgrounds = new ModalFilterBackgrounds({namespace: "charbuilder.backgrounds", isRadio: true, allData: this._backgrounds});
 		this._modalFilterFeats = new ModalFilterFeats({namespace: "charbuilder.feats", isRadio: true, allData: this._feats});
 		this._modalFilterItems = new ModalFilterItems({namespace: "charbuilder.items", allData: this._items});
+		this._modalFilterClasses = new ModalFilterClasses({namespace: "charbuilder.classes", allData: this._classes});
+		this._modalFilterOptionalFeatures = new ModalFilterOptionalFeatures({namespace: "charbuilder.optionalfeatures", isRadio: true, allData: this._optionalfeatures});
 
 		this._statGenUi = new StatGenUi({
 			races: this._races,
@@ -113,6 +117,8 @@ export class CharBuilderUi extends BaseComponent {
 	get modalFilterRaces () { return this._modalFilterRaces; }
 	get modalFilterBackgrounds () { return this._modalFilterBackgrounds; }
 	get modalFilterItems () { return this._modalFilterItems; }
+	get modalFilterClasses () { return this._modalFilterClasses; }
+	get modalFilterOptionalFeatures () { return this._modalFilterOptionalFeatures; }
 
 	get race () { return this._statGenUi.race || null; }
 	get background () { return this._statGenUi.background || null; }
@@ -281,9 +287,15 @@ export class CharBuilderUi extends BaseComponent {
 
 	// region Lifecycle
 
+	/** Set the handler for the "Finish" button, shown on the last step. */
+	setPFnOnFinish (pFn) { this._pFnOnFinish = pFn; }
+
 	async pInit () {
+		CharBuilderStepBase.doInitSelCloseOnSelect();
 		await this._statGenUi.pInit();
 		await this._modalFilterItems.pPopulateHiddenWrapper();
+		await this._modalFilterClasses.pPopulateHiddenWrapper();
+		await this._modalFilterOptionalFeatures.pPopulateHiddenWrapper();
 
 		// Keep the stat generator's count of ability score improvements in sync with class levels
 		const hkCntAsi = () => {
@@ -334,7 +346,14 @@ export class CharBuilderUi extends BaseComponent {
 		const btnPrev = veT`<button class="ve-btn ve-btn-default"><span class="glyphicon glyphicon-chevron-left"></span> Back</button>`
 			.vee.onn("click", () => this._state.ixStep = Math.max(0, this._state.ixStep - 1));
 		const btnNext = veT`<button class="ve-btn ve-btn-primary">Next <span class="glyphicon glyphicon-chevron-right"></span></button>`
-			.vee.onn("click", () => this._state.ixStep = Math.min(CHARBUILDER_STEPS.length - 1, this._state.ixStep + 1));
+			.vee.onn("click", async () => {
+				// On the last step (Overview), "Finish" opens the character sheet
+				if (this._state.ixStep >= CHARBUILDER_STEPS.length - 1) {
+					if (this._pFnOnFinish) await this._pFnOnFinish();
+					return;
+				}
+				this._state.ixStep = Math.min(CHARBUILDER_STEPS.length - 1, this._state.ixStep + 1);
+			});
 		const dispStepTitle = veT`<div class="ve-bold ve-mx-3 ve-text-center ve-charbuilder__footer-title"></div>`;
 
 		const wrpFooter = veT`<div class="ve-flex-v-center ve-charbuilder__footer ve-py-2 ve-print__hidden">
@@ -359,8 +378,12 @@ export class CharBuilderUi extends BaseComponent {
 			}
 
 			btnPrev.vee.attr("disabled", ixStep === 0);
-			btnNext.vee.attr("disabled", ixStep === CHARBUILDER_STEPS.length - 1);
-			btnNext.vee.html(ixStep === CHARBUILDER_STEPS.length - 2 ? `Finish <span class="glyphicon glyphicon-chevron-right"></span>` : `Next <span class="glyphicon glyphicon-chevron-right"></span>`);
+			const isLastStep = ixStep === CHARBUILDER_STEPS.length - 1;
+			btnNext.vee.attr("disabled", isLastStep && !this._pFnOnFinish);
+			btnNext.vee.attr("title", isLastStep ? "Finish, and open the character sheet" : "");
+			btnNext.vee.toggleClass("ve-btn-primary", !isLastStep);
+			btnNext.vee.toggleClass("ve-btn-success", isLastStep);
+			btnNext.vee.html(isLastStep ? `<span class="fas fa-scroll"></span> Finish` : `Next <span class="glyphicon glyphicon-chevron-right"></span>`);
 			dispStepTitle.vee.txt(`Step ${ixStep + 1} of ${CHARBUILDER_STEPS.length}: ${stepMeta.name}`);
 
 			this._doRenderStep(stepMeta.id);

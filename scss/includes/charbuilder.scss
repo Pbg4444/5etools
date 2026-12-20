@@ -9,6 +9,11 @@
 		min-width: 0;
 	}
 
+	// After an option is picked, keep the options hidden (despite any lingering hover) until the dropdown is next used
+	.ve-ui-sel2__wrp--closed > .ve-ui-sel2__wrp-options {
+		display: none !important;
+	}
+
 	.ve-charbuilder {
 		&__toolbar {
 			min-height: 34px;
@@ -94,6 +99,23 @@
 			.ve-ui-sel2__ipt-search:disabled {
 				background: transparent !important;
 			}
+		}
+
+		// A searchable dropdown with a "Filter" button
+		&__sel-filter-wrp {
+			flex: 0 1 auto;
+			min-width: 0;
+			max-width: 100%;
+			gap: 2px;
+
+			> .ve-ui-sel2__wrp {
+				flex: 1 1 auto;
+			}
+		}
+
+		&__btn-sel-filter {
+			flex-shrink: 0;
+			height: 22px;
 		}
 
 		&__sel-level.ve-ui-sel2__wrp {
@@ -357,6 +379,7 @@
 			&__sel-optfeature,
 			&__sel-equip,
 			&__sel-prof,
+			&__sel-filter-wrp,
 			&__ipt-search {
 				min-width: 0;
 				max-width: 100%;

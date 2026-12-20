@@ -37,6 +37,7 @@ class CharBuilderPage {
 		const data = await CharBuilderData.pLoadAll();
 
 		this._ui = new CharBuilderUi(data);
+		this._ui.setPFnOnFinish(() => this._pDoOpenSheet());
 		await this._ui.pInit();
 
 		this._store = await CharBuilderStore.pGet();
@@ -363,6 +364,11 @@ class CharBuilderPage {
 		this._dispWizardName.vee.txt(this._ui.getCharacterName() || "Unnamed Character");
 	}
 
+	async _pDoOpenSheet () {
+		await this._pDoSaveActive();
+		window.location.href = CharBuilderStore.getSheetUrl(this._store.activeId);
+	}
+
 	_render_wizardToolbar (wrp) {
 		const btnHome = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="All Characters"><span class="fas fa-users"></span><span class="ve-charbuilder__toolbar-lbl"> Characters</span></button>`
 			.vee.onn("click", async () => {
@@ -372,10 +378,7 @@ class CharBuilderPage {
 		this._dispWizardName = veT`<div class="ve-bold ve-overflow-ellipsis ve-mx-2 ve-charbuilder__toolbar-name"></div>`;
 
 		const btnSheet = veT`<button class="ve-btn ve-btn-primary ve-btn-sm" title="Open the character sheet"><span class="fas fa-scroll"></span><span class="ve-charbuilder__toolbar-lbl"> Sheet</span></button>`
-			.vee.onn("click", async () => {
-				await this._pDoSaveActive();
-				window.location.href = CharBuilderStore.getSheetUrl(this._store.activeId);
-			});
+			.vee.onn("click", () => this._pDoOpenSheet());
 
 		const btnDownload = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Download as a file (your character is also saved automatically in this browser)"><span class="glyphicon glyphicon-download"></span></button>`
 			.vee.onn("click", () => {

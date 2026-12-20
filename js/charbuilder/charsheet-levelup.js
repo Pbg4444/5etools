@@ -166,6 +166,15 @@ export class CharSheetLevelUp {
 			.filter(cls => !cls.isSidekick && !takenHashes.has(this._ui.constructor.getClassHash(cls)))
 			.sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase));
 
+		const doSetNew = cls => {
+			this._choice = this.constructor._CHOICE_NEW;
+			this._newClassHash = cls ? this._ui.constructor.getClassHash(cls) : null;
+			this._scKey = null;
+			this._optPicks = {};
+			this._hpRoll = null;
+			this._doRender();
+		};
+
 		const selNew = CharBuilderStepBase.getSelSearchable({
 			values: available,
 			value: this._newClassHash ? this._ui.getClassByHash(this._newClassHash) : null,
@@ -175,14 +184,13 @@ export class CharSheetLevelUp {
 			},
 			nullDisplay: "Select a class\u2026",
 			clazz: "ve-charsheet-levelup__sel ve-ml-2",
-			fnChange: cls => {
-				this._choice = this.constructor._CHOICE_NEW;
-				this._newClassHash = cls ? this._ui.constructor.getClassHash(cls) : null;
-				this._scKey = null;
-				this._optPicks = {};
-				this._hpRoll = null;
-				this._doRender();
-			},
+			fnChange: cls => doSetNew(cls),
+			filter: CharBuilderStepBase.getClassFilter({
+				ui: this._ui,
+				classes: available,
+				cls: this._newClassHash ? this._ui.getClassByHash(this._newClassHash) : null,
+				fnSelect: ({cls}) => doSetNew(cls),
+			}),
 		});
 
 		let htmlPrereqs = "";
@@ -279,17 +287,20 @@ export class CharSheetLevelUp {
 		if (target.levelAfter < lvlSubclass) return null;
 
 		const subclasses = [...target.cls.subclasses].sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase));
+		const doSetSc = sc => {
+			this._scKey = sc ? this._ui.constructor.getSubclassKey(sc) : null;
+			this._optPicks = {};
+			this._doRender();
+		};
+
 		const sel = CharBuilderStepBase.getSelSearchable({
 			values: subclasses,
 			value: target.sc,
 			fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it),
 			nullDisplay: `Select ${target.cls.subclassTitle || "subclass"}\u2026`,
 			clazz: "ve-charsheet-levelup__sel",
-			fnChange: sc => {
-				this._scKey = sc ? this._ui.constructor.getSubclassKey(sc) : null;
-				this._optPicks = {};
-				this._doRender();
-			},
+			fnChange: sc => doSetSc(sc),
+			filter: CharBuilderStepBase.getSubclassFilter({ui: this._ui, cls: target.cls, subclasses, sc: target.sc, fnSelect: sc => doSetSc(sc)}),
 		});
 
 		return veT`<div class="ve-flex-col ve-charsheet-levelup__section">
@@ -327,6 +338,7 @@ export class CharSheetLevelUp {
 						this._optPicks[key] = nxt;
 						this._doRender();
 					},
+					filter: CharBuilderStepBase.getOptFeatureFilter({ui: this._ui, featureTypes: prog.featureType, title: prog.name}),
 				});
 			});
 

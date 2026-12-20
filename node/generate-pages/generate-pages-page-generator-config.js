@@ -379,6 +379,8 @@ class _PageGeneratorCharbuilder extends PageGeneratorGeneric {
 		"filter-backgrounds.js",
 		"filter-feats.js",
 		"filter-items.js",
+		"filter-classes.js",
+		"filter-optionalfeatures.js",
 	];
 
 	_scriptsModules = [
@@ -404,6 +406,8 @@ class _PageGeneratorCharsheet extends PageGeneratorGeneric {
 		"filter-backgrounds.js",
 		"filter-feats.js",
 		"filter-items.js",
+		"filter-classes.js",
+		"filter-optionalfeatures.js",
 	];
 
 	_scriptsModules = [

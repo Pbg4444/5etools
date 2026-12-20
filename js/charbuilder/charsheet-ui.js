@@ -317,7 +317,7 @@ export class CharSheetUi {
 	_render_getEditEntities (s) {
 		const sortEntities = CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase);
 
-		const getEntitySelect = ({arr, prop, label}) => {
+		const getEntitySelect = ({arr, prop, label, modalFilter}) => {
 			const sorted = arr.map((ent, ix) => ({ent, ix})).sort((a, b) => sortEntities(a.ent, b.ent));
 			const ixCur = this._ui.statGenUi.state[prop];
 			const cur = sorted.find(it => it.ix === ixCur) || null;
@@ -328,6 +328,17 @@ export class CharSheetUi {
 				nullDisplay: `(No ${label})`,
 				clazz: "ve-charsheet__sel-entity",
 				fnChange: it => this._ui.statGenUi.state[prop] = it ? it.ix : null,
+				filter: {
+					modalFilter,
+					title: label,
+					fnIsVisible: (f, it) => modalFilter.pageFilter.toDisplay(f, it.ent),
+					pFnSelect: async () => {
+						const [selected] = await modalFilter.pGetUserSelection() || [];
+						if (!selected) return;
+						const ix = arr.findIndex(ent => ent.name === selected.name && ent.source === selected.values.sourceJson);
+						if (~ix) this._ui.statGenUi.state[prop] = ix;
+					},
+				},
 			});
 		};
 
@@ -341,8 +352,8 @@ export class CharSheetUi {
 		});
 
 		return veT`<div class="ve-flex ve-flex-wrap ve-charsheet__edit-entities ve-mt-1">
-			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Species</span>${getEntitySelect({arr: this._ui.races, prop: "common_ixRace", label: "species"})}</div>
-			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Background</span>${getEntitySelect({arr: this._ui.backgrounds, prop: "common_ixBackground", label: "background"})}</div>
+			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Species</span>${getEntitySelect({arr: this._ui.races, prop: "common_ixRace", label: "species", modalFilter: this._ui.modalFilterRaces})}</div>
+			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Background</span>${getEntitySelect({arr: this._ui.backgrounds, prop: "common_ixBackground", label: "background", modalFilter: this._ui.modalFilterBackgrounds})}</div>
 			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Alignment</span>${selAlignment}</div>
 		</div>`;
 	}
@@ -672,10 +683,15 @@ export class CharSheetUi {
 
 		const getBonusIpt = ({prop, title}) => veT`<label class="ve-flex-v-center ve-small ve-muted ve-no-wrap ve-mt-1" title="${title.qq()}">\u00B1 ${this._getIptNumber({value: this._state[prop] || 0, clazz: "ve-charsheet__ipt-bonus ve-ml-1", fnChange: nxt => this._state[prop] = nxt})}</label>`;
 
-		const selExhaustion = veT`<select class="ve-form-control ve-input-xs ve-charsheet__sel-exhaustion" title="Exhaustion level"></select>`;
-		[...new Array(7)].forEach((_, i) => veE({tag: "option", value: `${i}`, txt: i ? `Level ${i}` : "None"}).vee.appendTo(selExhaustion));
-		selExhaustion.vee.val(`${Math.min(6, s.play.exhaustion)}`);
-		selExhaustion.vee.onn("change", () => this._state.exhaustion = Number(selExhaustion.vee.val()));
+		const selExhaustion = CharBuilderStepBase.getSelSearchable({
+			values: [0, 1, 2, 3, 4, 5, 6],
+			value: Math.min(6, s.play.exhaustion),
+			isAllowNull: false,
+			fnDisplay: i => i ? `Level ${i}` : "None",
+			clazz: "ve-charsheet__sel-exhaustion",
+			fnChange: i => this._state.exhaustion = i,
+		});
+		selExhaustion.title = "Exhaustion level";
 
 		return veT`<div class="ve-flex ve-flex-wrap ve-charsheet__combat">
 			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat ve-charsheet__stat--ac" title="${acTitle.qq()}">
@@ -698,7 +714,7 @@ export class CharSheetUi {
 			<div class="ve-flex-col ve-charsheet__box ve-charsheet__conditions">
 				<div class="ve-flex-v-center ve-charsheet__box-title">Conditions</div>
 				${this._render_getConditions(s)}
-				<label class="ve-flex-v-center ve-small ve-mt-1"><span class="ve-mr-1 ve-no-wrap">Exhaustion</span>${selExhaustion}</label>
+				<div class="ve-flex-v-center ve-small ve-mt-1"><span class="ve-mr-1 ve-no-wrap">Exhaustion</span>${selExhaustion}</div>
 			</div>
 		</div>`;
 	}

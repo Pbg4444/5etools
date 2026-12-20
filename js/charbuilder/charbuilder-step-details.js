@@ -46,7 +46,9 @@ export class CharBuilderStepDetails extends CharBuilderStepBase {
 	}
 
 	render (wrp) {
-		const selAlignment = ComponentUiUtil.getSelEnum(
+		CharBuilderStepBase.doInitSelCloseOnSelect();
+
+		const selAlignment = ComponentUiUtil.getSelSearchable(
 			this._parent,
 			"alignment",
 			{
@@ -57,7 +59,7 @@ export class CharBuilderStepDetails extends CharBuilderStepBase {
 			},
 		);
 
-		const selSize = ComponentUiUtil.getSelEnum(
+		const selSize = ComponentUiUtil.getSelSearchable(
 			this._parent,
 			"size",
 			{
