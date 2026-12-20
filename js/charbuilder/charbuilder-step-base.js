@@ -86,6 +86,36 @@ export class CharBuilderStepBase {
 		return veT`<div class="ve-flex-col ve-charbuilder__collapsible">${head}${wrpBody}</div>`;
 	}
 
+	/**
+	 * Build a searchable 5etools-style dropdown from a list of values.
+	 * @param opts
+	 * @param opts.values Values to choose from.
+	 * @param [opts.value] The current value.
+	 * @param [opts.fnDisplay] Function `(value, index) => string`.
+	 * @param [opts.isAllowNull] If "none" can be chosen.
+	 * @param [opts.nullDisplay] Display text for "none".
+	 * @param opts.fnChange Called with the chosen value (or `null`).
+	 * @param [opts.clazz] Additional classes for the dropdown.
+	 * @param [opts.isDisabled]
+	 */
+	static getSelSearchable ({values, value = null, fnDisplay, isAllowNull = true, nullDisplay = "\u2014", fnChange, clazz = "", isDisabled = false}) {
+		const ixCur = values.indexOf(value);
+		const comp = BaseComponent.fromObject({ix: ~ixCur ? ixCur : (isAllowNull ? null : 0)}, "*");
+
+		const wrp = ComponentUiUtil.getSelSearchable(comp, "ix", {
+			values: values.map((_, i) => i),
+			isAllowNull,
+			fnDisplay: ix => fnDisplay ? fnDisplay(values[ix], ix) : `${values[ix]}`,
+			displayNullAs: nullDisplay,
+			isDisabled,
+		});
+		wrp.classList.add("ve-charbuilder__sel-searchable", ...clazz.split(/\s+/).filter(Boolean));
+
+		comp._addHookBase("ix", () => fnChange(comp._state.ix == null ? null : values[comp._state.ix]));
+
+		return wrp;
+	}
+
 	/** Build a `<select>` from a list of values. */
 	static getSelect ({values, fnDisplay, value, isAllowNull = true, nullDisplay = "\u2014", fnChange, clazz = ""}) {
 		const sel = veT`<select class="ve-form-control ve-input-xs ${clazz}"></select>`;

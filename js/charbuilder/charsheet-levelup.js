@@ -166,7 +166,7 @@ export class CharSheetLevelUp {
 			.filter(cls => !cls.isSidekick && !takenHashes.has(this._ui.constructor.getClassHash(cls)))
 			.sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase));
 
-		const selNew = CharBuilderStepBase.getSelect({
+		const selNew = CharBuilderStepBase.getSelSearchable({
 			values: available,
 			value: this._newClassHash ? this._ui.getClassByHash(this._newClassHash) : null,
 			fnDisplay: cls => {
@@ -199,11 +199,13 @@ export class CharSheetLevelUp {
 		return veT`<div class="ve-flex-col">
 			<div class="ve-bold ve-mb-1">${metas.length ? "Which class gains a level?" : "Choose a class"}</div>
 			${rowsExisting}
-			<label class="ve-flex-v-center ve-flex-wrap ve-charsheet-levelup__opt">
-				${getRadio(this.constructor._CHOICE_NEW)}
-				<span>${metas.length ? "A new class (multiclass):" : "Class:"}</span>
+			<div class="ve-flex-v-center ve-flex-wrap ve-charsheet-levelup__opt-new">
+				<label class="ve-flex-v-center ve-charsheet-levelup__opt ve-mb-0">
+					${getRadio(this.constructor._CHOICE_NEW)}
+					<span>${metas.length ? "A new class (multiclass):" : "Class:"}</span>
+				</label>
 				${selNew}
-			</label>
+			</div>
 			${htmlPrereqs}
 		</div>`;
 	}
@@ -277,7 +279,7 @@ export class CharSheetLevelUp {
 		if (target.levelAfter < lvlSubclass) return null;
 
 		const subclasses = [...target.cls.subclasses].sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase));
-		const sel = CharBuilderStepBase.getSelect({
+		const sel = CharBuilderStepBase.getSelSearchable({
 			values: subclasses,
 			value: target.sc,
 			fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it),
@@ -308,7 +310,7 @@ export class CharSheetLevelUp {
 
 			const sels = [...new Array(count - countBefore)].map((_, i) => {
 				const ixPick = countBefore + i;
-				return CharBuilderStepBase.getSelect({
+				return CharBuilderStepBase.getSelSearchable({
 					values: options,
 					value: this._ui.getOptionalfeatureByUid(picks[ixPick]),
 					fnDisplay: it => {

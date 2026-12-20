@@ -76,7 +76,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const classes = this._getAvailableClasses();
 		const cls = meta ? this._parent.getClassByHash(meta.classHash) : null;
 
-		const selClass = CharBuilderStepBase.getSelect({
+		const selClass = CharBuilderStepBase.getSelSearchable({
 			values: classes,
 			value: cls,
 			fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it),
@@ -90,7 +90,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		});
 
 		const maxLevel = meta ? CharBuilderUtil.MAX_LEVEL - (totalLevel - (meta.level || 1)) : CharBuilderUtil.MAX_LEVEL;
-		const selLevel = CharBuilderStepBase.getSelect({
+		const selLevel = CharBuilderStepBase.getSelSearchable({
 			values: [...new Array(Math.max(1, maxLevel))].map((_, i) => i + 1),
 			value: meta?.level || 1,
 			isAllowNull: false,
@@ -100,8 +100,8 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 				if (!this._state.classes?.length) return;
 				this._updateClassMeta(ix, {level});
 			},
+			isDisabled: !meta,
 		});
-		if (!meta) selLevel.vee.attr("disabled", true);
 
 		let selSubclass = null;
 		let dispSubclassNote = null;
@@ -111,17 +111,18 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 			const sc = this._parent.getSubclassByKey(cls, meta.scKey);
 
 			if (subclasses.length && lvlSubclass != null) {
-				selSubclass = CharBuilderStepBase.getSelect({
+				const isSubclassLocked = meta.level < lvlSubclass;
+				selSubclass = CharBuilderStepBase.getSelSearchable({
 					values: subclasses,
 					value: sc,
 					fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it),
 					nullDisplay: `Select ${cls.subclassTitle || "subclass"}\u2026`,
 					clazz: "ve-charbuilder__sel-subclass",
 					fnChange: nxtSc => this._updateClassMeta(ix, {scKey: nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null}),
+					isDisabled: isSubclassLocked,
 				});
 
-				if (meta.level < lvlSubclass) {
-					selSubclass.vee.attr("disabled", true);
+				if (isSubclassLocked) {
 					dispSubclassNote = `<div class="ve-small ve-muted ve-italic ve-ml-2">${cls.subclassTitle || "Subclass"} available at level ${lvlSubclass}</div>`;
 				}
 			}
@@ -203,7 +204,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 
 			const sels = [...new Array(count)].map((_, ixSel) => {
 				const cur = this._parent.getOptionalfeatureByUid(uids[ixSel]);
-				return CharBuilderStepBase.getSelect({
+				return CharBuilderStepBase.getSelSearchable({
 					values: options,
 					value: cur,
 					fnDisplay: it => {

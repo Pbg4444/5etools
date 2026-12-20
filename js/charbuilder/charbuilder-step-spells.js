@@ -1,6 +1,6 @@
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
-import {CHARBUILDER_STATUS_COMPLETE, CHARBUILDER_STATUS_INCOMPLETE, CHARBUILDER_STATUS_NONE} from "./charbuilder-consts.js";
+import {CHARBUILDER_STATUS_COMPLETE, CHARBUILDER_STATUS_INCOMPLETE} from "./charbuilder-consts.js";
 
 export class CharBuilderStepSpells extends CharBuilderStepBase {
 	_getCasterMetas () {
@@ -31,7 +31,8 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 
 	getStatus () {
 		const casters = this._getCasterMetas();
-		if (!casters.length) return {status: CHARBUILDER_STATUS_NONE};
+		// Nothing to choose for characters who can't cast spells
+		if (!casters.length) return {status: CHARBUILDER_STATUS_COMPLETE, message: "No spellcasting classes."};
 
 		const isIncomplete = casters.some(meta => {
 			const {cntCantrips, cntSpells} = this._getCounts(meta);

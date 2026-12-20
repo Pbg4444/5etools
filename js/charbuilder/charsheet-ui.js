@@ -321,7 +321,7 @@ export class CharSheetUi {
 			const sorted = arr.map((ent, ix) => ({ent, ix})).sort((a, b) => sortEntities(a.ent, b.ent));
 			const ixCur = this._ui.statGenUi.state[prop];
 			const cur = sorted.find(it => it.ix === ixCur) || null;
-			return CharBuilderStepBase.getSelect({
+			return CharBuilderStepBase.getSelSearchable({
 				values: sorted,
 				value: cur,
 				fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it.ent),
@@ -331,7 +331,7 @@ export class CharSheetUi {
 			});
 		};
 
-		const selAlignment = CharBuilderStepBase.getSelect({
+		const selAlignment = CharBuilderStepBase.getSelSearchable({
 			values: ["L G", "N G", "C G", "L N", "N", "C N", "L E", "N E", "C E", "U"].map(it => it.replace(/ /g, "")),
 			value: s.alignment,
 			fnDisplay: it => CharBuilderUtil.getAlignmentDisplay(it),
@@ -341,9 +341,9 @@ export class CharSheetUi {
 		});
 
 		return veT`<div class="ve-flex ve-flex-wrap ve-charsheet__edit-entities ve-mt-1">
-			<label class="ve-flex-col ve-small"><span class="ve-muted">Species</span>${getEntitySelect({arr: this._ui.races, prop: "common_ixRace", label: "species"})}</label>
-			<label class="ve-flex-col ve-small"><span class="ve-muted">Background</span>${getEntitySelect({arr: this._ui.backgrounds, prop: "common_ixBackground", label: "background"})}</label>
-			<label class="ve-flex-col ve-small"><span class="ve-muted">Alignment</span>${selAlignment}</label>
+			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Species</span>${getEntitySelect({arr: this._ui.races, prop: "common_ixRace", label: "species"})}</div>
+			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Background</span>${getEntitySelect({arr: this._ui.backgrounds, prop: "common_ixBackground", label: "background"})}</div>
+			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Alignment</span>${selAlignment}</div>
 		</div>`;
 	}
 
