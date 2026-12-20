@@ -356,6 +356,8 @@ export class CharBuilderPdf {
 	 */
 	static getFieldValues (ui, sheetType) {
 		const s = ui.summary.getSummary();
+		// Milestone characters have no XP to show
+		if (!ui.state.isXpLeveling) s.xp = 0;
 		return sheetType === this.SHEET_2014 ? this._getFieldValues2014(s) : this._getFieldValues2024(s);
 	}
 

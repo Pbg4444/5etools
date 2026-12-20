@@ -2,6 +2,10 @@
 
 @layer vetools {
 	.ve-night-mode {
+		.ve-charbuilder__box-xp {
+			border-color: vars--night.$rgb-border-grey--night;
+		}
+
 		.ve-charbuilder {
 			&__class-row,
 			&__prof-source,

@@ -17,6 +17,36 @@
 	.ve-charbuilder {
 		&__toolbar {
 			min-height: 34px;
+			flex-wrap: nowrap !important;
+		}
+
+		&__toolbar-name {
+			flex: 0 1 auto;
+			min-width: 0;
+		}
+
+		&__toolbar-btns {
+			flex: 1 0 auto;
+			gap: 6px;
+		}
+
+		&__box-xp {
+			gap: 4px 12px;
+			border: 1px solid vars.$rgb-border-grey;
+			border-radius: 4px;
+		}
+
+		&__ipt-xp {
+			width: 110px !important;
+		}
+
+		&__xp-ready {
+			color: vars.$rgb-alert-text-success;
+			font-weight: bold;
+		}
+
+		&__xp-behind {
+			color: #d08a00;
 		}
 
 		&__sel-character {
@@ -367,9 +397,8 @@
 		}
 
 		.ve-charbuilder {
-			&__wrp-sel-character {
-				flex: 1 1 100%;
-				margin-right: 0 !important;
+			&__save-status-lbl {
+				display: none;
 			}
 
 			&__sel-character {

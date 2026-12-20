@@ -68,8 +68,51 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 				${btnAddClass}
 				<div class="ve-ml-auto ve-bold">Character Level: ${totalLevel || "\u2014"}</div>
 			</div>
+			${this._render_getXp({totalLevel})}
 			${wrpDetails}
 		`;
+	}
+
+	_render_getXp ({totalLevel}) {
+		const cb = veT`<input type="checkbox" class="ve-mr-2">`;
+		cb.checked = !!this._state.isXpLeveling;
+		cb.vee.onn("change", () => {
+			this._state.isXpLeveling = cb.checked;
+			// Start from the XP the current level needs, so that the character isn't "behind"
+			if (cb.checked && totalLevel && (this._state.xp || 0) < CharBuilderUtil.getXpForLevel(totalLevel)) this._state.xp = CharBuilderUtil.getXpForLevel(totalLevel);
+			this._parent.doRenderActiveStep();
+		});
+
+		const lbl = veT`<label class="ve-flex-v-center ve-mb-0 ve-clickable" title="Track experience points, and level up once you have enough of them. When off, the XP field is hidden and you level up whenever your group does (milestones).">${cb}<span>Level up with experience points (XP)</span></label>`;
+
+		if (!this._state.isXpLeveling) return veT`<div class="ve-flex-col ve-mt-2 ve-p-2 ve-charbuilder__box-xp">${lbl}</div>`;
+
+		const dispInfo = veT`<div class="ve-small ve-w-100 ve-mt-1"></div>`;
+		const ipt = veT`<input class="ve-form-control ve-input-sm ve-text-right ve-charbuilder__ipt-xp" type="number" min="0" inputmode="numeric">`;
+		ipt.value = `${this._state.xp || 0}`;
+
+		const doUpdateInfo = () => {
+			const meta = CharBuilderUtil.getXpMeta(this._state.xp, totalLevel);
+			const ptNext = meta.xpNext == null ? "Maximum level reached." : `Level ${meta.xpLevel + 1} at ${meta.xpNext.toLocaleString()} XP.`;
+			let ptState = "";
+			if (meta.isLevelUpAvailable) ptState = ` <span class="ve-charbuilder__xp-ready"><span class="fas fa-arrow-up"></span> Enough XP for level ${meta.xpLevel}: add a level above.</span>`;
+			else if (meta.isBelowLevel) ptState = ` <span class="ve-charbuilder__xp-behind"><span class="fas fa-circle-exclamation"></span> Level ${totalLevel} needs ${CharBuilderUtil.getXpForLevel(totalLevel).toLocaleString()} XP.</span>`;
+			dispInfo.vee.html(`<span class="ve-muted">${meta.xp.toLocaleString()} XP is enough for level ${meta.xpLevel}. ${ptNext}</span>${ptState}`);
+		};
+		doUpdateInfo();
+
+		ipt.vee.onn("change", () => {
+			const nxt = Math.max(0, Math.round(Number(ipt.value)) || 0);
+			ipt.value = `${nxt}`;
+			this._state.xp = nxt;
+			doUpdateInfo();
+		});
+
+		return veT`<div class="ve-flex-v-center ve-flex-wrap ve-mt-2 ve-p-2 ve-charbuilder__box-xp">
+			${lbl}
+			<label class="ve-flex-v-center ve-mb-0 ve-ml-auto ve-mobile-sm__ml-0"><span class="ve-mr-2">Experience Points</span>${ipt}</label>
+			${dispInfo}
+		</div>`;
 	}
 
 	_render_classRow ({wrpRows, ix, meta, totalLevel}) {

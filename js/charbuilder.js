@@ -182,11 +182,11 @@ class CharBuilderPage {
 	_setSaveStatus (status) {
 		if (!this._dispSaveStatus) return;
 		if (status === "saving") {
-			this._dispSaveStatus.vee.html(`<span class="fas fa-rotate ve-mr-1"></span>Saving\u2026`);
+			this._dispSaveStatus.vee.html(`<span class="fas fa-rotate"></span><span class="ve-charbuilder__save-status-lbl"> Saving\u2026</span>`);
 			this._dispSaveStatus.vee.attr("title", "Saving\u2026");
 			return;
 		}
-		this._dispSaveStatus.vee.html(`<span class="fas fa-check ve-mr-1"></span>Saved`);
+		this._dispSaveStatus.vee.html(`<span class="fas fa-check"></span><span class="ve-charbuilder__save-status-lbl"> Saved</span>`);
 		this._dispSaveStatus.vee.attr("title", `Changes are saved automatically in this browser${this._lastSavedAt ? ` (last saved ${new Date(this._lastSavedAt).toLocaleTimeString()})` : ""}.`);
 	}
 
@@ -396,21 +396,23 @@ class CharBuilderPage {
 			});
 
 		this._dispWizardName = veT`<div class="ve-bold ve-overflow-ellipsis ve-mx-2 ve-charbuilder__toolbar-name"></div>`;
+		btnHome.classList.add("ve-no-shrink");
 
 		const btnSheet = veT`<button class="ve-btn ve-btn-primary ve-btn-sm" title="Open the character sheet"><span class="fas fa-scroll"></span><span class="ve-charbuilder__toolbar-lbl"> Sheet</span></button>`
 			.vee.onn("click", () => this._pDoOpenSheet());
 
-		this._dispSaveStatus = veT`<div class="ve-small ve-muted ve-no-wrap ve-ml-auto ve-mb-1 ve-charbuilder__save-status"></div>`;
+		this._dispSaveStatus = veT`<div class="ve-small ve-muted ve-no-wrap ve-no-shrink ve-ml-auto ve-charbuilder__save-status"></div>`;
 		this._setSaveStatus("saved");
 
+		// A single row, in which the name gives way first
 		veT(wrp)`
-			<div class="ve-flex-v-center ve-mr-2 ve-mb-1 ve-min-w-0 ve-charbuilder__wrp-sel-character">
-				${btnHome}
-				${this._dispWizardName}
+			${btnHome}
+			${this._dispWizardName}
+			<div class="ve-flex-v-center ve-no-shrink ve-charbuilder__toolbar-btns">
+				${btnSheet}
+				${this._history.getButtons()}
+				${this._dispSaveStatus}
 			</div>
-			<div class="ve-btn-group ve-mr-2 ve-mb-1">${btnSheet}</div>
-			<div class="ve-mr-2 ve-mb-1">${this._history.getButtons()}</div>
-			${this._dispSaveStatus}
 		`;
 	}
 

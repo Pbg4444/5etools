@@ -70,8 +70,6 @@ export class CharBuilderStepDetails extends CharBuilderStepBase {
 			},
 		);
 
-		const iptXp = ComponentUiUtil.getIptInt(this._parent, "xp", 0, {min: 0, html: `<input class="ve-form-control ve-input-sm ve-text-right" type="text">`});
-
 		const cbDeceased = ComponentUiUtil.getCbBool(this._parent, "isDeceased");
 
 		const getIptAdjust = (prop, title) => this._getRow(
@@ -87,7 +85,6 @@ export class CharBuilderStepDetails extends CharBuilderStepBase {
 					${this._getRow("Character Name", this._getIptStr("name", {placeholder: "e.g. Elara Moonwhisper"}))}
 					${this._getRow("Player Name", this._getIptStr("playerName"))}
 					${this._getRow("Alignment", selAlignment)}
-					${this._getRow("Experience", iptXp)}
 					${this._getRow("Size", selSize)}
 					${this._getRow("Faith/Deity", this._getIptStr("faith"))}
 				</div>

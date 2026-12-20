@@ -25,6 +25,37 @@ export class CharBuilderUtil {
 		return num >= 0 ? `+${num}` : `${num}`;
 	}
 
+	/** The XP needed to reach a given level. */
+	static getXpForLevel (level) {
+		const lvl = Math.max(1, Math.min(this.MAX_LEVEL, level || 1));
+		return Parser.LEVEL_XP_REQUIRED[lvl - 1];
+	}
+
+	/** The highest level an amount of XP is enough for. */
+	static getLevelForXp (xp) {
+		const ixNext = Parser.LEVEL_XP_REQUIRED.findIndex(it => it > (xp || 0));
+		return ~ixNext ? Math.max(1, ixNext) : this.MAX_LEVEL;
+	}
+
+	/**
+	 * @return {{xp: number, xpLevel: number, xpCur: number, xpNext: ?number, progress: number, isLevelUpAvailable: boolean, isBelowLevel: boolean}}
+	 */
+	static getXpMeta (xp, totalLevel) {
+		xp = Math.max(0, xp || 0);
+		const xpLevel = this.getLevelForXp(xp);
+		const xpCur = this.getXpForLevel(xpLevel);
+		const xpNext = xpLevel >= this.MAX_LEVEL ? null : this.getXpForLevel(xpLevel + 1);
+		return {
+			xp,
+			xpLevel,
+			xpCur,
+			xpNext,
+			progress: xpNext == null ? 1 : (xp - xpCur) / (xpNext - xpCur),
+			isLevelUpAvailable: !!totalLevel && xpLevel > totalLevel,
+			isBelowLevel: !!totalLevel && xpLevel < totalLevel,
+		};
+	}
+
 	// endregion
 
 	/* -------------------------------------------- */

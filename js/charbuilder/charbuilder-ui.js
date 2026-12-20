@@ -489,6 +489,8 @@ export class CharBuilderUi extends BaseComponent {
 			const cpy = MiscUtil.copyFast(saved.builder);
 			const validKeys = new Set(Object.keys(this._getDefaultState()));
 			Object.keys(cpy.state || {}).filter(k => !validKeys.has(k)).forEach(k => delete cpy.state[k]);
+			// Characters saved before XP leveling was opt-in keep using XP if they had any
+			if (cpy.state && cpy.state.isXpLeveling == null && cpy.state.xp > 0) cpy.state.isXpLeveling = true;
 			super.setStateFrom(cpy, isOverwrite);
 		}
 	}
@@ -573,6 +575,7 @@ export class CharBuilderUi extends BaseComponent {
 			playerName: "",
 			alignment: null,
 			xp: 0,
+			isXpLeveling: false,
 			age: "",
 			height: "",
 			weight: "",

@@ -10,7 +10,6 @@ import {
 	CHARBUILDER_STEP_SPELLS,
 } from "./charbuilder-consts.js";
 import {CharSheetLevelUp} from "./charsheet-levelup.js";
-import {CharBuilderStepOverview} from "./charbuilder-step-overview.js";
 
 /**
  * An editable, tabbed character sheet for a character made with the Character Builder.
@@ -209,10 +208,10 @@ export class CharSheetUi {
 		if (!this._dispSaveStatus || !this._saveStatus) return;
 		const {status, lastSavedAt} = this._saveStatus;
 		if (status === "saving") {
-			this._dispSaveStatus.vee.html(`<span class="fas fa-rotate ve-mr-1"></span>Saving\u2026`);
+			this._dispSaveStatus.vee.html(`<span class="fas fa-rotate"></span><span class="ve-charsheet__save-status-lbl"> Saving\u2026</span>`);
 			return;
 		}
-		this._dispSaveStatus.vee.html(`<span class="fas fa-check ve-mr-1"></span>Saved`);
+		this._dispSaveStatus.vee.html(`<span class="fas fa-check"></span><span class="ve-charsheet__save-status-lbl"> Saved</span>`);
 		this._dispSaveStatus.vee.attr("title", `Changes are saved automatically in this browser${lastSavedAt ? ` (last saved ${new Date(lastSavedAt).toLocaleTimeString()})` : ""}.`);
 	}
 
@@ -243,6 +242,12 @@ export class CharSheetUi {
 			.vee.onn("click", () => CharSheetLevelUp.pShow({ui: this._ui, pFnOpenBuilder: this._pFnOpenBuilder}));
 		if (s.totalLevel >= CharBuilderUtil.MAX_LEVEL) btnLevelUp.vee.attr("disabled", true).vee.attr("title", `Already level ${CharBuilderUtil.MAX_LEVEL}`);
 
+		const xpMeta = this._state.isXpLeveling ? CharBuilderUtil.getXpMeta(this._state.xp, s.totalLevel) : null;
+		if (xpMeta?.isLevelUpAvailable && s.totalLevel < CharBuilderUtil.MAX_LEVEL) {
+			btnLevelUp.classList.add("ve-charsheet__btn-level-ready");
+			btnLevelUp.title = `You have enough XP for level ${xpMeta.xpLevel}!`;
+		}
+
 		const btnShortRest = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Short Rest: spend hit dice to heal"><span class="fas fa-mug-hot"></span><span class="ve-charsheet__btn-lbl"> Short Rest</span></button>`
 			.vee.onn("click", () => this._pDoShortRest());
 
@@ -256,12 +261,6 @@ export class CharSheetUi {
 			.vee.onn("click", evt => {
 				const menu = ContextUtil.getMenu([
 					new ContextUtil.Action("Open in Builder", () => this._pFnOpenBuilder(CHARBUILDER_STEP_CLASS)),
-					null,
-					new ContextUtil.Action("Print", () => window.print()),
-					new ContextUtil.Action("Copy as Markdown", async () => {
-						await MiscUtil.pCopyTextToClipboard(CharBuilderStepOverview.getMarkdown(this._ui.summary.getSummary()));
-						JqueryUtil.doToast("Copied!");
-					}),
 					null,
 					...CharBuilderTransfer.getExportActions(() => this._ui, {prefix: "Export: "}),
 					null,
@@ -291,6 +290,7 @@ export class CharSheetUi {
 					</div>
 					<div class="ve-small">Level ${s.totalLevel || 0} \u2014 ${this._getClassLineHtml(s)}</div>
 					${wrpEditEntities || (metaParts.length ? `<div class="ve-small ve-muted">${metaParts.join(" \u00B7 ")}</div>` : "")}
+					${xpMeta ? this._render_getXp(s, xpMeta) : ""}
 				</div>
 			</div>
 			<div class="ve-flex-col ve-charsheet__header-actions ve-print__hidden">
@@ -299,9 +299,34 @@ export class CharSheetUi {
 					<div class="ve-btn-group">${btnShortRest}${btnLongRest}</div>
 					<div class="ve-btn-group">${btnEdit}${btnMore}</div>
 					${this._history ? this._history.getButtons() : ""}
+					${this._dispSaveStatus}
 				</div>
-				${this._dispSaveStatus}
 			</div>
+		</div>`;
+	}
+
+	_render_getXp (s, xpMeta) {
+		const ipt = this._getIptNumber({value: xpMeta.xp, min: 0, clazz: "ve-charsheet__ipt-xp", title: "Experience points", fnChange: nxt => this._state.xp = nxt});
+
+		const btnAdd = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-print__hidden" title="Add experience points"><span class="fas fa-plus"></span></button>`
+			.vee.onn("click", async () => {
+				const amount = await InputUiUtil.pGetUserNumber({title: "Add Experience Points", min: 0, int: true});
+				if (amount == null || isNaN(amount)) return;
+				this._state.xp = Math.max(0, (this._state.xp || 0) + amount);
+			});
+
+		const ptNext = xpMeta.xpNext == null
+			? "Max level"
+			: `${xpMeta.xpNext.toLocaleString()}`;
+		const ptReady = xpMeta.isLevelUpAvailable ? `<span class="ve-charsheet__xp-ready ve-ml-2"><span class="fas fa-arrow-up"></span> Level up!</span>` : "";
+
+		return veT`<div class="ve-flex-col ve-mt-1 ve-charsheet__xp" title="Experience points: ${xpMeta.xp.toLocaleString()}. Enough for level ${xpMeta.xpLevel}.">
+			<div class="ve-flex-v-center ve-small">
+				<span class="ve-muted ve-mr-1">XP</span>${ipt}${btnAdd}
+				<span class="ve-muted ve-ml-1 ve-no-wrap" title="${xpMeta.xpNext == null ? "" : `XP needed for level ${xpMeta.xpLevel + 1}`}">/ ${ptNext}</span>
+				${ptReady}
+			</div>
+			<div class="ve-charsheet__xp-bar"><div class="ve-charsheet__xp-bar-fill" style="width: ${Math.round(Math.min(1, Math.max(0, xpMeta.progress)) * 100)}%"></div></div>
 		</div>`;
 	}
 
@@ -352,10 +377,20 @@ export class CharSheetUi {
 			fnChange: it => this._state.alignment = it,
 		});
 
+		const cbXpInput = veT`<input type="checkbox" class="ve-mr-1">`;
+		cbXpInput.checked = !!this._state.isXpLeveling;
+		cbXpInput.vee.onn("change", () => {
+			this._isRenderPending = true;
+			this._state.isXpLeveling = cbXpInput.checked;
+			if (cbXpInput.checked && s.totalLevel && (this._state.xp || 0) < CharBuilderUtil.getXpForLevel(s.totalLevel)) this._state.xp = CharBuilderUtil.getXpForLevel(s.totalLevel);
+		});
+		const cbXp = veT`<label class="ve-flex-v-center ve-mb-0 ve-clickable ve-charsheet__cb-xp" title="Track experience points, and level up once you have enough of them. When off, you level up whenever your group does (milestones).">${cbXpInput}<span>Use XP</span></label>`;
+
 		return veT`<div class="ve-flex ve-flex-wrap ve-charsheet__edit-entities ve-mt-1">
 			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Species</span>${getEntitySelect({arr: this._ui.races, prop: "common_ixRace", label: "species", modalFilter: this._ui.modalFilterRaces})}</div>
 			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Background</span>${getEntitySelect({arr: this._ui.backgrounds, prop: "common_ixBackground", label: "background", modalFilter: this._ui.modalFilterBackgrounds})}</div>
 			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Alignment</span>${selAlignment}</div>
+			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Leveling</span>${cbXp}</div>
 		</div>`;
 	}
 
@@ -1206,8 +1241,6 @@ export class CharSheetUi {
 			["backstory", "Backstory"],
 		];
 
-		const iptXp = this._getIptNumber({value: this._state.xp || 0, min: 0, clazz: "ve-charsheet__ipt-xp", title: "Experience points", fnChange: nxt => this._state.xp = nxt});
-
 		const htmlBackground = s.background
 			? CharBuilderStepBase.getCollapsible({
 				title: Renderer.get().render(`{@background ${s.background.name}|${s.background.source}}`),
@@ -1225,7 +1258,6 @@ export class CharSheetUi {
 				<div class="ve-charsheet__box-title">Characteristics</div>
 				<div class="ve-charsheet__grid-details">
 					${physical.map(([prop, lbl]) => veT`<label class="ve-flex-col ve-small"><span class="ve-muted">${lbl}</span>${this._getIptText({prop})}</label>`)}
-					<label class="ve-flex-col ve-small"><span class="ve-muted">Experience Points</span>${iptXp}</label>
 				</div>
 			</div>
 			<div class="ve-flex-col ve-charsheet__box">

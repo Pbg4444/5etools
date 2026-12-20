@@ -9,20 +9,11 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 	render (wrp) {
 		const s = this._parent.summary.getSummary();
 
-		const btnPrint = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-mr-2"><span class="fas fa-print"></span> Print</button>`
-			.vee.onn("click", () => window.print());
-
 		const {btnImport, btnExport: btnTransferExport} = CharBuilderTransfer.getButtons({
 			pGetUi: () => this._parent,
 			pFnImport: this._parent.pFnImport,
-			clazzBtn: "ve-btn-sm ve-mr-2",
+			clazzBtn: "ve-btn-sm ve-mr-2 ve-mb-1",
 		});
-
-		const btnCopyMd = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Copy a Markdown version of this character sheet"><span class="fas fa-copy"></span> Copy as Markdown</button>`
-			.vee.onn("click", async () => {
-				await MiscUtil.pCopyTextToClipboard(this.constructor.getMarkdown(s));
-				JqueryUtil.showCopiedEffect(btnCopyMd);
-			});
 
 		const warnings = this._getWarnings();
 
@@ -30,8 +21,6 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 			<div class="ve-flex-v-center ve-flex-wrap ve-mb-2 ve-print__hidden ve-charbuilder__sheet-actions">
 				${btnImport}
 				${btnTransferExport}
-				${btnPrint}
-				${btnCopyMd}
 			</div>
 			${warnings.length ? veT`<div class="ve-flex-col ve-mb-2 ve-p-2 ve-charbuilder__warnings ve-print__hidden">
 				<div class="ve-bold ve-mb-1"><span class="fas fa-circle-exclamation ve-charbuilder__icn-incomplete"></span> Incomplete steps</div>
@@ -94,8 +83,8 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 			["Species", s.race ? this.constructor._getEntityLink(s.race, UrlUtil.PG_RACES) : "\u2014"],
 			["Alignment", s.alignment ? CharBuilderUtil.getAlignmentDisplay(s.alignment) : "\u2014"],
 			["Player", s.playerName ? s.playerName.qq() : "\u2014"],
-			["Experience", s.xp ? s.xp.toLocaleString() : "\u2014"],
-		];
+			this._parent.state.isXpLeveling ? ["Experience", `${(s.xp || 0).toLocaleString()} XP`] : null,
+		].filter(Boolean);
 
 		const avatar = CharBuilderIcon.getAvatar({
 			icon: this._parent.state.icon,
@@ -324,58 +313,5 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 			${fields.map(([k, v]) => `<div class="ve-mb-1"><b>${k}</b><div class="ve-charbuilder-sheet__prewrap">${v.qq()}</div></div>`).join("")}
 			${d.notes?.trim() ? `<div class="ve-mb-1"><b>Notes</b><div class="ve-charbuilder-sheet__prewrap">${Renderer.get().render(d.notes)}</div></div>` : ""}
 		</div>`;
-	}
-
-	/* -------------------------------------------- */
-
-	static getMarkdown (s) {
-		const sign = CharBuilderUtil.getSignedNumber;
-		const lines = [];
-		lines.push(`# ${s.name || "Unnamed Character"}${s.isDeceased ? " (Deceased)" : ""}`);
-		lines.push("");
-		lines.push(`*Level ${s.totalLevel} ${s.race?.name || ""} ${s.classes.map(({cls, sc, level}) => `${cls.name}${sc ? ` (${sc.shortName || sc.name})` : ""} ${level}`).join(" / ")}*`.replace(/\s+/g, " "));
-		if (s.background) lines.push(`**Background:** ${s.background.name}`);
-		if (s.alignment) lines.push(`**Alignment:** ${CharBuilderUtil.getAlignmentDisplay(s.alignment)}`);
-		lines.push("");
-		lines.push(`**AC** ${s.ac.ac} | **HP** ${s.hp.max} (${s.hp.hitDice}) | **Initiative** ${sign(s.initiative)} | **Speed** ${s.speedWalk} ft. | **Proficiency** ${sign(s.pb)}`);
-		lines.push("");
-		lines.push(`| ${Parser.ABIL_ABVS.map(ab => ab.toUpperCase()).join(" | ")} |`);
-		lines.push(`| ${Parser.ABIL_ABVS.map(() => ":-:").join(" | ")} |`);
-		lines.push(`| ${Parser.ABIL_ABVS.map(ab => `${s.abilities[ab].score} (${sign(s.abilities[ab].mod)})`).join(" | ")} |`);
-		lines.push("");
-		lines.push(`**Saving Throws** ${Parser.ABIL_ABVS.filter(ab => s.saves[ab].isProficient).map(ab => `${ab.toUpperCase()} ${sign(s.saves[ab].bonus)}`).join(", ") || "\u2014"}`);
-		lines.push(`**Skills** ${Object.entries(s.skills).filter(([, m]) => m.isProficient).map(([sk, m]) => `${sk.toTitleCase()} ${sign(m.bonus)}`).join(", ") || "\u2014"}`);
-		lines.push(`**Senses** ${[s.darkvision ? `darkvision ${s.darkvision} ft.` : null, `passive Perception ${s.passivePerception}`].filter(Boolean).join(", ")}`);
-		lines.push(`**Languages** ${[...s.proficiencies.languages].map(it => it.toTitleCase()).join(", ") || "\u2014"}`);
-		lines.push("");
-
-		if (s.attacks.length) {
-			lines.push(`## Attacks`);
-			s.attacks.forEach(atk => lines.push(`- **${atk.item.name}.** ${sign(atk.toHit)} to hit${atk.damage ? `, ${atk.damage} ${atk.damageType ? Parser.dmgTypeToFull(atk.damageType) : ""}`.trimEnd() : ""}`));
-			lines.push("");
-		}
-
-		if (s.spellcasting.length) {
-			lines.push(`## Spellcasting`);
-			s.spellcasting.forEach(sc => {
-				lines.push(`**${sc.cls.name}** (${Parser.attAbvToFull(sc.ability)}, save DC ${sc.dc}, ${sign(sc.attack)} to hit)`);
-				const byLevel = {};
-				sc.spells.forEach(sp => (byLevel[sp.level] ||= []).push(sp.name));
-				Object.entries(byLevel).forEach(([lvl, names]) => lines.push(`- ${Number(lvl) === 0 ? "Cantrips" : Parser.getOrdinalForm(Number(lvl))}: ${names.join(", ")}`));
-			});
-			lines.push("");
-		}
-
-		if (s.features.length) {
-			lines.push(`## Features & Traits`);
-			s.features.forEach(f => lines.push(`- **${f.name}** (${f.origin}${f.level ? `, level ${f.level}` : ""})`));
-			lines.push("");
-		}
-
-		lines.push(`## Equipment`);
-		s.inventory.entries.forEach(it => lines.push(`- ${it.quantity > 1 ? `${it.quantity}\u00D7 ` : ""}${it.name}`));
-		lines.push(`- ${CharBuilderSummary.getCurrencyDisplay(s.inventory.coinsCp)}`);
-
-		return lines.join("\n");
 	}
 }

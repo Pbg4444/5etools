@@ -949,6 +949,7 @@ export class CharBuilderFoundry {
 			icon: /^(?:https?:\/\/|data:image\/)/i.test(json.img || "") ? json.img : null,
 			alignment,
 			xp: Number(details.xp?.value) || 0,
+			isXpLeveling: (Number(details.xp?.value) || 0) > 0,
 			size: sizeAbv,
 			appearance: getStr(details.appearance),
 			personality: getStr(details.trait),
