@@ -1,0 +1,28 @@
+export const CHARBUILDER_STEP_CLASS = "class";
+export const CHARBUILDER_STEP_SPECIES = "species";
+export const CHARBUILDER_STEP_BACKGROUND = "background";
+export const CHARBUILDER_STEP_ABILITIES = "abilities";
+export const CHARBUILDER_STEP_PROFICIENCIES = "proficiencies";
+export const CHARBUILDER_STEP_SPELLS = "spells";
+export const CHARBUILDER_STEP_EQUIPMENT = "equipment";
+export const CHARBUILDER_STEP_DETAILS = "details";
+export const CHARBUILDER_STEP_SHEET = "sheet";
+
+export const CHARBUILDER_STEPS = [
+	{id: CHARBUILDER_STEP_CLASS, name: "Class", icon: "fa-shield-halved"},
+	{id: CHARBUILDER_STEP_SPECIES, name: "Species", icon: "fa-dna"},
+	{id: CHARBUILDER_STEP_BACKGROUND, name: "Background", icon: "fa-portrait"},
+	{id: CHARBUILDER_STEP_ABILITIES, name: "Ability Scores", icon: "fa-tally"},
+	{id: CHARBUILDER_STEP_PROFICIENCIES, name: "Proficiencies", icon: "fa-list-check"},
+	{id: CHARBUILDER_STEP_SPELLS, name: "Spells", icon: "fa-book-sparkles"},
+	{id: CHARBUILDER_STEP_EQUIPMENT, name: "Equipment", icon: "fa-sack"},
+	{id: CHARBUILDER_STEP_DETAILS, name: "Details", icon: "fa-feather"},
+	{id: CHARBUILDER_STEP_SHEET, name: "Character Sheet", icon: "fa-scroll"},
+];
+
+export const CHARBUILDER_STATUS_COMPLETE = "complete";
+export const CHARBUILDER_STATUS_INCOMPLETE = "incomplete";
+export const CHARBUILDER_STATUS_NONE = "none";
+
+export const CHARBUILDER_SAVE_VERSION = 1;
+export const CHARBUILDER_FILE_TYPE = "charbuilder";

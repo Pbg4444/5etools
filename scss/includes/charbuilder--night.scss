@@ -1,0 +1,50 @@
+@use "../vars/vars--night";
+
+@layer vetools {
+	.ve-night-mode {
+		.ve-charbuilder {
+			&__class-row,
+			&__prof-source,
+			&__caster,
+			&__entity-summary,
+			&__warnings {
+				border-color: vars--night.$rgb-border-grey--night;
+				background-color: vars--night.$rgb-bg--alt-night;
+			}
+
+			&__footer,
+			&__section-head,
+			&__collapsible,
+			&__skill-row,
+			&__spell-row,
+			&__slot,
+			&__equip-group {
+				border-color: vars--night.$rgb-border-grey--night;
+			}
+		}
+
+		.ve-charbuilder-sheet {
+			&__header {
+				border-color: vars--night.$rgb-name-red--night;
+			}
+
+			&__name,
+			&__box-title {
+				color: vars--night.$rgb-name-red--night;
+			}
+
+			&__stat,
+			&__ability {
+				border-color: vars--night.$rgb-border-grey--night;
+				background-color: vars--night.$rgb-bg--alt-night;
+			}
+
+			&__box,
+			&__ability-score,
+			&__box-title,
+			&__table th {
+				border-color: vars--night.$rgb-border-grey--night;
+			}
+		}
+	}
+}

@@ -2,6 +2,8 @@
 
 @use "includes/statgen";
 @use "includes/statgen--night";
+@use "includes/charbuilder";
+@use "includes/charbuilder--night";
 
 @layer vetools {
 	@media screen and (width <= #{vars.$width-screen-md}) {

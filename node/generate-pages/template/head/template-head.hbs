@@ -54,6 +54,10 @@
 
 	<script blocking="render" type="module" src="js/styleswitch.js"></script>
 {{#if redirectHref}}
+{{#if redirectIsPreserveHash}}
+
+	<script type="text/javascript">window.location.replace("{{redirectHref}}" + window.location.hash);</script>
+{{/if}}
 
 	<meta http-equiv="refresh" content="0; URL={{redirectHref}}"/>
 {{else}}

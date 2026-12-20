@@ -1,0 +1,577 @@
+/**
+ * Pure(-ish) helpers used by the Character Builder. These operate on plain 5etools data entities (classes, subclasses,
+ * races, backgrounds, items, ...) and avoid touching the DOM, so they can be unit tested.
+ */
+export class CharBuilderUtil {
+	static MAX_LEVEL = 20;
+
+	/* -------------------------------------------- */
+
+	// region Levels/proficiency
+
+	static getTotalLevel (classMetas) {
+		return (classMetas || []).map(it => it.level || 0).sum();
+	}
+
+	static getProficiencyBonus (totalLevel) {
+		return Parser.levelToPb(Math.max(1, totalLevel || 0));
+	}
+
+	static getAbilityMod (score) {
+		return Parser.getAbilityModNumber(score || 0);
+	}
+
+	static getSignedNumber (num) {
+		return num >= 0 ? `+${num}` : `${num}`;
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Class features
+
+	/** The level at which a class grants its subclass, or `null` if it has no subclasses. */
+	static getSubclassLevel (cls) {
+		if (!cls?.classFeatures) return null;
+		for (let i = 0; i < cls.classFeatures.length; ++i) {
+			const lvlFeatures = cls.classFeatures[i] || [];
+			if (lvlFeatures.some(it => it?.gainSubclassFeature)) return i + 1;
+		}
+		return null;
+	}
+
+	/**
+	 * Get class (and subclass) features gained up to and including the given level.
+	 * @return {Array<{level: number, entity: object, isSubclass: boolean, isOptional: boolean}>}
+	 */
+	static getFeatures ({cls, sc, level}) {
+		const out = [];
+		if (!cls) return out;
+
+		(cls.classFeatures || [])
+			.slice(0, level)
+			.forEach((lvlFeatures, ixLvl) => {
+				(lvlFeatures || []).forEach(ent => {
+					if (!ent || typeof ent !== "object") return;
+					out.push({level: ent.level || ixLvl + 1, entity: ent, isSubclass: false, isOptional: !!ent.isClassFeatureVariant});
+				});
+			});
+
+		if (sc) {
+			(sc.subclassFeatures || [])
+				.forEach(lvlFeatures => {
+					(lvlFeatures || []).forEach(ent => {
+						if (!ent || typeof ent !== "object") return;
+						if ((ent.level || 0) > level) return;
+						out.push({level: ent.level, entity: ent, isSubclass: true, isOptional: !!ent.isClassFeatureVariant});
+					});
+				});
+		}
+
+		return out.sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSort(Number(a.isSubclass), Number(b.isSubclass)));
+	}
+
+	static _isAsiFeature (ent) {
+		const name = (ent?.name || "").toLowerCase();
+		return name === "ability score improvement" || name.startsWith("ability score improvement ");
+	}
+
+	/** Count the number of "Ability Score Improvement" features granted by the class/subclass, up to the given level. */
+	static getAsiCount ({cls, sc, level}) {
+		return this.getFeatures({cls, sc, level})
+			.filter(it => this._isAsiFeature(it.entity))
+			.length;
+	}
+
+	/**
+	 * Get the number of optional features (e.g. Fighting Styles, Invocations) available at a given level.
+	 * Progressions are either an array indexed by level, or an object of `{"<level>": <total>}`.
+	 */
+	static getOptionalFeatureCount (progression, level) {
+		if (progression == null) return 0;
+		if (progression instanceof Array) return progression[Math.min(level, progression.length) - 1] || 0;
+
+		let out = 0;
+		Object.entries(progression)
+			.map(([lvl, cnt]) => [Number(lvl), cnt])
+			.sort(([a], [b]) => SortUtil.ascSort(a, b))
+			.forEach(([lvl, cnt]) => { if (lvl <= level) out = cnt; });
+		return out;
+	}
+
+	static getOptionalFeatureProgressions ({cls, sc, level}) {
+		return [
+			...(cls?.optionalfeatureProgression || []).map(it => ({...it, _isSubclass: false})),
+			...(sc?.optionalfeatureProgression || []).map(it => ({...it, _isSubclass: true})),
+		]
+			.map(prog => ({...prog, count: this.getOptionalFeatureCount(prog.progression, level)}))
+			.filter(prog => prog.count > 0);
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Hit points
+
+	static getHitDieFaces (cls) {
+		return cls?.hd?.faces || 0;
+	}
+
+	/**
+	 * Compute max HP using the "fixed value" rules: max hit die at first level of the first class, average (rounded up)
+	 * thereafter.
+	 * @param classMetas Array of `{cls, level}`; the first entry is the starting class.
+	 * @param conMod Constitution modifier.
+	 * @param [hpPerLevelBonus] Additional HP per level (e.g. from the Tough feat).
+	 * @param [hpBonus] Flat additional HP.
+	 */
+	static getMaxHp ({classMetas, conMod, hpPerLevelBonus = 0, hpBonus = 0}) {
+		let total = 0;
+		let isFirst = true;
+
+		(classMetas || []).forEach(({cls, level}) => {
+			const faces = this.getHitDieFaces(cls);
+			if (!faces) return;
+			for (let i = 0; i < level; ++i) {
+				const fromDie = isFirst ? faces : Math.floor(faces / 2) + 1;
+				isFirst = false;
+				total += Math.max(1, fromDie + conMod) + hpPerLevelBonus;
+			}
+		});
+
+		return total + hpBonus;
+	}
+
+	static getHitDiceSummary (classMetas) {
+		const byFaces = {};
+		(classMetas || []).forEach(({cls, level}) => {
+			const faces = this.getHitDieFaces(cls);
+			if (!faces) return;
+			byFaces[faces] = (byFaces[faces] || 0) + level;
+		});
+		return Object.entries(byFaces)
+			.sort(([a], [b]) => SortUtil.ascSort(Number(b), Number(a)))
+			.map(([faces, cnt]) => `${cnt}d${faces}`)
+			.join(" + ");
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Spellcasting
+
+	static _MULTICLASS_SPELL_SLOTS = [
+		[2, 0, 0, 0, 0, 0, 0, 0, 0],
+		[3, 0, 0, 0, 0, 0, 0, 0, 0],
+		[4, 2, 0, 0, 0, 0, 0, 0, 0],
+		[4, 3, 0, 0, 0, 0, 0, 0, 0],
+		[4, 3, 2, 0, 0, 0, 0, 0, 0],
+		[4, 3, 3, 0, 0, 0, 0, 0, 0],
+		[4, 3, 3, 1, 0, 0, 0, 0, 0],
+		[4, 3, 3, 2, 0, 0, 0, 0, 0],
+		[4, 3, 3, 3, 1, 0, 0, 0, 0],
+		[4, 3, 3, 3, 2, 0, 0, 0, 0],
+		[4, 3, 3, 3, 2, 1, 0, 0, 0],
+		[4, 3, 3, 3, 2, 1, 0, 0, 0],
+		[4, 3, 3, 3, 2, 1, 1, 0, 0],
+		[4, 3, 3, 3, 2, 1, 1, 0, 0],
+		[4, 3, 3, 3, 2, 1, 1, 1, 0],
+		[4, 3, 3, 3, 2, 1, 1, 1, 0],
+		[4, 3, 3, 3, 2, 1, 1, 1, 1],
+		[4, 3, 3, 3, 3, 1, 1, 1, 1],
+		[4, 3, 3, 3, 3, 2, 1, 1, 1],
+		[4, 3, 3, 3, 3, 2, 2, 1, 1],
+	];
+
+	static getCasterProgression ({cls, sc}) {
+		return cls?.casterProgression || sc?.casterProgression || null;
+	}
+
+	static getSpellcastingAbility ({cls, sc}) {
+		return cls?.spellcastingAbility || sc?.spellcastingAbility || null;
+	}
+
+	static _isModernEdition (ent) {
+		return ent?.edition === "one";
+	}
+
+	/** Get the "caster level" contributed by a class to the multiclass spell slot table. */
+	static getCasterLevel ({cls, sc, level}) {
+		const prog = this.getCasterProgression({cls, sc});
+		const isModern = this._isModernEdition(cls);
+		switch (prog) {
+			case "full": return level;
+			case "artificer": return Math.ceil(level / 2);
+			case "1/2": return isModern ? Math.ceil(level / 2) : Math.floor(level / 2);
+			// Both the 2014 and 2024 rules round third-caster levels down
+			case "1/3": return Math.floor(level / 3);
+			default: return 0;
+		}
+	}
+
+	static _getClassTableSpellSlots ({cls, level}) {
+		const group = (cls?.classTableGroups || []).find(it => it.rowsSpellProgression);
+		if (!group) return null;
+		const row = group.rowsSpellProgression[level - 1];
+		if (!row) return null;
+		const out = [...new Array(9)].map((_, i) => Number(row[i]) || 0);
+		return out;
+	}
+
+	static _getNumberFromCell (cell) {
+		if (cell == null) return 0;
+		if (typeof cell === "number") return cell;
+		if (typeof cell === "object" && cell.value != null) return Number(cell.value) || 0;
+		const str = typeof cell === "string" ? Renderer.stripTags(cell) : `${cell}`;
+		const m = /\d+/.exec(str);
+		return m ? Number(m[0]) : 0;
+	}
+
+	/** Find a column in a class' table groups by (stripped, lowercase) label. */
+	static _getClassTableColumnValue ({cls, level, fnMatchLabel}) {
+		for (const group of (cls?.classTableGroups || [])) {
+			if (!group.rows) continue;
+			const ixCol = (group.colLabels || []).findIndex(lbl => fnMatchLabel(Renderer.stripTags(`${lbl}`).toLowerCase().trim()));
+			if (!~ixCol) continue;
+			const row = group.rows[level - 1];
+			if (!row) continue;
+			return this._getNumberFromCell(row[ixCol]);
+		}
+		return null;
+	}
+
+	static getPactMagic ({cls, level}) {
+		if (cls?.casterProgression !== "pact") return null;
+		const count = this._getClassTableColumnValue({cls, level, fnMatchLabel: lbl => lbl === "spell slots"});
+		const slotLevel = this._getClassTableColumnValue({cls, level, fnMatchLabel: lbl => lbl === "slot level"});
+		if (!count) return null;
+		return {count, level: slotLevel || 1};
+	}
+
+	/**
+	 * @param classMetas Array of `{cls, sc, level}`.
+	 * @return {{slots: number[], pact: ?{count: number, level: number}}}
+	 */
+	static getSpellSlots (classMetas) {
+		const out = {slots: [0, 0, 0, 0, 0, 0, 0, 0, 0], pact: null};
+
+		const casters = (classMetas || [])
+			.filter(meta => {
+				const prog = this.getCasterProgression(meta);
+				return prog && prog !== "pact";
+			});
+
+		(classMetas || [])
+			.forEach(meta => {
+				const pact = this.getPactMagic(meta);
+				if (!pact) return;
+				if (!out.pact) out.pact = pact;
+				else out.pact = {count: out.pact.count + pact.count, level: Math.max(out.pact.level, pact.level)};
+			});
+
+		if (casters.length === 1) {
+			const [meta] = casters;
+			const fromTable = this._getClassTableSpellSlots(meta)
+				// Subclass casters (e.g. Eldritch Knight) store their slots on the subclass
+				|| this._getClassTableSpellSlots({cls: meta.sc, level: meta.level});
+			if (fromTable) {
+				out.slots = fromTable;
+				return out;
+			}
+		}
+
+		const casterLevel = casters.map(meta => this.getCasterLevel(meta)).sum();
+		if (casterLevel > 0) out.slots = [...this._MULTICLASS_SPELL_SLOTS[Math.min(casterLevel, 20) - 1]];
+
+		return out;
+	}
+
+	/** The highest level of spell a given class can learn/prepare at the given class level. */
+	static getMaxSpellLevel ({cls, sc, level}) {
+		const prog = this.getCasterProgression({cls, sc});
+		if (!prog) return 0;
+
+		if (prog === "pact") return this.getPactMagic({cls, level})?.level || 0;
+
+		const fromTable = this._getClassTableSpellSlots({cls, level}) || this._getClassTableSpellSlots({cls: sc, level});
+		if (fromTable) {
+			const ix = fromTable.findLastIndex(it => it > 0);
+			return ix + 1;
+		}
+
+		const casterLevel = this.getCasterLevel({cls, sc, level});
+		if (!casterLevel) return 0;
+		const slots = this._MULTICLASS_SPELL_SLOTS[Math.min(casterLevel, 20) - 1];
+		return slots.findLastIndex(it => it > 0) + 1;
+	}
+
+	/**
+	 * Evaluate a formula such as `"<$level$> / 2 + <$int_mod$>"`.
+	 */
+	static evaluatePreparedFormula (formula, {level, abilityMods}) {
+		if (!formula) return null;
+		const expr = formula
+			.replace(/<\$level\$>/g, `${level}`)
+			.replace(/<\$([a-z]{3})_mod\$>/g, (...m) => `${abilityMods?.[m[1]] ?? 0}`);
+		if (!/^[-+*/()\d\s.]+$/.test(expr)) return null;
+		try {
+			// eslint-disable-next-line no-new-func
+			const val = Function(`"use strict"; return (${expr});`)();
+			return Math.max(1, Math.floor(val));
+		} catch (e) {
+			return null;
+		}
+	}
+
+	/**
+	 * @return {?{ability: string, cntCantrips: number, cntKnown: ?number, cntPrepared: ?number, cntSpellbook: ?number, maxSpellLevel: number}}
+	 */
+	static getClassSpellcastingMeta ({cls, sc, level, abilityMods}) {
+		const prog = this.getCasterProgression({cls, sc});
+		if (!prog) return null;
+
+		const src = cls?.casterProgression ? cls : sc;
+		const ix = level - 1;
+
+		const cntCantrips = src.cantripProgression?.[ix] ?? 0;
+		const cntKnown = src.spellsKnownProgression?.[ix] ?? null;
+		const cntPrepared = src.preparedSpellsProgression?.[ix] ??
+			this.evaluatePreparedFormula(src.preparedSpells, {level, abilityMods});
+		const cntSpellbook = src.spellsKnownProgressionFixed
+			? src.spellsKnownProgressionFixed.slice(0, level).sum()
+			: null;
+
+		return {
+			ability: this.getSpellcastingAbility({cls, sc}),
+			cntCantrips,
+			cntKnown,
+			cntPrepared: cntPrepared ?? null,
+			cntSpellbook,
+			maxSpellLevel: this.getMaxSpellLevel({cls, sc, level}),
+		};
+	}
+
+	static getSpellSaveDc ({pb, abilityMod}) { return 8 + pb + abilityMod; }
+	static getSpellAttackBonus ({pb, abilityMod}) { return pb + abilityMod; }
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Proficiency choices
+
+	static PROF_TYPE_SKILL = "skill";
+	static PROF_TYPE_TOOL = "tool";
+	static PROF_TYPE_LANGUAGE = "language";
+	static PROF_TYPE_SKILL_TOOL_LANGUAGE = "skillToolLanguage";
+
+	static _PROF_KEYS_SPECIAL = new Set([
+		"choose",
+		"any",
+		"anyStandard",
+		"anyExotic",
+		"anyRare",
+		"anyArtisansTool",
+		"anyMusicalInstrument",
+		"anyGamingSet",
+		"anySkill",
+		"anyTool",
+		"anyLanguage",
+	]);
+
+	/** Maps an "any..." key to the option pool it refers to. */
+	static _ANY_KEY_TO_POOL = {
+		"anyStandard": "languageStandard",
+		"anyExotic": "languageExotic",
+		"anyRare": "languageExotic",
+		"anyLanguage": "language",
+		"anyArtisansTool": "toolArtisan",
+		"anyMusicalInstrument": "toolInstrument",
+		"anyGamingSet": "toolGaming",
+		"anySkill": "skill",
+		"anyTool": "tool",
+	};
+
+	static _TYPE_TO_POOL_ANY = {
+		[this.PROF_TYPE_SKILL]: "skill",
+		[this.PROF_TYPE_TOOL]: "tool",
+		[this.PROF_TYPE_LANGUAGE]: "language",
+	};
+
+	/**
+	 * Parse a single proficiency set (e.g. one entry of `skillProficiencies`) into fixed profs and choice slots.
+	 * @return {{fixed: string[], choices: Array<{count: number, from: ?string[], pools: string[]}>}}
+	 *   `from` is an explicit list of options; `pools` refers to named option pools (e.g. `"skill"`, `"toolArtisan"`).
+	 */
+	static getProfSetMeta (profSet, type) {
+		const out = {fixed: [], choices: []};
+		if (!profSet) return out;
+
+		Object.entries(profSet)
+			.forEach(([k, v]) => {
+				if (this._PROF_KEYS_SPECIAL.has(k)) return;
+				if (v === true) out.fixed.push(k);
+			});
+
+		if (profSet.any) out.choices.push({count: profSet.any, from: null, pools: [this._TYPE_TO_POOL_ANY[type] || type]});
+
+		Object.entries(this._ANY_KEY_TO_POOL)
+			.forEach(([k, pool]) => {
+				if (!profSet[k]) return;
+				out.choices.push({count: profSet[k], from: null, pools: [pool]});
+			});
+
+		if (profSet.choose) {
+			[profSet.choose].flat().forEach(choose => {
+				const from = choose.from || [];
+				const pools = from.filter(it => this._ANY_KEY_TO_POOL[it]).map(it => this._ANY_KEY_TO_POOL[it]);
+				const fromClean = from.filter(it => !this._ANY_KEY_TO_POOL[it]);
+				out.choices.push({count: choose.count || 1, from: fromClean.length ? fromClean : null, pools});
+			});
+		}
+
+		return out;
+	}
+
+	/** Extract a normalized (lowercase) proficiency name from strings like `"{@item shield|phb|shields}"`. */
+	static getCleanProfName (prof) {
+		if (prof == null) return null;
+		if (typeof prof === "object") return this.getCleanProfName(prof.proficiency || prof.full || null);
+		const mTag = /^\{@item ([^|}]+)(\|[^}]*)?}$/i.exec(prof.trim());
+		if (mTag) return mTag[1].toLowerCase().trim();
+		if (prof.includes("|") && !prof.includes("{@")) return prof.split("|")[0].toLowerCase().trim();
+		return Renderer.stripTags(prof).toLowerCase().trim();
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Items
+
+	static getItemTypeAbv (item) {
+		if (!item?.type) return null;
+		return DataUtil.itemType.unpackUid(item.type).abbreviation;
+	}
+
+	static isArmor (item) {
+		return [Parser.ITM_TYP_ABV__LIGHT_ARMOR, Parser.ITM_TYP_ABV__MEDIUM_ARMOR, Parser.ITM_TYP_ABV__HEAVY_ARMOR].includes(this.getItemTypeAbv(item));
+	}
+
+	static isShield (item) {
+		return this.getItemTypeAbv(item) === Parser.ITM_TYP_ABV__SHIELD;
+	}
+
+	static isWeapon (item) {
+		return [Parser.ITM_TYP_ABV__MELEE_WEAPON, Parser.ITM_TYP_ABV__RANGED_WEAPON].includes(this.getItemTypeAbv(item)) || !!item?.weapon;
+	}
+
+	static getItemProperties (item) {
+		return (item?.property || []).map(it => (typeof it === "string" ? it : it.uid || "").split("|")[0]);
+	}
+
+	static _getArmorAc ({armor, dexMod}) {
+		const base = armor.ac || 0;
+		const bonus = Number(armor.bonusAc) || 0;
+		switch (this.getItemTypeAbv(armor)) {
+			case Parser.ITM_TYP_ABV__LIGHT_ARMOR: return base + bonus + dexMod;
+			case Parser.ITM_TYP_ABV__MEDIUM_ARMOR: return base + bonus + Math.min(dexMod, armor.dexterityMax ?? 2);
+			case Parser.ITM_TYP_ABV__HEAVY_ARMOR: return base + bonus;
+			default: return base + bonus;
+		}
+	}
+
+	/**
+	 * Determine the best AC available from the given inventory.
+	 * @param items Resolved item entities in the character's inventory.
+	 * @param abilityMods Ability modifiers.
+	 * @param [unarmoredDefenses] Array of `{abilities, isNoShield}`, where `abilities` are added to `10 + DEX` when
+	 *   unarmored (e.g. `["con"]` for a Barbarian), and `isNoShield` marks options which a shield breaks (e.g. Monk).
+	 * @param [bonus] Flat bonus.
+	 * @return {{ac: number, armor: ?object, shield: ?object, isUnarmored: boolean}}
+	 */
+	static getArmorClass ({items, abilityMods, unarmoredDefenses = [], bonus = 0}) {
+		const dexMod = abilityMods.dex || 0;
+
+		const armors = (items || []).filter(it => this.isArmor(it));
+		const shields = (items || []).filter(it => this.isShield(it));
+		const shield = shields.length
+			? shields.sort((a, b) => SortUtil.ascSort((b.ac || 0) + (Number(b.bonusAc) || 0), (a.ac || 0) + (Number(a.bonusAc) || 0)))[0]
+			: null;
+		const shieldAc = shield ? (shield.ac || 0) + (Number(shield.bonusAc) || 0) : 0;
+
+		const candidates = [
+			{ac: 10 + dexMod + shieldAc, armor: null, shield, isUnarmored: true},
+			...armors.map(armor => ({ac: this._getArmorAc({armor, dexMod}) + shieldAc, armor, shield, isUnarmored: false})),
+			...unarmoredDefenses.map(({abilities, isNoShield}) => {
+				const fromAbils = abilities.map(ab => abilityMods[ab] || 0).sum();
+				return {
+					ac: 10 + dexMod + fromAbils + (isNoShield ? 0 : shieldAc),
+					armor: null,
+					shield: isNoShield ? null : shield,
+					isUnarmored: true,
+				};
+			}),
+		];
+
+		const best = candidates.sort((a, b) => SortUtil.ascSort(b.ac, a.ac))[0];
+		return {...best, ac: best.ac + bonus};
+	}
+
+	/**
+	 * @param item Weapon item entity.
+	 * @param abilityMods Ability modifiers.
+	 * @param pb Proficiency bonus.
+	 * @param weaponProfs Set of normalized weapon proficiency names (e.g. `"simple"`, `"martial"`, `"longsword"`).
+	 */
+	static getWeaponAttack ({item, abilityMods, pb, weaponProfs}) {
+		const props = this.getItemProperties(item);
+		const isRanged = this.getItemTypeAbv(item) === Parser.ITM_TYP_ABV__RANGED_WEAPON;
+		const isFinesse = props.includes("F");
+
+		const strMod = abilityMods.str || 0;
+		const dexMod = abilityMods.dex || 0;
+		const abilityMod = isRanged ? dexMod : isFinesse ? Math.max(strMod, dexMod) : strMod;
+
+		const nameLower = (item.baseItem ? item.baseItem.split("|")[0] : item.name).toLowerCase();
+		const isProficient = weaponProfs.has(nameLower)
+			|| (item.weaponCategory && weaponProfs.has(item.weaponCategory.toLowerCase()))
+			|| weaponProfs.has(`${nameLower}s`);
+
+		const toHit = abilityMod + (isProficient ? pb : 0) + (Number(item.bonusWeapon || item.bonusWeaponAttack) || 0);
+		const dmgBonus = abilityMod + (Number(item.bonusWeapon || item.bonusWeaponDamage) || 0);
+
+		return {
+			toHit,
+			isProficient,
+			abilityMod,
+			damage: item.dmg1 ? `${item.dmg1}${dmgBonus ? ` ${dmgBonus > 0 ? "+" : "\u2212"} ${Math.abs(dmgBonus)}` : ""}` : null,
+			damageVersatile: item.dmg2 && props.includes("V") ? `${item.dmg2}${dmgBonus ? ` ${dmgBonus > 0 ? "+" : "\u2212"} ${Math.abs(dmgBonus)}` : ""}` : null,
+			damageType: item.dmgType || null,
+		};
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Misc.
+
+	/** @param alignment Packed alignment string, e.g. `"LG"`, `"N"`. */
+	static getAlignmentDisplay (alignment) {
+		if (!alignment) return "";
+		return Parser.alignmentListToFull(alignment.split("")).toTitleCase();
+	}
+
+	static getSpeedWalk (race) {
+		if (race?.speed == null) return 30;
+		if (typeof race.speed === "number") return race.speed;
+		if (typeof race.speed.walk === "number") return race.speed.walk;
+		return 30;
+	}
+
+	// endregion
+}

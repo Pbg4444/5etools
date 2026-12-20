@@ -1,0 +1,505 @@
+import {StatGenUi} from "../statgen/statgen-ui.js";
+import {CharBuilderUtil} from "./charbuilder-util.js";
+import {
+	CHARBUILDER_STEPS,
+	CHARBUILDER_STEP_CLASS,
+	CHARBUILDER_STEP_SPECIES,
+	CHARBUILDER_STEP_BACKGROUND,
+	CHARBUILDER_STEP_ABILITIES,
+	CHARBUILDER_STEP_PROFICIENCIES,
+	CHARBUILDER_STEP_SPELLS,
+	CHARBUILDER_STEP_EQUIPMENT,
+	CHARBUILDER_STEP_DETAILS,
+	CHARBUILDER_STEP_SHEET,
+	CHARBUILDER_STATUS_COMPLETE,
+	CHARBUILDER_STATUS_INCOMPLETE,
+	CHARBUILDER_STATUS_NONE,
+	CHARBUILDER_SAVE_VERSION,
+} from "./charbuilder-consts.js";
+import {CharBuilderStepClass} from "./charbuilder-step-class.js";
+import {CharBuilderStepSpecies, CharBuilderStepBackground} from "./charbuilder-step-entity.js";
+import {CharBuilderStepAbilities} from "./charbuilder-step-abilities.js";
+import {CharBuilderStepProficiencies} from "./charbuilder-step-proficiencies.js";
+import {CharBuilderStepSpells} from "./charbuilder-step-spells.js";
+import {CharBuilderStepEquipment} from "./charbuilder-step-equipment.js";
+import {CharBuilderStepDetails} from "./charbuilder-step-details.js";
+import {CharBuilderStepSheet} from "./charbuilder-step-sheet.js";
+import {CharBuilderSummary} from "./charbuilder-summary.js";
+
+export class CharBuilderUi extends BaseComponent {
+	/** Default to point buy, the most common method of generating ability scores. */
+	static _IX_STATGEN_TAB_DEFAULT = 2;
+
+	/**
+	 * @param opts
+	 * @param opts.races
+	 * @param opts.backgrounds
+	 * @param opts.feats
+	 * @param opts.classes Classes, with `subclasses` attached.
+	 * @param opts.spells
+	 * @param opts.items
+	 * @param opts.languages
+	 * @param opts.optionalfeatures
+	 */
+	constructor (opts) {
+		super();
+
+		this._races = opts.races;
+		this._backgrounds = opts.backgrounds;
+		this._feats = opts.feats;
+		this._classes = opts.classes;
+		this._spells = opts.spells;
+		this._items = opts.items;
+		this._languages = opts.languages;
+		this._optionalfeatures = opts.optionalfeatures;
+
+		this._modalFilterRaces = new ModalFilterRaces({namespace: "charbuilder.races", isRadio: true, allData: this._races});
+		this._modalFilterBackgrounds = new ModalFilterBackgrounds({namespace: "charbuilder.backgrounds", isRadio: true, allData: this._backgrounds});
+		this._modalFilterFeats = new ModalFilterFeats({namespace: "charbuilder.feats", isRadio: true, allData: this._feats});
+		this._modalFilterItems = new ModalFilterItems({namespace: "charbuilder.items", allData: this._items});
+
+		this._statGenUi = new StatGenUi({
+			races: this._races,
+			backgrounds: this._backgrounds,
+			feats: this._feats,
+			isCharacterMode: true,
+			modalFilterRaces: this._modalFilterRaces,
+			modalFilterBackgrounds: this._modalFilterBackgrounds,
+			modalFilterFeats: this._modalFilterFeats,
+		});
+
+		this._summary = new CharBuilderSummary({parent: this});
+
+		this._steps = {
+			[CHARBUILDER_STEP_CLASS]: new CharBuilderStepClass({parent: this}),
+			[CHARBUILDER_STEP_SPECIES]: new CharBuilderStepSpecies({parent: this}),
+			[CHARBUILDER_STEP_BACKGROUND]: new CharBuilderStepBackground({parent: this}),
+			[CHARBUILDER_STEP_ABILITIES]: new CharBuilderStepAbilities({parent: this}),
+			[CHARBUILDER_STEP_PROFICIENCIES]: new CharBuilderStepProficiencies({parent: this}),
+			[CHARBUILDER_STEP_SPELLS]: new CharBuilderStepSpells({parent: this}),
+			[CHARBUILDER_STEP_EQUIPMENT]: new CharBuilderStepEquipment({parent: this}),
+			[CHARBUILDER_STEP_DETAILS]: new CharBuilderStepDetails({parent: this}),
+			[CHARBUILDER_STEP_SHEET]: new CharBuilderStepSheet({parent: this}),
+		};
+
+		this._stepWrps = {};
+		this._stepNavMetas = {};
+
+		this._itemLookup = null;
+		this._spellLookup = null;
+		this._featLookup = null;
+		this._optionalfeatureLookup = null;
+
+		this._doUpdateNavStatusesThrottled = MiscUtil.throttle(this._doUpdateNavStatuses.bind(this), 150);
+	}
+
+	/* -------------------------------------------- */
+
+	// region Accessors
+
+	get state () { return this._state; }
+	get statGenUi () { return this._statGenUi; }
+	get summary () { return this._summary; }
+
+	get races () { return this._races; }
+	get backgrounds () { return this._backgrounds; }
+	get feats () { return this._feats; }
+	get classes () { return this._classes; }
+	get spells () { return this._spells; }
+	get items () { return this._items; }
+	get languages () { return this._languages; }
+	get optionalfeatures () { return this._optionalfeatures; }
+
+	get modalFilterRaces () { return this._modalFilterRaces; }
+	get modalFilterBackgrounds () { return this._modalFilterBackgrounds; }
+	get modalFilterItems () { return this._modalFilterItems; }
+
+	get race () { return this._statGenUi.race || null; }
+	get background () { return this._statGenUi.background || null; }
+
+	addHookBase (prop, hook) { return this._addHookBase(prop, hook); }
+	removeHookBase (prop, hook) { return this._removeHookBase(prop, hook); }
+	proxyAssignSimple (hookProp, toObj, isOverwrite) { return this._proxyAssignSimple(hookProp, toObj, isOverwrite); }
+
+	/** Set a key within an object-valued state prop, triggering hooks. */
+	setStateObjKey (prop, key, val) {
+		const nxt = {...(this._state[prop] || {})};
+		if (val === undefined) delete nxt[key];
+		else nxt[key] = val;
+		this._state[prop] = nxt;
+	}
+
+	addHookAllCharacter (hook) {
+		this._addHookAllBase(hook);
+		this._statGenUi.addHookAll("state", hook);
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Lookups
+
+	static _getUid (ent) { return `${ent.name}|${ent.source}`.toLowerCase(); }
+
+	static getUid (ent) { return this._getUid(ent); }
+
+	_getLookup (prop, arr) {
+		if (this[prop]) return this[prop];
+		this[prop] = {};
+		arr.forEach(ent => {
+			const uid = this.constructor._getUid(ent);
+			if (!this[prop][uid]) this[prop][uid] = ent;
+		});
+		return this[prop];
+	}
+
+	getItemByUid (uid) {
+		if (!uid) return null;
+		const lookup = this._getLookup("_itemLookup", this._items);
+		const [name, source] = uid.toLowerCase().split("|").map(it => it.trim());
+		return lookup[`${name}|${source || Parser.SRC_PHB.toLowerCase()}`] || null;
+	}
+
+	getSpellByUid (uid) {
+		if (!uid) return null;
+		const lookup = this._getLookup("_spellLookup", this._spells);
+		const [name, source] = uid.toLowerCase().split("#")[0].split("|").map(it => it.trim());
+		return lookup[`${name}|${source || Parser.SRC_PHB.toLowerCase()}`] || null;
+	}
+
+	getFeatByUid (uid) {
+		if (!uid) return null;
+		const lookup = this._getLookup("_featLookup", this._feats);
+		return lookup[uid.toLowerCase()] || null;
+	}
+
+	getOptionalfeatureByUid (uid) {
+		if (!uid) return null;
+		const lookup = this._getLookup("_optionalfeatureLookup", this._optionalfeatures);
+		return lookup[uid.toLowerCase()] || null;
+	}
+
+	getClassByHash (hash) {
+		if (!hash) return null;
+		return this._classes.find(cls => UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_CLASSES](cls) === hash) || null;
+	}
+
+	static getClassHash (cls) { return UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_CLASSES](cls); }
+
+	static getSubclassKey (sc) { return `${sc.shortName || sc.name}|${sc.source}`.toLowerCase(); }
+
+	getSubclassByKey (cls, scKey) {
+		if (!cls || !scKey) return null;
+		return (cls.subclasses || []).find(sc => this.constructor.getSubclassKey(sc) === scKey) || null;
+	}
+
+	/**
+	 * @return {Array<{id: string, cls: object, sc: ?object, level: number, ix: number}>}
+	 */
+	getClassMetas () {
+		return (this._state.classes || [])
+			.map((meta, ix) => {
+				const cls = this.getClassByHash(meta.classHash);
+				if (!cls) return null;
+				const sc = this.getSubclassByKey(cls, meta.scKey);
+				return {id: meta.id, cls, sc, level: Math.max(1, Math.min(CharBuilderUtil.MAX_LEVEL, meta.level || 1)), ix};
+			})
+			.filter(Boolean);
+	}
+
+	getTotalLevel () { return CharBuilderUtil.getTotalLevel(this.getClassMetas()); }
+
+	getAbilityScores () {
+		const totals = this._statGenUi.getTotals();
+		return totals.totals[totals.mode] || Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: 0}));
+	}
+
+	getAbilityMods () {
+		const scores = this.getAbilityScores();
+		return Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: CharBuilderUtil.getAbilityMod(scores[ab])}));
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Lifecycle
+
+	async pInit () {
+		await this._statGenUi.pInit();
+		await this._modalFilterItems.pPopulateHiddenWrapper();
+
+		// Keep the stat generator's count of ability score improvements in sync with class levels
+		const hkCntAsi = () => {
+			const cnt = this.getClassMetas()
+				.map(meta => CharBuilderUtil.getAsiCount(meta))
+				.sum();
+			if (this._statGenUi.state.common_cntAsi !== cnt) this._statGenUi.common_cntAsi = cnt;
+		};
+		this._addHookBase("classes", hkCntAsi);
+		hkCntAsi();
+
+		// Persist the stat generator's active mode (roll/array/point buy/manual) as part of the character
+		this._statGenUi.addHookActiveTag(() => {
+			if (this._state.statgenIxTab !== this._statGenUi.ixActiveTab) this._state.statgenIxTab = this._statGenUi.ixActiveTab;
+		});
+		const hkStatgenTab = () => {
+			if (this._statGenUi.ixActiveTab !== this._state.statgenIxTab) this._statGenUi.ixActiveTab = this._state.statgenIxTab;
+		};
+		this._addHookBase("statgenIxTab", hkStatgenTab);
+		hkStatgenTab();
+	}
+
+	render (parent) {
+		parent.vee.empty();
+
+		const wrpNav = veT`<div class="ve-flex ve-flex-wrap ve-charbuilder__nav ve-print__hidden"></div>`;
+		const wrpContent = veT`<div class="ve-flex-col ve-w-100 ve-charbuilder__content"></div>`;
+
+		CHARBUILDER_STEPS.forEach((stepMeta, ixStep) => {
+			const dispStatus = veT`<span class="ve-charbuilder__nav-status ve-ml-1"></span>`;
+			const btn = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-charbuilder__nav-btn" title="${stepMeta.name}">
+				<span class="ve-charbuilder__nav-num">${ixStep + 1}</span>
+				<span class="fal ${stepMeta.icon} ve-mx-1"></span>
+				<span class="ve-charbuilder__nav-lbl">${stepMeta.name}</span>
+				${dispStatus}
+			</button>`
+				.vee.onn("click", () => this._state.ixStep = ixStep)
+				.vee.appendTo(wrpNav);
+
+			this._stepNavMetas[stepMeta.id] = {btn, dispStatus};
+
+			const wrpStep = veT`<div class="ve-flex-col ve-w-100 ve-charbuilder__step" data-step="${stepMeta.id}"></div>`
+				.vee.hide()
+				.vee.appendTo(wrpContent);
+			this._stepWrps[stepMeta.id] = wrpStep;
+		});
+
+		const btnPrev = veT`<button class="ve-btn ve-btn-default"><span class="glyphicon glyphicon-chevron-left"></span> Back</button>`
+			.vee.onn("click", () => this._state.ixStep = Math.max(0, this._state.ixStep - 1));
+		const btnNext = veT`<button class="ve-btn ve-btn-primary">Next <span class="glyphicon glyphicon-chevron-right"></span></button>`
+			.vee.onn("click", () => this._state.ixStep = Math.min(CHARBUILDER_STEPS.length - 1, this._state.ixStep + 1));
+		const dispStepTitle = veT`<div class="ve-bold ve-mx-3 ve-text-center"></div>`;
+
+		const wrpFooter = veT`<div class="ve-flex-v-center ve-charbuilder__footer ve-py-2 ve-print__hidden">
+			${btnPrev}
+			${dispStepTitle}
+			${btnNext}
+		</div>`;
+
+		const hkStep = () => {
+			const ixStep = Math.max(0, Math.min(CHARBUILDER_STEPS.length - 1, this._state.ixStep || 0));
+			const stepMeta = CHARBUILDER_STEPS[ixStep];
+
+			CHARBUILDER_STEPS.forEach(({id}, ix) => {
+				this._stepNavMetas[id].btn.vee.toggleClass("ve-active", ix === ixStep);
+				this._stepWrps[id].vee.toggle(ix === ixStep);
+			});
+
+			btnPrev.vee.attr("disabled", ixStep === 0);
+			btnNext.vee.attr("disabled", ixStep === CHARBUILDER_STEPS.length - 1);
+			btnNext.vee.html(ixStep === CHARBUILDER_STEPS.length - 2 ? `Finish <span class="glyphicon glyphicon-chevron-right"></span>` : `Next <span class="glyphicon glyphicon-chevron-right"></span>`);
+			dispStepTitle.vee.txt(`Step ${ixStep + 1} of ${CHARBUILDER_STEPS.length}: ${stepMeta.name}`);
+
+			this._doRenderStep(stepMeta.id);
+		};
+		this._addHookBase("ixStep", hkStep);
+
+		veT(parent)`<div class="ve-flex-col ve-w-100 ve-h-100 ve-charbuilder">
+			${wrpNav}
+			<hr class="ve-hr-2 ve-print__hidden">
+			<div class="ve-flex-col ve-w-100 ve-h-100 ve-min-h-0 ve-overflow-y-auto ve-px-2 ve-charbuilder__wrp-content">
+				${wrpContent}
+			</div>
+			${wrpFooter}
+		</div>`;
+
+		hkStep();
+
+		this.addHookAllCharacter(() => this._doUpdateNavStatusesThrottled());
+		this._doUpdateNavStatuses();
+	}
+
+	_doRenderStep (stepId) {
+		const step = this._steps[stepId];
+		const wrp = this._stepWrps[stepId];
+		if (!wrp) return; // Not yet rendered
+		if (step.isPersistent) {
+			if (!step.isRendered) {
+				step.render(wrp);
+				step.isRendered = true;
+			}
+			step.onShow?.();
+			return;
+		}
+		wrp.vee.empty();
+		step.render(wrp);
+	}
+
+	/** Re-render the currently-visible step, if it is non-persistent. */
+	doRenderActiveStep () {
+		const stepMeta = CHARBUILDER_STEPS[this._state.ixStep || 0];
+		if (!stepMeta) return;
+		const step = this._steps[stepMeta.id];
+		if (step.isPersistent || !this._stepWrps[stepMeta.id]) return;
+
+		const wrpScroll = this._stepWrps[stepMeta.id].closest(".ve-charbuilder__wrp-content");
+		const scrollTop = wrpScroll?.scrollTop;
+		this._doRenderStep(stepMeta.id);
+		if (wrpScroll && scrollTop != null) wrpScroll.scrollTop = scrollTop;
+	}
+
+	_doUpdateNavStatuses () {
+		if (!Object.keys(this._stepNavMetas).length) return;
+		CHARBUILDER_STEPS.forEach(({id}) => {
+			const {dispStatus, btn} = this._stepNavMetas[id] || {};
+			if (!dispStatus) return;
+			let status;
+			try {
+				status = this._steps[id].getStatus?.() || {status: CHARBUILDER_STATUS_NONE};
+			} catch (e) {
+				setTimeout(() => { throw e; });
+				status = {status: CHARBUILDER_STATUS_NONE};
+			}
+
+			switch (status.status) {
+				case CHARBUILDER_STATUS_COMPLETE: dispStatus.vee.html(`<span class="fas fa-circle-check ve-charbuilder__icn-complete"></span>`); break;
+				case CHARBUILDER_STATUS_INCOMPLETE: dispStatus.vee.html(`<span class="fas fa-circle-exclamation ve-charbuilder__icn-incomplete"></span>`); break;
+				default: dispStatus.vee.html("");
+			}
+			btn.vee.attr("title", status.message ? `${status.message}` : "");
+		});
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Save/load
+
+	getSaveableState () {
+		return {
+			version: CHARBUILDER_SAVE_VERSION,
+			builder: super.getSaveableState(),
+			statgen: this._statGenUi.getSaveableState(),
+		};
+	}
+
+	setStateFrom (saved, isOverwrite = false) {
+		if (!saved) return;
+
+		// Support legacy "statgen" saves, which contain only the stat generator state
+		if (saved.state && !saved.builder) {
+			this._setStatGenStateFrom(saved, isOverwrite);
+			return;
+		}
+
+		if (saved.statgen) this._setStatGenStateFrom(saved.statgen, isOverwrite);
+		if (saved.builder) {
+			const cpy = MiscUtil.copyFast(saved.builder);
+			const validKeys = new Set(Object.keys(this._getDefaultState()));
+			Object.keys(cpy.state || {}).filter(k => !validKeys.has(k)).forEach(k => delete cpy.state[k]);
+			super.setStateFrom(cpy, isOverwrite);
+		}
+	}
+
+	_setStatGenStateFrom (saved, isOverwrite) {
+		if (!isOverwrite) return this._statGenUi.setStateFrom(saved, false);
+
+		// Back-fill any missing props with defaults, as saved/linked states may be partial
+		const cpy = MiscUtil.copyFast(saved);
+		cpy.state = {...this._statGenUi._getDefaultState(), ...(cpy.state || {})};
+		this._statGenUi.setStateFrom(cpy, true);
+	}
+
+	doResetAll () {
+		this._statGenUi.doResetAll();
+		this._proxyAssignSimple("state", this._getDefaultState(), true);
+		this.doRenderActiveStep();
+	}
+
+	getCharacterName () { return this._state.name?.trim() || null; }
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	setStepById (stepId) {
+		const ix = CHARBUILDER_STEPS.findIndex(it => it.id === stepId);
+		if (~ix) this._state.ixStep = ix;
+	}
+
+	getStepStatus (stepId) { return this._steps[stepId]?.getStatus?.() || null; }
+
+	getStepId () { return CHARBUILDER_STEPS[this._state.ixStep || 0]?.id; }
+
+	addHookStep (hook) { this._addHookBase("ixStep", hook); }
+
+	_getDefaultState () {
+		return {
+			ixStep: 0,
+			statgenIxTab: CharBuilderUi._IX_STATGEN_TAB_DEFAULT,
+
+			// region Class
+			classes: [],
+			optFeatures: {},
+			// endregion
+
+			// region Proficiencies
+			profSetIxs: {},
+			profChoices: {},
+			expertise: [],
+			// endregion
+
+			// region Spells
+			spells: {},
+			// endregion
+
+			// region Equipment
+			equipChoices: {},
+			equipTypeChoices: {},
+			isClassStartingGold: false,
+			classStartingGold: 0,
+			customItems: [],
+			coinCp: 0,
+			coinSp: 0,
+			coinEp: 0,
+			coinGp: 0,
+			coinPp: 0,
+			// endregion
+
+			// region Combat adjustments
+			hpBonus: 0,
+			hpPerLevelBonus: 0,
+			acBonus: 0,
+			initiativeBonus: 0,
+			speedBonus: 0,
+			// endregion
+
+			// region Details
+			name: "",
+			playerName: "",
+			alignment: null,
+			xp: 0,
+			age: "",
+			height: "",
+			weight: "",
+			eyes: "",
+			hair: "",
+			skin: "",
+			size: null,
+			faith: "",
+			personality: "",
+			ideals: "",
+			bonds: "",
+			flaws: "",
+			appearance: "",
+			backstory: "",
+			allies: "",
+			notes: "",
+			isDeceased: false,
+			// endregion
+		};
+	}
+}

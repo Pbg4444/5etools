@@ -91,6 +91,8 @@ export class PageGeneratorRedirectBase extends PageGeneratorBase {
 
 	_redirectHref;
 	_redirectMessage;
+	/** If the URL hash should be carried over to the redirect target, e.g. to preserve links to page state. */
+	_redirectIsPreserveHash = false;
 
 	_getData () {
 		return {
@@ -98,6 +100,7 @@ export class PageGeneratorRedirectBase extends PageGeneratorBase {
 
 			redirectHref: this._redirectHref,
 			redirectMessage: this._redirectMessage,
+			redirectIsPreserveHash: this._redirectIsPreserveHash,
 		};
 	}
 }

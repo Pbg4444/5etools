@@ -1,0 +1,273 @@
+@use "../vars/vars";
+
+@layer vetools {
+	.ve-charbuilder {
+		&__toolbar {
+			min-height: 34px;
+		}
+
+		&__sel-character {
+			min-width: 200px;
+			max-width: 320px;
+		}
+
+		&__nav {
+			gap: 4px;
+		}
+
+		&__nav-btn {
+			display: flex;
+			align-items: center;
+
+			&.ve-active {
+				color: #fff;
+				background-color: vars.$rgb-active-blue;
+				border-color: vars.$rgb-active-blue--dark;
+			}
+		}
+
+		&__nav-num {
+			font-weight: bold;
+			opacity: 0.7;
+		}
+
+		&__icn-complete {
+			color: vars.$rgb-alert-text-success;
+		}
+
+		&__icn-incomplete {
+			color: #d08a00;
+		}
+
+		&__nav-btn.ve-active &__icn-complete,
+		&__nav-btn.ve-active &__icn-incomplete {
+			color: #fff;
+		}
+
+		&__footer {
+			justify-content: space-between;
+			border-top: 1px solid vars.$rgb-border-grey;
+		}
+
+		&__step-title {
+			font-weight: bold;
+		}
+
+		&__section-head {
+			justify-content: space-between;
+			border-bottom: 1px solid vars.$rgb-border-grey;
+		}
+
+		&__class-row,
+		&__prof-source,
+		&__caster,
+		&__entity-summary,
+		&__warnings {
+			border: 1px solid vars.$rgb-border-grey;
+			border-radius: 4px;
+			background-color: vars.$rgb-bg--alt;
+		}
+
+		&__sel-class,
+		&__sel-entity {
+			min-width: 240px;
+			max-width: 360px;
+		}
+
+		&__sel-level {
+			width: 100px;
+		}
+
+		&__sel-subclass,
+		&__sel-optfeature,
+		&__sel-equip {
+			min-width: 200px;
+			max-width: 320px;
+		}
+
+		&__sel-prof {
+			min-width: 160px;
+			max-width: 240px;
+		}
+
+		&__collapsible {
+			border-bottom: 1px solid vars.$rgb-border-grey--muted;
+		}
+
+		&__collapsible-head:hover {
+			background-color: vars.$rgb-stripe-grey;
+		}
+
+		&__collapsible-icn {
+			font-size: 0.75em;
+		}
+
+		&__skill-row,
+		&__spell-row {
+			border-bottom: 1px solid vars.$rgb-border-grey--muted;
+			margin-bottom: 0;
+			font-weight: normal;
+		}
+
+		&__spell-row:hover {
+			background-color: vars.$rgb-stripe-grey;
+		}
+
+		&__icn-prof {
+			color: vars.$rgb-active-blue;
+		}
+
+		&__ipt-search {
+			max-width: 300px;
+		}
+
+		&__ipt-num {
+			width: 72px;
+		}
+
+		&__slot {
+			min-width: 56px;
+			padding: 2px 6px;
+			border: 1px solid vars.$rgb-border-grey;
+			border-radius: 4px;
+		}
+
+		&__equip-opt {
+			font-weight: normal;
+			margin-bottom: 0;
+		}
+
+		&__equip-group {
+			border-bottom: 1px dotted vars.$rgb-border-grey;
+		}
+
+		&__detail-lbl {
+			width: 140px;
+		}
+
+		&__detail-row {
+			font-weight: normal;
+		}
+
+		&__textarea {
+			resize: vertical;
+		}
+	}
+
+	// region Character sheet
+	.ve-charbuilder-sheet {
+		&--deceased {
+			filter: grayscale(0.85);
+		}
+
+		&__header {
+			border-bottom: 2px solid vars.$rgb-name-red;
+			padding-bottom: 4px;
+		}
+
+		&__name {
+			color: vars.$rgb-name-red;
+			font-weight: bold;
+		}
+
+		&__deceased {
+			color: #fff;
+			background-color: #222;
+			border-radius: 4px;
+			padding: 2px 8px;
+			font-weight: bold;
+			text-transform: uppercase;
+			letter-spacing: 0.05em;
+		}
+
+		&__top-stats,
+		&__abilities {
+			gap: 6px;
+		}
+
+		&__stat,
+		&__ability {
+			min-width: 96px;
+			padding: 4px 8px;
+			border: 1px solid vars.$rgb-border-grey;
+			border-radius: 6px;
+			background-color: vars.$rgb-bg--alt;
+		}
+
+		&__stat-val {
+			font-size: 1.3em;
+			font-weight: bold;
+		}
+
+		&__stat-lbl,
+		&__ability-lbl {
+			font-size: 0.8em;
+			text-transform: uppercase;
+			color: vars.$rgb-font--muted;
+			text-align: center;
+		}
+
+		&__ability-mod {
+			font-size: 1.6em;
+			font-weight: bold;
+			line-height: 1.1;
+		}
+
+		&__ability-score {
+			min-width: 36px;
+			text-align: center;
+			border: 1px solid vars.$rgb-border-grey;
+			border-radius: 10px;
+		}
+
+		&__col-left {
+			min-width: 260px;
+			max-width: 320px;
+		}
+
+		&__box {
+			padding: 6px 8px;
+			border: 1px solid vars.$rgb-border-grey;
+			border-radius: 6px;
+		}
+
+		&__box-title {
+			font-weight: bold;
+			font-variant: small-caps;
+			font-size: 1.1em;
+			color: vars.$rgb-name-red;
+			border-bottom: 1px solid vars.$rgb-border-grey--muted;
+			margin-bottom: 4px;
+		}
+
+		&__row-bonus {
+			min-width: 32px;
+			font-weight: bold;
+		}
+
+		&__table th {
+			border-bottom: 1px solid vars.$rgb-border-grey;
+		}
+
+		&__equipment {
+			columns: 2 220px;
+		}
+
+		&__prewrap {
+			white-space: pre-wrap;
+		}
+	}
+
+	@media print {
+		.ve-charbuilder__wrp-content {
+			overflow: visible !important;
+		}
+
+		.ve-charbuilder-sheet__box,
+		.ve-charbuilder-sheet__stat,
+		.ve-charbuilder-sheet__ability {
+			break-inside: avoid;
+		}
+	}
+	// endregion
+}

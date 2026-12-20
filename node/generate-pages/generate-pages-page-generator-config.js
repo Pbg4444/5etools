@@ -1,7 +1,7 @@
 import {PAGE_GENERATORS_LISTPAGE} from "./generate-pages-page-generator-config-list.js";
 import {PAGE_GENERATORS_REDIRECT} from "./generate-pages-page-generator-config-redirect.js";
 import {PAGE_GENERATORS_ADVENTURE_BOOK} from "./generate-pages-page-generator-config-advbook.js";
-import {PageGeneratorGeneric} from "./generate-pages-page-generator.js";
+import {PageGeneratorGeneric, PageGeneratorRedirectBase} from "./generate-pages-page-generator.js";
 import {PAGE_GENERATORS_TABLEPAGE} from "./generate-pages-page-generator-config-tablepage.js";
 import {PAGE_GENERATORS_MANAGER} from "./generate-pages-page-generator-config-manager.js";
 import {PAGE_GENERATORS_SEO_INDEX} from "./generate-pages-page-generator-config-seo.js";
@@ -361,16 +361,16 @@ class _PageGeneratorSearch extends PageGeneratorGeneric {
 	];
 }
 
-class _PageGeneratorStatgen extends PageGeneratorGeneric {
-	_filename = "page/template-page-statgen.hbs";
-	_page = "statgen.html";
+class _PageGeneratorCharbuilder extends PageGeneratorGeneric {
+	_filename = "page/template-page-charbuilder.hbs";
+	_page = UrlUtil.PG_CHARBUILDER;
 
-	_pageTitle = "Statgen";
-	_navbarDescription = "Change method on the left, refer to method that appears on the right.";
+	_pageTitle = "Character Builder";
+	_navbarDescription = "Build a character step by step, then view and export the finished sheet.";
 
 	_isFontAwesome = true;
 	_stylesheets = [
-		"statgen-bundle",
+		"charbuilder-bundle",
 	];
 
 	_scriptsUtilsAdditional = [
@@ -378,11 +378,23 @@ class _PageGeneratorStatgen extends PageGeneratorGeneric {
 		"filter-races.js",
 		"filter-backgrounds.js",
 		"filter-feats.js",
+		"filter-items.js",
 	];
 
 	_scriptsModules = [
-		"statgen.js",
+		"charbuilder.js",
 	];
+}
+
+class _PageGeneratorStatgen extends PageGeneratorRedirectBase {
+	_page = UrlUtil.PG_STATGEN;
+
+	_pageTitle = "Statgen";
+	_pageDescription = "The Stat Generator is now part of the Character Builder.";
+
+	_redirectHref = UrlUtil.PG_CHARBUILDER;
+	_redirectMessage = "the Character Builder";
+	_redirectIsPreserveHash = true;
 }
 
 export const PAGE_GENERATORS = 	[
@@ -411,4 +423,5 @@ export const PAGE_GENERATORS = 	[
 	new _PageGeneratorRenderdemo(),
 	new _PageGeneratorSearch(),
 	new _PageGeneratorStatgen(),
+	new _PageGeneratorCharbuilder(),
 ];

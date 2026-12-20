@@ -1,0 +1,837 @@
+import {CharBuilderUtil} from "./charbuilder-util.js";
+
+/**
+ * Derives the computed character (proficiencies, inventory, sheet values) from the builder's state.
+ */
+export class CharBuilderSummary {
+	constructor ({parent}) {
+		this._parent = parent;
+		this._optionPools = null;
+	}
+
+	static _UID_SEP = "__";
+
+	/* -------------------------------------------- */
+
+	// region Option pools
+
+	getOptionPools () {
+		if (this._optionPools) return this._optionPools;
+
+		const toolsByType = {AT: new Set(), INS: new Set(), GS: new Set(), T: new Set()};
+		this._parent.items.forEach(it => {
+			if (it.rarity && it.rarity !== "none") return;
+			if (it._isItemGroup) return;
+			const abv = CharBuilderUtil.getItemTypeAbv(it);
+			if (!toolsByType[abv]) return;
+			toolsByType[abv].add(it.name.toLowerCase());
+		});
+
+		const languagesAll = new Set();
+		const languagesStandard = new Set();
+		const languagesExotic = new Set();
+		// Restrict "standard"/"exotic" pools to core rulebooks (and homebrew/prerelease), to avoid setting-specific languages
+		const isCoreLanguage = lang => [Parser.SRC_PHB, Parser.SRC_XPHB].includes(lang.source)
+			|| PrereleaseUtil.hasSourceJson(lang.source)
+			|| BrewUtil2.hasSourceJson(lang.source);
+		this._parent.languages.forEach(lang => {
+			const name = lang.name.toLowerCase();
+			languagesAll.add(name);
+			if (!isCoreLanguage(lang)) return;
+			if (lang.type === "standard") languagesStandard.add(name);
+			else if (lang.type === "exotic" || lang.type === "rare") languagesExotic.add(name);
+		});
+
+		const sorted = set => [...set].sort(SortUtil.ascSortLower);
+
+		this._optionPools = {
+			skill: Object.keys(Parser.SKILL_TO_ATB_ABV).sort(SortUtil.ascSortLower),
+			toolArtisan: sorted(toolsByType.AT),
+			toolInstrument: sorted(toolsByType.INS),
+			toolGaming: sorted(toolsByType.GS),
+			tool: sorted(new Set([...toolsByType.AT, ...toolsByType.INS, ...toolsByType.GS, ...toolsByType.T])),
+			language: sorted(languagesAll),
+			languageStandard: sorted(languagesStandard),
+			languageExotic: sorted(languagesExotic),
+		};
+		return this._optionPools;
+	}
+
+	getChoiceOptions (choice) {
+		const pools = this.getOptionPools();
+		const out = new Set();
+		(choice.from || []).forEach(it => out.add(`${it}`.toLowerCase()));
+		(choice.pools || []).forEach(pool => (pools[pool] || []).forEach(it => out.add(it)));
+		return [...out];
+	}
+
+	_getPickCategory (val, type) {
+		switch (type) {
+			case CharBuilderUtil.PROF_TYPE_SKILL: return "skill";
+			case CharBuilderUtil.PROF_TYPE_TOOL: return "tool";
+			case CharBuilderUtil.PROF_TYPE_LANGUAGE: return "language";
+		}
+		if (Parser.SKILL_TO_ATB_ABV[val]) return "skill";
+		if (this.getOptionPools().language.includes(val)) return "language";
+		return "tool";
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Proficiency sources
+
+	/**
+	 * @return {Array<{key: string, label: string, type: string, blocks: Array<object>}>}
+	 */
+	getProfSources () {
+		const out = [];
+
+		const pushEntityProfs = ({keyBase, label, ent}) => {
+			if (!ent) return;
+			if (ent.skillProficiencies?.length) out.push({key: `${keyBase}__skill`, label, type: CharBuilderUtil.PROF_TYPE_SKILL, blocks: ent.skillProficiencies});
+			if (ent.toolProficiencies?.length) out.push({key: `${keyBase}__tool`, label, type: CharBuilderUtil.PROF_TYPE_TOOL, blocks: ent.toolProficiencies});
+			if (ent.languageProficiencies?.length) out.push({key: `${keyBase}__language`, label, type: CharBuilderUtil.PROF_TYPE_LANGUAGE, blocks: ent.languageProficiencies});
+			if (ent.skillToolLanguageProficiencies?.length) out.push({key: `${keyBase}__stl`, label, type: CharBuilderUtil.PROF_TYPE_SKILL_TOOL_LANGUAGE, blocks: ent.skillToolLanguageProficiencies});
+		};
+
+		this._parent.getClassMetas().forEach((meta, ix) => {
+			const profs = ix === 0 ? meta.cls.startingProficiencies : meta.cls.multiclassing?.proficienciesGained;
+			if (!profs) return;
+			const keyBase = `class_${ix}_${this._parent.constructor.getClassHash(meta.cls)}`;
+			const label = `${meta.cls.name}${ix ? " (Multiclass)" : ""}`;
+			if (profs.skills?.length) out.push({key: `${keyBase}__skill`, label, type: CharBuilderUtil.PROF_TYPE_SKILL, blocks: profs.skills});
+			if (profs.toolProficiencies?.length) out.push({key: `${keyBase}__tool`, label, type: CharBuilderUtil.PROF_TYPE_TOOL, blocks: profs.toolProficiencies});
+		});
+
+		pushEntityProfs({keyBase: `race_${this._getEntityKey(this._parent.race)}`, label: `Species: ${this._parent.race?.name}`, ent: this._parent.race});
+
+		// Under the 2024 rules, languages are granted during character creation rather than by species
+		if (this._isModernLanguageRules()) {
+			out.push({key: "rules__language", label: "Character Creation", type: CharBuilderUtil.PROF_TYPE_LANGUAGE, blocks: [{common: true, anyStandard: 2}]});
+		}
+		pushEntityProfs({keyBase: `background_${this._getEntityKey(this._parent.background)}`, label: `Background: ${this._parent.background?.name}`, ent: this._parent.background});
+
+		this.getFeats().forEach(({feat, ix}) => {
+			pushEntityProfs({keyBase: `feat_${ix}_${this._getEntityKey(feat)}`, label: `Feat: ${feat.name}`, ent: feat});
+		});
+
+		return out;
+	}
+
+	_isModernLanguageRules () {
+		const race = this._parent.race;
+		if (!race || race.languageProficiencies?.length) return false;
+		const [metaFirst] = this._parent.getClassMetas();
+		return [race, this._parent.background, metaFirst?.cls].some(ent => ent?.edition === "one");
+	}
+
+	_getEntityKey (ent) {
+		if (!ent) return "none";
+		return this._parent.constructor.getUid(ent).replace(/[^a-z0-9|]/g, "_");
+	}
+
+	getProfSourceIxSet (src) {
+		const ix = this._parent.state.profSetIxs?.[src.key] || 0;
+		return ix < src.blocks.length ? ix : 0;
+	}
+
+	getProfChoiceKey (src, ixSet, ixChoice) { return `${src.key}${CharBuilderSummary._UID_SEP}${ixSet}${CharBuilderSummary._UID_SEP}${ixChoice}`; }
+
+	/**
+	 * @return {{ixSet: number, meta: {fixed: string[], choices: Array}, picks: Array<Array<?string>>}}
+	 */
+	getResolvedProfSource (src) {
+		const ixSet = this.getProfSourceIxSet(src);
+		const meta = CharBuilderUtil.getProfSetMeta(src.blocks[ixSet], src.type);
+		const picks = meta.choices.map((choice, ixChoice) => {
+			const arr = this._parent.state.profChoices?.[this.getProfChoiceKey(src, ixSet, ixChoice)] || [];
+			return [...new Array(choice.count)].map((_, i) => arr[i] || null);
+		});
+		return {ixSet, meta, picks};
+	}
+
+	getProfSetSummaryText (profSet, type) {
+		const meta = CharBuilderUtil.getProfSetMeta(profSet, type);
+		const parts = [...meta.fixed.map(it => it.toTitleCase())];
+		meta.choices.forEach(choice => {
+			const fromParts = [
+				...(choice.from || []).map(it => it.toTitleCase()),
+				...(choice.pools || []).map(pool => this.constructor._POOL_TO_NAME[pool] || pool),
+			];
+			parts.push(`choose ${choice.count} from ${fromParts.joinConjunct(", ", " or ")}`);
+		});
+		return parts.join("; ") || "(None)";
+	}
+
+	static _POOL_TO_NAME = {
+		skill: "any skill",
+		tool: "any tool",
+		toolArtisan: "any artisan's tools",
+		toolInstrument: "any musical instrument",
+		toolGaming: "any gaming set",
+		language: "any language",
+		languageStandard: "any standard language",
+		languageExotic: "any exotic language",
+	};
+
+	/**
+	 * Aggregate proficiencies from all sources.
+	 */
+	getProficiencies () {
+		const skills = new Set();
+		const tools = new Set();
+		const languages = new Set();
+		const toolsText = [];
+		const armor = [];
+		const weapons = [];
+		const weaponsNorm = new Set();
+		const armorNorm = new Set();
+
+		const metas = this._parent.getClassMetas();
+		const saves = new Set(metas[0]?.cls?.proficiency || []);
+
+		this.getProfSources().forEach(src => {
+			const {meta, picks} = this.getResolvedProfSource(src);
+			meta.fixed.forEach(val => {
+				const cat = this._getPickCategory(val, src.type);
+				if (cat === "skill") skills.add(val);
+				else if (cat === "language") languages.add(val);
+				else tools.add(val);
+			});
+			picks.flat().filter(Boolean).forEach(val => {
+				const cat = this._getPickCategory(val, src.type);
+				if (cat === "skill") skills.add(val);
+				else if (cat === "language") languages.add(val);
+				else tools.add(val);
+			});
+		});
+
+		const addArmor = arr => (arr || []).forEach(it => {
+			const norm = CharBuilderUtil.getCleanProfName(it);
+			if (!norm || armorNorm.has(norm)) return;
+			armorNorm.add(norm);
+			armor.push(typeof it === "object" ? it.full || it.proficiency : it);
+		});
+		const addWeapons = arr => (arr || []).forEach(it => {
+			const norm = CharBuilderUtil.getCleanProfName(it);
+			if (!norm || weaponsNorm.has(norm)) return;
+			weaponsNorm.add(norm);
+			// Also track the singular form of e.g. "longswords"
+			if (norm.endsWith("s")) weaponsNorm.add(norm.slice(0, -1));
+			weapons.push(typeof it === "object" ? it.full || it.proficiency : it);
+		});
+
+		metas.forEach((meta, ix) => {
+			const profs = ix === 0 ? meta.cls.startingProficiencies : meta.cls.multiclassing?.proficienciesGained;
+			if (!profs) return;
+			addArmor(profs.armor);
+			addWeapons(profs.weapons);
+			if (!profs.toolProficiencies?.length && profs.tools?.length) toolsText.push(...profs.tools);
+		});
+
+		[this._parent.race, this._parent.background, ...this.getFeats().map(({feat}) => feat)]
+			.filter(Boolean)
+			.forEach(ent => {
+				(ent.armorProficiencies || []).forEach(set => addArmor(Object.keys(set).filter(k => set[k] === true)));
+				(ent.weaponProficiencies || []).forEach(set => addWeapons(
+					Object.keys(set)
+						.filter(k => set[k] === true)
+						.map(k => k.includes("|") ? `{@item ${k}}` : k),
+				));
+			});
+
+		const expertise = new Set((this._parent.state.expertise || []).filter(sk => skills.has(sk)));
+
+		return {saves, skills, expertise, tools, toolsText, languages, armor, weapons, weaponsNorm, armorNorm};
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Feats
+
+	/** @return {Array<{feat: object, ix: number, origin: string}>} */
+	getFeats () {
+		const formData = this._parent.statGenUi.getFormDataAsi();
+		if (!formData?.feats) return [];
+
+		const out = [];
+		let ix = 0;
+		Object.entries(formData.feats)
+			.forEach(([namespace, metas]) => {
+				(metas || []).forEach(meta => {
+					if (!meta?.uid) return;
+					const feat = this._parent.getFeatByUid(meta.uid);
+					if (!feat) return;
+					out.push({feat, ix: ix++, origin: namespace});
+				});
+			});
+		return out;
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Equipment
+
+	/** @return {Array<{key: string, label: string, groups: Array<object>, isClass: boolean}>} */
+	getEquipmentSources () {
+		const out = [];
+		const [metaFirst] = this._parent.getClassMetas();
+		if (metaFirst?.cls?.startingEquipment?.defaultData?.length) {
+			out.push({
+				key: `class_${this._parent.constructor.getClassHash(metaFirst.cls)}`,
+				label: metaFirst.cls.name,
+				groups: metaFirst.cls.startingEquipment.defaultData,
+				goldAlternative: metaFirst.cls.startingEquipment.goldAlternative,
+				isClass: true,
+				ent: metaFirst.cls,
+			});
+		}
+		const bg = this._parent.background;
+		if (bg?.startingEquipment?.length) {
+			out.push({
+				key: `background_${this._getEntityKey(bg)}`,
+				label: `Background: ${bg.name}`,
+				groups: bg.startingEquipment,
+				isClass: false,
+				ent: bg,
+			});
+		}
+		return out;
+	}
+
+	static getGroupOptionKeys (group) {
+		return Object.keys(group).filter(k => k !== "_").sort(SortUtil.ascSortLower);
+	}
+
+	getEquipChoiceKey (src, ixGroup) { return `${src.key}__${ixGroup}`; }
+
+	getEquipChoice (src, ixGroup) {
+		const group = src.groups[ixGroup];
+		const keys = this.constructor.getGroupOptionKeys(group);
+		if (!keys.length) return null;
+		const cur = this._parent.state.equipChoices?.[this.getEquipChoiceKey(src, ixGroup)];
+		return keys.includes(cur) ? cur : keys[0];
+	}
+
+	getEquipTypeChoiceKey (src, ixGroup, optKey, ixItem) { return `${src.key}__${ixGroup}__${optKey}__${ixItem}`; }
+
+	/** Items valid for a given `equipmentType` placeholder. */
+	getEquipmentTypeOptions (equipmentType) {
+		// Exclude magic items and firearms/futuristic items (which have an `age`)
+		const isMundane = it => (!it.rarity || it.rarity === "none") && !it._isItemGroup && !it.reqAttune && !it.age;
+		const items = this._parent.items.filter(isMundane);
+		const typeIs = (it, abv) => CharBuilderUtil.getItemTypeAbv(it) === abv;
+
+		let out;
+		switch (equipmentType) {
+			case "weaponSimple": out = items.filter(it => it.weaponCategory === "simple" && CharBuilderUtil.isWeapon(it)); break;
+			case "weaponSimpleMelee": out = items.filter(it => it.weaponCategory === "simple" && typeIs(it, Parser.ITM_TYP_ABV__MELEE_WEAPON)); break;
+			case "weaponSimpleRanged": out = items.filter(it => it.weaponCategory === "simple" && typeIs(it, Parser.ITM_TYP_ABV__RANGED_WEAPON)); break;
+			case "weaponMartial": out = items.filter(it => it.weaponCategory === "martial" && CharBuilderUtil.isWeapon(it)); break;
+			case "weaponMartialMelee": out = items.filter(it => it.weaponCategory === "martial" && typeIs(it, Parser.ITM_TYP_ABV__MELEE_WEAPON)); break;
+			case "weaponMartialRanged": out = items.filter(it => it.weaponCategory === "martial" && typeIs(it, Parser.ITM_TYP_ABV__RANGED_WEAPON)); break;
+			case "instrumentMusical": out = items.filter(it => typeIs(it, Parser.ITM_TYP_ABV__INSTRUMENT)); break;
+			case "armorLight": out = items.filter(it => typeIs(it, Parser.ITM_TYP_ABV__LIGHT_ARMOR)); break;
+			case "armorMedium": out = items.filter(it => typeIs(it, Parser.ITM_TYP_ABV__MEDIUM_ARMOR)); break;
+			case "armorHeavy": out = items.filter(it => typeIs(it, Parser.ITM_TYP_ABV__HEAVY_ARMOR)); break;
+			case "weaponMartialOrSimple":
+			case "weapon": out = items.filter(it => CharBuilderUtil.isWeapon(it)); break;
+			case "toolArtisan": out = items.filter(it => typeIs(it, Parser.ITM_TYP_ABV__ARTISAN_TOOL)); break;
+			case "setGaming": out = items.filter(it => typeIs(it, Parser.ITM_TYP_ABV__GAMING_SET)); break;
+			case "focusSpellcastingArcane": out = items.filter(it => it.scfType === "arcane"); break;
+			case "focusSpellcastingDruidic": out = items.filter(it => it.scfType === "druid"); break;
+			case "focusSpellcastingHoly": out = items.filter(it => it.scfType === "holy"); break;
+			default: out = [];
+		}
+
+		// Prefer a single edition's version of each item, where the source matches the site's style
+		return out.sort((a, b) => SortUtil.ascSortLower(a.name, b.name) || SortUtil.ascSortLower(a.source, b.source));
+	}
+
+	static EQUIPMENT_TYPE_TO_NAME = {
+		weaponSimple: "simple weapon",
+		weaponSimpleMelee: "simple melee weapon",
+		weaponSimpleRanged: "simple ranged weapon",
+		weaponMartial: "martial weapon",
+		weaponMartialMelee: "martial melee weapon",
+		weaponMartialRanged: "martial ranged weapon",
+		instrumentMusical: "musical instrument",
+		armorLight: "light armor",
+		armorMedium: "medium armor",
+		armorHeavy: "heavy armor",
+		weapon: "weapon",
+		weaponMartialOrSimple: "weapon",
+		toolArtisan: "artisan's tools",
+		setGaming: "gaming set",
+		focusSpellcastingArcane: "arcane focus",
+		focusSpellcastingDruidic: "druidic focus",
+		focusSpellcastingHoly: "holy symbol",
+	};
+
+	/**
+	 * Resolve a raw starting-equipment item reference.
+	 * @return {{kind: string, uid?: string, item?: object, name: string, quantity: number, coinsCp: number, html: string, equipmentType?: string}}
+	 */
+	resolveEquipmentRef (ref, {typeChoiceUid = null} = {}) {
+		if (typeof ref === "string") ref = {item: ref};
+
+		const quantity = ref.quantity || 1;
+		const coinsCp = (ref.value || 0) + (ref.containsValue || 0);
+
+		if (ref.item) {
+			const item = this._parent.getItemByUid(ref.item);
+			const [name, source] = ref.item.split("|");
+			const displayName = ref.displayName || null;
+			const tagDisplayName = displayName || item?.name;
+			const tag = `{@item ${name}|${source || Parser.SRC_PHB}${tagDisplayName ? `|${tagDisplayName}` : ""}}`;
+			return {
+				kind: "item",
+				uid: ref.item.toLowerCase(),
+				item,
+				name: displayName || item?.name || name.toTitleCase(),
+				quantity,
+				coinsCp,
+				html: `${quantity > 1 ? `${quantity}\u00D7 ` : ""}${Renderer.get().render(tag)}${ref.containsValue ? ` (containing ${this.constructor.getCurrencyDisplay(ref.containsValue)})` : ""}`,
+			};
+		}
+
+		if (ref.equipmentType) {
+			const item = typeChoiceUid ? this._parent.getItemByUid(typeChoiceUid) : null;
+			const typeName = this.constructor.EQUIPMENT_TYPE_TO_NAME[ref.equipmentType] || ref.equipmentType;
+			return {
+				kind: "equipmentType",
+				equipmentType: ref.equipmentType,
+				uid: item ? this._parent.constructor.getUid(item) : null,
+				item,
+				name: item?.name || `Any ${typeName}`,
+				quantity,
+				coinsCp,
+				html: `${quantity > 1 ? `${quantity}\u00D7 ` : ""}${item ? Renderer.get().render(`{@item ${item.name}|${item.source}}`) : `<i>any ${typeName}</i>`}`,
+			};
+		}
+
+		if (ref.special) {
+			return {
+				kind: "special",
+				name: ref.special,
+				quantity,
+				coinsCp,
+				html: `${quantity > 1 ? `${quantity}\u00D7 ` : ""}${Renderer.get().render(ref.special)}${ref.containsValue ? ` (containing ${this.constructor.getCurrencyDisplay(ref.containsValue)})` : ""}`,
+			};
+		}
+
+		if (ref.value != null) {
+			return {
+				kind: "coins",
+				name: this.constructor.getCurrencyDisplay(ref.value),
+				quantity: 1,
+				coinsCp: ref.value,
+				html: this.constructor.getCurrencyDisplay(ref.value),
+			};
+		}
+
+		return {kind: "unknown", name: "(Unknown)", quantity, coinsCp, html: `<i>(Unknown item)</i>`};
+	}
+
+	static getCurrencyDisplay (cp) {
+		if (!cp) return "0 gp";
+		const simplified = CurrencyUtil.doSimplifyCoins({cp});
+		return Parser.getDisplayCurrency(simplified);
+	}
+
+	/**
+	 * @return {{entries: Array<object>, coinsCp: number}}
+	 */
+	getInventory () {
+		const entries = [];
+		let coinsCp = 0;
+
+		this.getEquipmentSources().forEach(src => {
+			if (src.isClass && src.goldAlternative && this._parent.state.isClassStartingGold) {
+				coinsCp += Math.round((this._parent.state.classStartingGold || 0) * 100);
+				return;
+			}
+
+			src.groups.forEach((group, ixGroup) => {
+				const refsAlways = (group._ || []).map((ref, ixItem) => ({ref, optKey: "_", ixItem}));
+				const optKey = this.getEquipChoice(src, ixGroup);
+				const refsChosen = optKey ? (group[optKey] || []).map((ref, ixItem) => ({ref, optKey, ixItem})) : [];
+
+				[...refsAlways, ...refsChosen].forEach(({ref, optKey, ixItem}) => {
+					const typeChoiceUid = this._parent.state.equipTypeChoices?.[this.getEquipTypeChoiceKey(src, ixGroup, optKey, ixItem)];
+					const resolved = this.resolveEquipmentRef(ref, {typeChoiceUid});
+					coinsCp += resolved.coinsCp;
+					if (resolved.kind === "coins") return;
+					entries.push({...resolved, source: src.label});
+				});
+			});
+		});
+
+		(this._parent.state.customItems || []).forEach(({uid, quantity, id}) => {
+			const item = this._parent.getItemByUid(uid);
+			if (!item) return;
+			entries.push({
+				kind: "item",
+				uid,
+				item,
+				name: item.name,
+				quantity: quantity || 1,
+				coinsCp: 0,
+				html: `${(quantity || 1) > 1 ? `${quantity}\u00D7 ` : ""}${Renderer.get().render(`{@item ${item.name}|${item.source}}`)}`,
+				source: "Added",
+				customId: id,
+			});
+		});
+
+		const st = this._parent.state;
+		coinsCp += (st.coinCp || 0) + (st.coinSp || 0) * 10 + (st.coinEp || 0) * 50 + (st.coinGp || 0) * 100 + (st.coinPp || 0) * 1000;
+
+		return {entries, coinsCp: Math.max(0, coinsCp)};
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Spells
+
+	getSpellClassKey (cls) { return this._parent.constructor.getClassHash(cls); }
+
+	static _isSpellOnClassList (sp, {name, source}) {
+		const isMatch = it => it.name === name && (source == null || it.source === source);
+		return Renderer.spell.getCombinedClasses(sp, "fromClassList").some(isMatch)
+			|| Renderer.spell.getCombinedClasses(sp, "fromClassListVariant").some(isMatch);
+	}
+
+	/**
+	 * Spell list filters (e.g. `"level=1|class=Wizard"`) and specific spells which an entity's
+	 * `additionalSpells.expanded` adds to the spells available to it (e.g. Eldritch Knight, Warlock patrons).
+	 */
+	static _getExpandedSpellMetas (ent) {
+		const filters = [];
+		const uids = [];
+		(ent?.additionalSpells || []).forEach(additionalSpells => {
+			Object.values(additionalSpells.expanded || {})
+				.flat()
+				.forEach(it => {
+					if (typeof it === "string") return uids.push(it);
+					if (it?.all) return filters.push(it.all);
+				});
+		});
+		return {filters, uids};
+	}
+
+	_getSpellsMatchingFilter ({filter, edition}) {
+		const parts = Object.fromEntries(
+			filter.split("|")
+				.map(it => it.split("=").map(s => s.trim().toLowerCase()))
+				.filter(([k, v]) => k && v),
+		);
+		const levels = parts.level ? new Set(parts.level.split(";").map(Number)) : null;
+		const schools = parts.school ? new Set(parts.school.split(";")) : null;
+		const className = parts.class ? parts.class.split(";")[0] : null;
+		const classSource = edition === "one" ? Parser.SRC_XPHB : Parser.SRC_PHB;
+
+		const getMatches = ({isStrictSource}) => this._parent.spells.filter(sp => {
+			if (levels && !levels.has(sp.level)) return false;
+			if (schools && !schools.has((sp.school || "").toLowerCase())) return false;
+			if (className) {
+				const name = className.toTitleCase();
+				if (!this.constructor._isSpellOnClassList(sp, {name, source: isStrictSource ? classSource : null})) return false;
+			}
+			return true;
+		});
+
+		const out = getMatches({isStrictSource: true});
+		return out.length ? out : getMatches({isStrictSource: false});
+	}
+
+	/** All spells available to a class (and subclass), including any spells the subclass adds to the list. */
+	getClassSpellList (cls, sc = null) {
+		const out = new Set(this._parent.spells.filter(sp => this.constructor._isSpellOnClassList(sp, cls)));
+
+		[cls, sc].filter(Boolean).forEach(ent => {
+			const {filters, uids} = this.constructor._getExpandedSpellMetas(ent);
+			filters.forEach(filter => this._getSpellsMatchingFilter({filter, edition: ent.edition || cls.edition}).forEach(sp => out.add(sp)));
+			uids.map(uid => this._parent.getSpellByUid(uid)).filter(Boolean).forEach(sp => out.add(sp));
+		});
+
+		return [...out];
+	}
+
+	getChosenSpells (cls) {
+		const uids = this._parent.state.spells?.[this.getSpellClassKey(cls)] || [];
+		return uids.map(uid => this._parent.getSpellByUid(uid)).filter(Boolean);
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Full summary
+
+	_getUnarmoredDefenses (metas) {
+		const out = [];
+		metas.forEach(({cls, sc, level}) => {
+			const hasUnarmored = CharBuilderUtil.getFeatures({cls, sc, level}).some(({entity}) => (entity.name || "").toLowerCase() === "unarmored defense");
+			if (!hasUnarmored) return;
+			if (cls.name === "Barbarian") out.push({abilities: ["con"], isNoShield: false});
+			else if (cls.name === "Monk") out.push({abilities: ["wis"], isNoShield: true});
+		});
+		return out;
+	}
+
+	/** Species entries which are covered elsewhere on the sheet, and so are not listed as traits. */
+	static _RACE_ENTRY_NAMES_IGNORED = new Set([
+		"age",
+		"alignment",
+		"size",
+		"speed",
+		"languages",
+		"ability score increase",
+		"creature type",
+	]);
+
+	_getRaceTraits (race) {
+		if (!race?.entries) return [];
+		return race.entries
+			.filter(it => it && typeof it === "object" && it.name && it.type === "entries")
+			.filter(it => !this.constructor._RACE_ENTRY_NAMES_IGNORED.has(it.name.toLowerCase().trim()))
+			.map(it => ({name: it.name, entity: it}));
+	}
+
+	_getBackgroundFeatures (bg) {
+		if (!bg?.entries) return [];
+		return bg.entries
+			.filter(it => it && typeof it === "object" && it.name && (it.data?.isFeature || /^feature:/i.test(it.name)))
+			.map(it => ({name: it.name.replace(/^feature:\s*/i, ""), entity: it}));
+	}
+
+	getSummary () {
+		const st = this._parent.state;
+		const metas = this._parent.getClassMetas();
+		const race = this._parent.race;
+		const background = this._parent.background;
+
+		const totalLevel = CharBuilderUtil.getTotalLevel(metas);
+		const pb = CharBuilderUtil.getProficiencyBonus(totalLevel);
+		const scores = this._parent.getAbilityScores();
+		const mods = this._parent.getAbilityMods();
+
+		const profs = this.getProficiencies();
+		const feats = this.getFeats();
+		const featNamesLower = new Set(feats.map(({feat}) => feat.name.toLowerCase()));
+
+		const allFeatures = metas.flatMap(meta => CharBuilderUtil.getFeatures(meta).map(f => ({...f, cls: meta.cls, sc: meta.sc})));
+		const hasFeature = name => allFeatures.some(({entity}) => (entity.name || "").toLowerCase() === name);
+		const isJackOfAllTrades = hasFeature("jack of all trades");
+
+		// region Abilities/saves/skills
+		const abilities = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: {score: scores[ab] || 0, mod: mods[ab]}}));
+		const saves = Parser.ABIL_ABVS.mergeMap(ab => {
+			const isProficient = profs.saves.has(ab);
+			return {[ab]: {isProficient, bonus: mods[ab] + (isProficient ? pb : 0)}};
+		});
+		const skills = Object.entries(Parser.SKILL_TO_ATB_ABV)
+			.sort(([a], [b]) => SortUtil.ascSortLower(a, b))
+			.mergeMap(([skill, ab]) => {
+				const isProficient = profs.skills.has(skill);
+				const isExpertise = isProficient && profs.expertise.has(skill);
+				const profMult = isExpertise ? 2 : isProficient ? 1 : 0;
+				const profBonus = profMult ? pb * profMult : isJackOfAllTrades ? Math.floor(pb / 2) : 0;
+				return {[skill]: {ability: ab, isProficient, isExpertise, bonus: mods[ab] + profBonus}};
+			});
+		// endregion
+
+		// region Combat
+		const hpPerLevelBonus = (st.hpPerLevelBonus || 0) + (featNamesLower.has("tough") ? 2 : 0);
+		const hpMax = CharBuilderUtil.getMaxHp({classMetas: metas, conMod: mods.con, hpPerLevelBonus: 0, hpBonus: 0})
+			+ hpPerLevelBonus * totalLevel
+			+ (st.hpBonus || 0);
+
+		const inventory = this.getInventory();
+		const inventoryItems = inventory.entries.map(it => it.item).filter(Boolean);
+		const acMeta = CharBuilderUtil.getArmorClass({
+			items: inventoryItems,
+			abilityMods: mods,
+			unarmoredDefenses: this._getUnarmoredDefenses(metas),
+			bonus: st.acBonus || 0,
+		});
+
+		let initiativeBonus = mods.dex + (st.initiativeBonus || 0);
+		const alert = feats.find(({feat}) => feat.name.toLowerCase() === "alert");
+		if (alert) initiativeBonus += alert.feat.source === Parser.SRC_PHB ? 5 : pb;
+
+		const speedWalk = CharBuilderUtil.getSpeedWalk(race) + (st.speedBonus || 0);
+
+		const attacks = inventoryItems
+			.filter(it => CharBuilderUtil.isWeapon(it))
+			.map(item => ({item, ...CharBuilderUtil.getWeaponAttack({item, abilityMods: mods, pb, weaponProfs: profs.weaponsNorm})}));
+		// endregion
+
+		// region Spellcasting
+		const slots = CharBuilderUtil.getSpellSlots(metas);
+		const spellcasting = metas
+			.map(meta => {
+				const spellMeta = CharBuilderUtil.getClassSpellcastingMeta({...meta, abilityMods: mods});
+				if (!spellMeta) return null;
+				const abilityMod = mods[spellMeta.ability] || 0;
+				return {
+					cls: meta.cls,
+					sc: meta.sc,
+					level: meta.level,
+					...spellMeta,
+					dc: CharBuilderUtil.getSpellSaveDc({pb, abilityMod}),
+					attack: CharBuilderUtil.getSpellAttackBonus({pb, abilityMod}),
+					spells: this.getChosenSpells(meta.cls).sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSortLower(a.name, b.name)),
+				};
+			})
+			.filter(Boolean);
+		// endregion
+
+		// region Features
+		const features = [
+			...allFeatures
+				.filter(({entity, sc}) => !entity.gainSubclassFeature || !sc)
+				.map(({level, entity, isSubclass, cls, sc}) => ({
+					name: entity._displayName || entity.name,
+					origin: isSubclass ? `${cls.name} (${sc.shortName || sc.name})` : cls.name,
+					level,
+					entity,
+				})),
+			...metas.flatMap(meta => {
+				return CharBuilderUtil.getOptionalFeatureProgressions(meta)
+					.flatMap(prog => {
+						const key = `${this._parent.constructor.getClassHash(meta.cls)}__${prog._isSubclass ? "sc__" : ""}${prog.name}`.toLowerCase();
+						return (st.optFeatures?.[key] || []).slice(0, prog.count)
+							.map(uid => this._parent.getOptionalfeatureByUid(uid))
+							.filter(Boolean)
+							.map(of => ({name: of.name, origin: `${meta.cls.name}: ${prog.name}`, level: null, entity: of}));
+					});
+			}),
+			...this._getRaceTraits(race).map(({name, entity}) => ({name, origin: "Species", level: null, entity})),
+			...this._getBackgroundFeatures(background).map(({name, entity}) => ({name, origin: "Background", level: null, entity})),
+			...feats.map(({feat}) => ({name: feat.name, origin: "Feat", level: null, entity: feat})),
+		];
+		// endregion
+
+		const size = st.size || race?.size?.[0] || null;
+
+		return {
+			name: st.name || "",
+			playerName: st.playerName || "",
+			alignment: st.alignment,
+			xp: st.xp || 0,
+			isDeceased: !!st.isDeceased,
+			details: {
+				age: st.age,
+				height: st.height,
+				weight: st.weight,
+				eyes: st.eyes,
+				hair: st.hair,
+				skin: st.skin,
+				faith: st.faith,
+				personality: st.personality,
+				ideals: st.ideals,
+				bonds: st.bonds,
+				flaws: st.flaws,
+				appearance: st.appearance,
+				backstory: st.backstory,
+				allies: st.allies,
+				notes: st.notes,
+			},
+
+			classes: metas.map(({cls, sc, level}) => ({cls, sc, level})),
+			totalLevel,
+			pb,
+			race,
+			background,
+			size,
+
+			abilities,
+			saves,
+			skills,
+			passivePerception: 10 + skills.perception.bonus,
+			passiveInvestigation: 10 + skills.investigation.bonus,
+			passiveInsight: 10 + skills.insight.bonus,
+			isJackOfAllTrades,
+
+			hp: {max: Math.max(totalLevel ? 1 : 0, hpMax), hitDice: CharBuilderUtil.getHitDiceSummary(metas)},
+			ac: acMeta,
+			initiative: initiativeBonus,
+			speedWalk,
+			darkvision: race?.darkvision || null,
+			resist: race?.resist || null,
+			immune: race?.immune || null,
+			conditionImmune: race?.conditionImmune || null,
+
+			proficiencies: profs,
+			features,
+			feats: feats.map(({feat}) => feat),
+			spellcasting,
+			slots,
+			attacks,
+			inventory,
+		};
+	}
+
+	/**
+	 * Get a plain-JSON representation of the character, suitable for export.
+	 */
+	getExportableSummary () {
+		const s = this.getSummary();
+		const getRef = ent => ent ? {name: ent.name, source: ent.source} : null;
+		return {
+			name: s.name,
+			playerName: s.playerName,
+			alignment: s.alignment ? CharBuilderUtil.getAlignmentDisplay(s.alignment) : null,
+			experience: s.xp,
+			isDeceased: s.isDeceased,
+			level: s.totalLevel,
+			proficiencyBonus: s.pb,
+			classes: s.classes.map(({cls, sc, level}) => ({...getRef(cls), level, subclass: sc ? {name: sc.name, shortName: sc.shortName, source: sc.source} : null})),
+			race: getRef(s.race),
+			background: getRef(s.background),
+			size: s.size ? Parser.sizeAbvToFull(s.size) : null,
+			abilities: Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: s.abilities[ab].score})),
+			savingThrows: Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: {proficient: s.saves[ab].isProficient, bonus: s.saves[ab].bonus}})),
+			skills: Object.entries(s.skills).mergeMap(([sk, meta]) => ({[sk]: {proficient: meta.isProficient, expertise: meta.isExpertise, bonus: meta.bonus}})),
+			passivePerception: s.passivePerception,
+			hitPoints: s.hp.max,
+			hitDice: s.hp.hitDice,
+			armorClass: s.ac.ac,
+			initiative: s.initiative,
+			speed: s.speedWalk,
+			darkvision: s.darkvision,
+			proficiencies: {
+				armor: s.proficiencies.armor.map(it => Renderer.stripTags(`${it}`)),
+				weapons: s.proficiencies.weapons.map(it => Renderer.stripTags(`${it}`)),
+				tools: [...s.proficiencies.tools, ...s.proficiencies.toolsText.map(it => Renderer.stripTags(it))],
+				languages: [...s.proficiencies.languages],
+			},
+			feats: s.feats.map(getRef),
+			features: s.features.map(f => ({name: f.name, origin: f.origin, level: f.level})),
+			spellcasting: s.spellcasting.map(sc => ({
+				class: sc.cls.name,
+				ability: sc.ability,
+				saveDc: sc.dc,
+				attackBonus: sc.attack,
+				spells: sc.spells.map(sp => ({...getRef(sp), level: sp.level})),
+			})),
+			spellSlots: s.slots.slots,
+			pactMagic: s.slots.pact,
+			attacks: s.attacks.map(atk => ({name: atk.item.name, toHit: atk.toHit, damage: atk.damage, damageType: atk.damageType})),
+			equipment: s.inventory.entries.map(it => ({name: it.name, quantity: it.quantity, ...(it.item ? {source: it.item.source} : {})})),
+			currency: CurrencyUtil.doSimplifyCoins({cp: s.inventory.coinsCp}),
+			details: s.details,
+		};
+	}
+
+	// endregion
+}
