@@ -77,6 +77,14 @@ export class CharSheetLevelUp {
 			.filter(({count, countBefore}) => count > countBefore);
 	}
 
+	/** Whether this level up is when the class's subclass is chosen (whether or not one has been picked yet). */
+	_isSubclassChoice (target) {
+		if (!target.cls.subclasses?.length) return false;
+		if (!target.isNewClass && this._getMetasBefore()[Number(this._choice)]?.sc) return false;
+		const lvlSubclass = CharBuilderUtil.getSubclassLevel(target.cls);
+		return lvlSubclass != null && target.levelAfter >= lvlSubclass;
+	}
+
 	_isSubclassNeeded (target) {
 		if (target.sc || !target.cls.subclasses?.length) return false;
 		const lvlSubclass = CharBuilderUtil.getSubclassLevel(target.cls);
@@ -154,11 +162,18 @@ export class CharSheetLevelUp {
 			return radio;
 		};
 
+		const target = this._getTarget();
+		const selSubclass = target && this._isSubclassChoice(target) ? this._render_getSelSubclass(target) : null;
+
 		const rowsExisting = metas.map((meta, ix) => {
-			return veT`<label class="ve-flex-v-center ve-charsheet-levelup__opt">
-				${getRadio(`${ix}`)}
-				<span><b>${meta.cls.name}</b>${meta.sc ? ` (${(meta.sc.shortName || meta.sc.name).qq()})` : ""}: level ${meta.level} \u2192 <b>${meta.level + 1}</b></span>
-			</label>`;
+			const isSelSubclassHere = selSubclass && !target.isNewClass && this._choice === `${ix}`;
+			return veT`<div class="ve-flex-v-center ve-flex-wrap ve-charsheet-levelup__opt-row">
+				<label class="ve-flex-v-center ve-charsheet-levelup__opt ve-mb-0">
+					${getRadio(`${ix}`)}
+					<span><b>${meta.cls.name}</b>${meta.sc ? ` (${(meta.sc.shortName || meta.sc.name).qq()})` : ""}: level ${meta.level} \u2192 <b>${meta.level + 1}</b></span>
+				</label>
+				${isSelSubclassHere ? selSubclass : ""}
+			</div>`;
 		});
 
 		const takenHashes = new Set(metas.map(meta => this._ui.constructor.getClassHash(meta.cls)));
@@ -183,14 +198,23 @@ export class CharSheetLevelUp {
 				return `${CharBuilderStepBase.getEntityDisplayName(cls)}${prereq && !prereq.isMet ? " (prerequisites not met)" : ""}`;
 			},
 			nullDisplay: "Select a class\u2026",
-			clazz: "ve-charsheet-levelup__sel ve-ml-2",
+			clazz: "ve-charsheet-levelup__sel",
 			fnChange: cls => doSetNew(cls),
-			filter: CharBuilderStepBase.getClassFilter({
+			filter: {
+				...CharBuilderStepBase.getClassFilter({ui: this._ui, classes: available, fnSelect: () => {}}),
+				isHideButton: true,
+			},
+		});
+
+		// One "Filter" for both class and subclass: picking one of the character's classes levels that class up
+		const classesAll = this._ui.classes.filter(cls => !cls.isSidekick);
+		const btnFilter = CharBuilderStepBase.getBtnFilter({
+			title: metas.length ? "Filter for a class and subclass. Picking one of your current classes levels it up; any other class is added as a multiclass." : "Filter for a class and subclass",
+			pFnSelect: CharBuilderStepBase.getClassFilter({
 				ui: this._ui,
-				classes: available,
-				cls: this._newClassHash ? this._ui.getClassByHash(this._newClassHash) : null,
-				fnSelect: ({cls}) => doSetNew(cls),
-			}),
+				classes: classesAll,
+				fnSelect: ({cls, sc}) => this._doSetFromFilter({cls, sc}),
+			}).pFnSelect,
 		});
 
 		let htmlPrereqs = "";
@@ -212,8 +236,13 @@ export class CharSheetLevelUp {
 					${getRadio(this.constructor._CHOICE_NEW)}
 					<span>${metas.length ? "A new class (multiclass):" : "Class:"}</span>
 				</label>
-				${selNew}
+				<div class="ve-flex-v-center ve-flex-wrap ve-charsheet-levelup__wrp-sels">
+					${selNew}
+					${selSubclass && target.isNewClass ? selSubclass : ""}
+					${btnFilter}
+				</div>
 			</div>
+			${selSubclass ? `<div class="ve-small ve-muted ve-ml-4">${target.cls.name}s choose their ${(target.cls.subclassTitle || "subclass").toLowerCase()} at level ${CharBuilderUtil.getSubclassLevel(target.cls)}.</div>` : ""}
 			${htmlPrereqs}
 		</div>`;
 	}
@@ -221,7 +250,6 @@ export class CharSheetLevelUp {
 	_render_getTargetDetails (target) {
 		return veT`<div class="ve-flex-col">
 			${this._render_getHp(target)}
-			${this._render_getSubclass(target)}
 			${this._render_getOptFeatures(target)}
 			${this._render_getFeatures(target)}
 			${this._render_getNotices(target)}
@@ -278,36 +306,54 @@ export class CharSheetLevelUp {
 		</div>`;
 	}
 
-	_render_getSubclass (target) {
-		const lvlSubclass = CharBuilderUtil.getSubclassLevel(target.cls);
-		if (lvlSubclass == null || !target.cls.subclasses?.length) return null;
-
-		// Already has a subclass, chosen before this level up
-		if (!target.isNewClass && this._getMetasBefore()[Number(this._choice)]?.sc) return null;
-		if (target.levelAfter < lvlSubclass) return null;
-
+	_render_getSelSubclass (target) {
 		const subclasses = [...target.cls.subclasses].sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase));
-		const doSetSc = sc => {
-			this._scKey = sc ? this._ui.constructor.getSubclassKey(sc) : null;
-			this._optPicks = {};
-			this._doRender();
-		};
-
-		const sel = CharBuilderStepBase.getSelSearchable({
+		return CharBuilderStepBase.getSelSearchable({
 			values: subclasses,
 			value: target.sc,
 			fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it),
 			nullDisplay: `Select ${target.cls.subclassTitle || "subclass"}\u2026`,
-			clazz: "ve-charsheet-levelup__sel",
-			fnChange: sc => doSetSc(sc),
-			filter: CharBuilderStepBase.getSubclassFilter({ui: this._ui, cls: target.cls, subclasses, sc: target.sc, fnSelect: sc => doSetSc(sc)}),
+			clazz: "ve-charsheet-levelup__sel ve-charsheet-levelup__sel-subclass",
+			fnChange: sc => {
+				this._scKey = sc ? this._ui.constructor.getSubclassKey(sc) : null;
+				this._optPicks = {};
+				this._doRender();
+			},
+			filter: {
+				...CharBuilderStepBase.getSubclassFilter({ui: this._ui, cls: target.cls, subclasses, sc: target.sc, fnSelect: () => {}}),
+				isHideButton: true,
+			},
 		});
+	}
 
-		return veT`<div class="ve-flex-col ve-charsheet-levelup__section">
-			<div class="ve-bold">${target.cls.subclassTitle || "Subclass"}</div>
-			<div class="ve-small ve-muted ve-mb-1">${target.cls.name}s choose their ${target.cls.subclassTitle || "subclass"} at level ${lvlSubclass}.</div>
-			${sel}
-		</div>`;
+	/** Apply a class (and subclass) picked from the class filter. */
+	_doSetFromFilter ({cls, sc}) {
+		const getHash = this._ui.constructor.getClassHash.bind(this._ui.constructor);
+		const ixExisting = this._getMetasBefore().findIndex(meta => getHash(meta.cls) === getHash(cls));
+
+		if (~ixExisting) {
+			this._choice = `${ixExisting}`;
+		} else {
+			this._choice = this.constructor._CHOICE_NEW;
+			this._newClassHash = getHash(cls);
+		}
+		this._scKey = null;
+		this._optPicks = {};
+		this._hpRoll = null;
+
+		const target = this._getTarget();
+		if (sc && target) {
+			const subclassTitle = (cls.subclassTitle || "subclass").toLowerCase();
+			if (this._isSubclassChoice(target)) {
+				this._scKey = this._ui.constructor.getSubclassKey(sc);
+			} else if (target.sc) {
+				if (target.sc !== sc) JqueryUtil.doToast({type: "warning", content: `This character's ${subclassTitle} is already ${target.sc.name}.`});
+			} else {
+				JqueryUtil.doToast({type: "warning", content: `${cls.name}s choose their ${subclassTitle} at level ${CharBuilderUtil.getSubclassLevel(cls)}; this level up takes ${cls.name} to level ${target.levelAfter}.`});
+			}
+		}
+
+		this._doRender();
 	}
 
 	_render_getOptFeatures (target) {
