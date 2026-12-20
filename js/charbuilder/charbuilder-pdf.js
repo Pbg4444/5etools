@@ -707,23 +707,6 @@ export class CharBuilderPdf {
 		}
 	}
 
-	/** Context menu actions to export to either sheet, the one matching the character's edition first. */
-	static getExportMenuActions (fnGetUi) {
-		const getAction = sheetType => new ContextUtil.Action(
-			`Export to PDF (${sheetType} Sheet)`,
-			() => this.pDoExportWithUi(fnGetUi(), sheetType),
-			{title: `Fill in the official ${this.getSheetName(sheetType)}`},
-		);
-		return [getAction(this.SHEET_2024), getAction(this.SHEET_2014)];
-	}
-
-	static _exportMenus = new WeakMap();
-
-	static async pDoShowExportMenu (evt, ui) {
-		if (!this._exportMenus.has(ui)) this._exportMenus.set(ui, ContextUtil.getMenu(this.getExportMenuActions(() => ui)));
-		await ContextUtil.pOpenMenu(evt, this._exportMenus.get(ui));
-	}
-
 	static isPdfFile (file) { return file.type === "application/pdf" || /\.pdf$/i.test(file.name || ""); }
 
 	/** Ask the user to pick a file. Resolves `null` if cancelled. */

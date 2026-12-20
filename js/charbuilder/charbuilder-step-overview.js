@@ -1,7 +1,8 @@
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
-import {CharBuilderFoundry} from "./charbuilder-foundry.js";
+import {CharBuilderTransfer} from "./charbuilder-transfer.js";
+import {CharBuilderIcon} from "./charbuilder-icon.js";
 import {CHARBUILDER_STEPS, CHARBUILDER_STEP_OVERVIEW} from "./charbuilder-consts.js";
 
 export class CharBuilderStepOverview extends CharBuilderStepBase {
@@ -11,18 +12,11 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 		const btnPrint = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-mr-2"><span class="fas fa-print"></span> Print</button>`
 			.vee.onn("click", () => window.print());
 
-		const btnExport = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-mr-2" title="Download a plain JSON summary of this character, for use with other tools"><span class="fas fa-file-export"></span> Export Summary</button>`
-			.vee.onn("click", () => {
-				const name = (s.name || "character").replace(/[^a-z0-9-_ ]/gi, "").trim() || "character";
-				DataUtil.userDownload(`${name}-summary`, this._parent.summary.getExportableSummary(), {fileType: "charbuilder-summary"});
-			});
-
-		const btnFoundry = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-mr-2" title="Download a Foundry VTT (dnd5e system) actor. In Foundry, create a character actor, right-click it in the Actors sidebar, and choose &quot;Import Data&quot;."><span class="fas fa-dice-d20"></span> Export to Foundry VTT</button>`
-			.vee.onn("click", () => {
-				const name = (s.name || "character").replace(/[^a-z0-9-_ ]/gi, "").trim() || "character";
-				DataUtil.userDownload(`fvtt-Actor-${name}`, CharBuilderFoundry.getActor(this._parent), {isSkipAdditionalMetadata: true});
-				JqueryUtil.doToast(`Exported! In Foundry, right-click an actor in the Actors sidebar and choose "Import Data".`);
-			});
+		const {btnImport, btnExport: btnTransferExport} = CharBuilderTransfer.getButtons({
+			pGetUi: () => this._parent,
+			pFnImport: this._parent.pFnImport,
+			clazzBtn: "ve-btn-sm ve-mr-2",
+		});
 
 		const btnCopyMd = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Copy a Markdown version of this character sheet"><span class="fas fa-copy"></span> Copy as Markdown</button>`
 			.vee.onn("click", async () => {
@@ -34,9 +28,9 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 
 		veT(wrp)`
 			<div class="ve-flex-v-center ve-flex-wrap ve-mb-2 ve-print__hidden ve-charbuilder__sheet-actions">
+				${btnImport}
+				${btnTransferExport}
 				${btnPrint}
-				${btnFoundry}
-				${btnExport}
 				${btnCopyMd}
 			</div>
 			${warnings.length ? veT`<div class="ve-flex-col ve-mb-2 ve-p-2 ve-charbuilder__warnings ve-print__hidden">
@@ -103,7 +97,19 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 			["Experience", s.xp ? s.xp.toLocaleString() : "\u2014"],
 		];
 
-		return veT`<div class="ve-flex-col ve-charbuilder-sheet__header ve-mb-2">
+		const avatar = CharBuilderIcon.getAvatar({
+			icon: this._parent.state.icon,
+			name: s.name,
+			clazz: "ve-charbuilder-sheet__avatar ve-no-shrink ve-mr-3",
+			pFnSetIcon: icon => {
+				this._parent.state.icon = icon;
+				this._parent.doRenderActiveStep();
+			},
+		});
+
+		return veT`<div class="ve-flex ve-charbuilder-sheet__header ve-mb-2">
+			${avatar}
+			<div class="ve-flex-col ve-min-w-0">
 			<div class="ve-flex-v-center ve-flex-wrap">
 				<h2 class="ve-my-0 ve-mr-3 ve-charbuilder-sheet__name">${s.name ? s.name.qq() : `<i class="ve-muted">Unnamed Character</i>`}</h2>
 				${s.isDeceased ? `<div class="ve-charbuilder-sheet__deceased"><span class="fas fa-skull ve-mr-1"></span>Deceased</div>` : ""}
@@ -111,6 +117,7 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 			<div class="ve-mb-1">Level ${s.totalLevel || 0} \u2014 ${classLine}</div>
 			<div class="ve-flex ve-flex-wrap ve-small">
 				${meta.map(([k, v]) => `<div class="ve-mr-3"><span class="ve-muted">${k}:</span> ${v}</div>`).join("")}
+			</div>
 			</div>
 		</div>`;
 	}

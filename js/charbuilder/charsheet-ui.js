@@ -1,4 +1,5 @@
-import {CharBuilderPdf} from "./charbuilder-pdf.js";
+import {CharBuilderTransfer} from "./charbuilder-transfer.js";
+import {CharBuilderIcon} from "./charbuilder-icon.js";
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {
@@ -46,18 +47,16 @@ export class CharSheetUi {
 	 * @param opts.isEdit If the sheet should start in edit mode.
 	 * @param opts.fnOnEditModeChange Called with the new edit mode, when it changes.
 	 * @param opts.pFnOpenBuilder Called with a builder step ID, to open the character in the builder.
-	 * @param opts.fnExportFoundry Called to export the character to Foundry VTT.
-	 * @param opts.fnDownload Called to download the character.
 	 * @param opts.pFnDelete Called to delete the character.
+	 * @param [opts.history] The character's `CharBuilderHistory`, for undo/redo buttons.
 	 */
-	constructor ({ui, isEdit = false, fnOnEditModeChange, pFnOpenBuilder, fnExportFoundry, fnDownload, pFnDelete}) {
+	constructor ({ui, isEdit = false, fnOnEditModeChange, pFnOpenBuilder, pFnDelete, history = null}) {
 		this._ui = ui;
 		this._isEdit = isEdit;
 		this._fnOnEditModeChange = fnOnEditModeChange;
 		this._pFnOpenBuilder = pFnOpenBuilder;
-		this._fnExportFoundry = fnExportFoundry;
-		this._fnDownload = fnDownload;
 		this._pFnDelete = pFnDelete;
+		this._history = history;
 
 		this._mediaMobile = window.matchMedia(this.constructor._MEDIA_MOBILE);
 		this._tab = this._mediaMobile.matches ? this.constructor.TAB_SKILLS : this.constructor.TAB_ACTIONS;
@@ -263,9 +262,8 @@ export class CharSheetUi {
 						await MiscUtil.pCopyTextToClipboard(CharBuilderStepOverview.getMarkdown(this._ui.summary.getSummary()));
 						JqueryUtil.doToast("Copied!");
 					}),
-					new ContextUtil.Action("Download", () => this._fnDownload()),
-					new ContextUtil.Action("Export to Foundry VTT", () => this._fnExportFoundry()),
-					...CharBuilderPdf.getExportMenuActions(() => this._ui),
+					null,
+					...CharBuilderTransfer.getExportActions(() => this._ui, {prefix: "Export: "}),
 					null,
 					new ContextUtil.Action("Delete Character", () => this._pFnDelete()),
 				]);
@@ -285,7 +283,7 @@ export class CharSheetUi {
 
 		return veT`<div class="ve-flex ve-flex-wrap ve-charsheet__header ve-print__no-break">
 			<div class="ve-flex-v-center ve-min-w-0 ve-charsheet__header-id">
-				<div class="ve-charsheet__avatar ve-no-shrink ve-mr-2">${(name[0] || "?").toUpperCase().qq()}</div>
+				${CharBuilderIcon.getAvatar({icon: this._state.icon, name, clazz: "ve-charsheet__avatar ve-no-shrink ve-mr-2", pFnSetIcon: icon => this._state.icon = icon})}
 				<div class="ve-flex-col ve-min-w-0 ve-w-100">
 					<div class="ve-flex-v-center ve-min-w-0">
 						${eleName}
@@ -300,6 +298,7 @@ export class CharSheetUi {
 					<div class="ve-btn-group">${btnLevelUp}</div>
 					<div class="ve-btn-group">${btnShortRest}${btnLongRest}</div>
 					<div class="ve-btn-group">${btnEdit}${btnMore}</div>
+					${this._history ? this._history.getButtons() : ""}
 				</div>
 				${this._dispSaveStatus}
 			</div>

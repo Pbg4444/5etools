@@ -665,7 +665,7 @@ export class CharBuilderFoundry {
 		return {
 			name: s.name || "Unnamed Character",
 			type: "character",
-			img: "icons/svg/mystery-man.svg",
+			img: st.icon || "icons/svg/mystery-man.svg",
 			system: {
 				abilities,
 				attributes: {
@@ -946,6 +946,7 @@ export class CharBuilderFoundry {
 		ui.proxyAssignSimple("state", {
 			classes: classMetas,
 			name: json.name || "",
+			icon: /^(?:https?:\/\/|data:image\/)/i.test(json.img || "") ? json.img : null,
 			alignment,
 			xp: Number(details.xp?.value) || 0,
 			size: sizeAbv,

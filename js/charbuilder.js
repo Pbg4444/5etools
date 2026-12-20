@@ -1,10 +1,12 @@
 import {CharBuilderUi} from "./charbuilder/charbuilder-ui.js";
 import {CharBuilderFoundry} from "./charbuilder/charbuilder-foundry.js";
 import {CharBuilderPdf} from "./charbuilder/charbuilder-pdf.js";
+import {CharBuilderTransfer} from "./charbuilder/charbuilder-transfer.js";
+import {CharBuilderHistory} from "./charbuilder/charbuilder-history.js";
+import {CharBuilderIcon} from "./charbuilder/charbuilder-icon.js";
 import {CharBuilderData} from "./charbuilder/charbuilder-data.js";
 import {CharBuilderStore} from "./charbuilder/charbuilder-store.js";
 import {
-	CHARBUILDER_FILE_TYPE,
 	CHARBUILDER_STEPS,
 	CHARBUILDER_STEP_ABILITIES,
 	CHARBUILDER_STEP_ALIASES,
@@ -39,7 +41,19 @@ class CharBuilderPage {
 
 		this._ui = new CharBuilderUi(data);
 		this._ui.setPFnOnFinish(() => this._pDoOpenSheet());
+		this._ui.setPFnImport(({file, kind}) => this._pDoImportFile({file, kind, isOpenWizard: true}));
 		await this._ui.pInit();
+
+		this._history = new CharBuilderHistory({
+			fnGetState: () => this._ui.getSaveableState(),
+			fnSetState: state => {
+				this._ui.doResetAll();
+				this._ui.setStateFrom(state, true);
+				this._ui.doRenderActiveStep();
+				this._doUpdateWizardName();
+			},
+		});
+		this._history.bindKeyboardShortcuts({fnIsActive: () => !this._isHomeView()});
 
 		this._store = await CharBuilderStore.pGet();
 
@@ -68,6 +82,7 @@ class CharBuilderPage {
 		this._ui.addHookAllCharacter(() => {
 			if (this._isLoadingCharacter) return;
 			if (!this._getActiveSlot()) return;
+			this._history.onChange();
 			this._isDirty = true;
 			this._setSaveStatus("saving");
 			pSaveThrottled();
@@ -96,6 +111,8 @@ class CharBuilderPage {
 		} finally {
 			this._isLoadingCharacter = false;
 		}
+		// A different (or reloaded) character; its changes so far can't be undone from here
+		this._history?.reset();
 	}
 
 	_getActiveSlot () { return this._store.characters[this._store.activeId] || null; }
@@ -138,6 +155,7 @@ class CharBuilderPage {
 				this._isLoadingCharacter = false;
 			}
 		}
+		this._history?.reset();
 		const slot = CharBuilderStore.getNewSlot({name: this._ui.getCharacterName() || "New Character", data: this._ui.getSaveableState()});
 		this._store.activeId = slot.id;
 		this._store.characters[slot.id] = slot;
@@ -153,10 +171,6 @@ class CharBuilderPage {
 		this._lastSavedAt = slot.lastModified || 0;
 		this._store = await CharBuilderStore.pSetActiveId(id);
 		return true;
-	}
-
-	_getSafeFilename (name) {
-		return (name || "character").replace(/[^a-z0-9-_ ]/gi, "").trim() || "character";
 	}
 
 	// endregion
@@ -276,8 +290,8 @@ class CharBuilderPage {
 				window.location.href = `${CharBuilderStore.getSheetUrl(slot.id)}${HASH_PART_SEP}edit`;
 			});
 
-		const btnImport = veT`<button class="ve-btn ve-btn-default ve-charbuilder-home__btn-create" title="Load a Character Builder save, a Stat Generator save, a Foundry VTT (dnd5e) actor export, or a filled-in official character sheet PDF (2014 or 2024)"><span class="fas fa-file-import ve-mr-2"></span>Import&hellip;</button>`
-			.vee.onn("click", () => this._pDoLoadFromFile({isOpenWizard: false}));
+		const btnImport = veT`<button class="ve-btn ve-btn-default ve-charbuilder-home__btn-create" title="Load a Character Builder save, a Stat Generator save, a Foundry VTT (dnd5e) actor export, or a filled-in official character sheet PDF (2014 or 2024)"><span class="fas fa-file-import ve-mr-2"></span>Import <span class="caret"></span></button>`
+			.vee.onn("click", evt => CharBuilderTransfer.pShowImportMenu(evt, {pFnImport: ({file, kind}) => this._pDoImportFile({file, kind, isOpenWizard: false})}));
 
 		veT(wrp)`<div class="ve-flex-col ve-w-100 ve-px-2 ve-py-2">
 			<div class="ve-flex-v-center ve-flex-wrap ve-mb-2">
@@ -313,17 +327,11 @@ class CharBuilderPage {
 						await this._pDoCreateCharacter({data: MiscUtil.copyFast(slot.data), name: `${name} (Copy)`});
 						this._render_home();
 					}),
-					new ContextUtil.Action("Download", () => {
-						DataUtil.userDownload(this._getSafeFilename(name), slot.data, {fileType: CHARBUILDER_FILE_TYPE});
-					}),
-					new ContextUtil.Action("Export to Foundry VTT", async () => {
+					null,
+					...CharBuilderTransfer.getExportActions(async () => {
 						await this._pDoActivateCharacter(slot.id);
-						this._doExportFoundry();
-					}),
-					...[CharBuilderPdf.SHEET_2024, CharBuilderPdf.SHEET_2014].map(sheetType => new ContextUtil.Action(`Export to PDF (${sheetType} Sheet)`, async () => {
-						await this._pDoActivateCharacter(slot.id);
-						await CharBuilderPdf.pDoExportWithUi(this._ui, sheetType);
-					})),
+						return this._ui;
+					}, {prefix: "Export: "}),
 					null,
 					new ContextUtil.Action("Delete", async () => {
 						if (!await InputUiUtil.pGetUserBoolean({
@@ -344,7 +352,7 @@ class CharBuilderPage {
 
 		veT`<div class="ve-flex-col ve-charbuilder-home__card ${meta.isDeceased ? "ve-charbuilder-home__card--deceased" : ""}">
 			<div class="ve-flex-v-center ve-min-w-0">
-				<div class="ve-charbuilder-home__avatar ve-mr-2 ve-no-shrink">${(name[0] || "?").toUpperCase().qq()}</div>
+				${CharBuilderIcon.getAvatar({icon: meta.icon, name, clazz: "ve-charbuilder-home__avatar ve-mr-2 ve-no-shrink", pFnSetIcon: icon => this._pDoSetCharacterIcon(slot.id, icon)})}
 				<div class="ve-flex-col ve-min-w-0">
 					<a class="ve-bold ve-charbuilder-home__name ve-overflow-ellipsis" href="${urlSheet}" title="${name.qq()}">${name.qq()}</a>
 					<div class="ve-small ve-overflow-ellipsis">${meta.level ? `Level ${meta.level} ${meta.classesText.qq()}` : `<i class="ve-muted">No class yet</i>`}</div>
@@ -356,6 +364,13 @@ class CharBuilderPage {
 				<div class="ve-btn-group">${btnSheet}${btnEdit}${btnMore}</div>
 			</div>
 		</div>`.vee.appendTo(wrpCards);
+	}
+
+	async _pDoSetCharacterIcon (id, icon) {
+		await this._pDoActivateCharacter(id);
+		this._ui.state.icon = icon;
+		await this._pDoSaveActive();
+		this._render_home();
 	}
 
 	// endregion
@@ -385,44 +400,6 @@ class CharBuilderPage {
 		const btnSheet = veT`<button class="ve-btn ve-btn-primary ve-btn-sm" title="Open the character sheet"><span class="fas fa-scroll"></span><span class="ve-charbuilder__toolbar-lbl"> Sheet</span></button>`
 			.vee.onn("click", () => this._pDoOpenSheet());
 
-		const btnDownload = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Download as a file (your character is also saved automatically in this browser)"><span class="glyphicon glyphicon-download"></span></button>`
-			.vee.onn("click", () => {
-				DataUtil.userDownload(this._getSafeFilename(this._ui.getCharacterName()), this._ui.getSaveableState(), {fileType: CHARBUILDER_FILE_TYPE});
-			});
-
-		const btnLoad = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Load from File, as a new character (accepts Character Builder, Stat Generator, Foundry VTT actor, and official character sheet PDF files)"><span class="glyphicon glyphicon-upload"></span></button>`
-			.vee.onn("click", () => this._pDoLoadFromFile({isOpenWizard: true}));
-
-		const btnLink = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Copy Link"><span class="glyphicon glyphicon-magnet"></span></button>`
-			.vee.onn("click", async () => {
-				const encoded = `${window.location.href.split("#")[0]}#${this._ui.getStepId()}${HASH_PART_SEP}${encodeURIComponent(JSON.stringify(this._ui.getSaveableState()))}`;
-				await MiscUtil.pCopyTextToClipboard(encoded);
-				JqueryUtil.showCopiedEffect(btnLink);
-			});
-
-		const btnFoundryExport = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Export to Foundry VTT (dnd5e system). In Foundry, right-click an actor in the Actors sidebar, and choose &quot;Import Data&quot;."><span class="fas fa-file-export"></span><span class="ve-charbuilder__toolbar-lbl"> Foundry</span></button>`
-			.vee.onn("click", () => this._doExportFoundry());
-
-		const btnFoundryImport = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Import from Foundry VTT (dnd5e system), as a new character. In Foundry, right-click an actor in the Actors sidebar and choose &quot;Export Data&quot; to get the file."><span class="fas fa-file-import"></span><span class="ve-charbuilder__toolbar-lbl"> Foundry</span></button>`
-			.vee.onn("click", () => this._pDoLoadFromFile({isOpenWizard: true, accept: ".json"}));
-
-		const btnPdfExport = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Export to the official character sheet PDF (2014 or 2024)"><span class="fas fa-file-export"></span><span class="ve-charbuilder__toolbar-lbl"> PDF</span></button>`
-			.vee.onn("click", evt => CharBuilderPdf.pDoShowExportMenu(evt, this._ui));
-
-		const btnPdfImport = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Import a filled-in official character sheet PDF (2014 or 2024), as a new character"><span class="fas fa-file-import"></span><span class="ve-charbuilder__toolbar-lbl"> PDF</span></button>`
-			.vee.onn("click", () => this._pDoLoadFromFile({isOpenWizard: true, accept: ".pdf"}));
-
-		const btnReset = veT`<button class="ve-btn ve-btn-danger ve-btn-sm" title="Reset Character"><span class="glyphicon glyphicon-refresh"></span></button>`
-			.vee.onn("click", async () => {
-				if (!await InputUiUtil.pGetUserBoolean({
-					title: "Reset Character",
-					htmlDescription: `<div>This will reset all choices for the current character.<br>Are you sure?</div>`,
-					textYes: "Reset",
-					textNo: "Cancel",
-				})) return;
-				this._ui.doResetAll();
-			});
-
 		this._dispSaveStatus = veT`<div class="ve-small ve-muted ve-no-wrap ve-ml-auto ve-mb-1 ve-charbuilder__save-status"></div>`;
 		this._setSaveStatus("saved");
 
@@ -432,27 +409,9 @@ class CharBuilderPage {
 				${this._dispWizardName}
 			</div>
 			<div class="ve-btn-group ve-mr-2 ve-mb-1">${btnSheet}</div>
-			<div class="ve-btn-group ve-mr-2 ve-mb-1">${btnDownload}${btnLoad}${btnLink}</div>
-			<div class="ve-btn-group ve-mr-2 ve-mb-1" title="Foundry VTT">
-				<span class="ve-btn ve-btn-sm ve-btn-default ve-charbuilder__toolbar-tag" title="Foundry VTT (dnd5e system)"><span class="fas fa-dice-d20"></span></span>${btnFoundryExport}${btnFoundryImport}
-			</div>
-			<div class="ve-btn-group ve-mr-2 ve-mb-1" title="Official character sheet (PDF)">
-				<span class="ve-btn ve-btn-sm ve-btn-default ve-charbuilder__toolbar-tag" title="Official character sheet (PDF)"><span class="fas fa-file-pdf"></span></span>${btnPdfExport}${btnPdfImport}
-			</div>
-			<div class="ve-btn-group ve-mb-1">${btnReset}</div>
+			<div class="ve-mr-2 ve-mb-1">${this._history.getButtons()}</div>
 			${this._dispSaveStatus}
 		`;
-	}
-
-	_doExportFoundry () {
-		try {
-			const actor = CharBuilderFoundry.getActor(this._ui);
-			DataUtil.userDownload(`fvtt-Actor-${this._getSafeFilename(this._ui.getCharacterName())}`, actor, {isSkipAdditionalMetadata: true});
-			JqueryUtil.doToast(`Exported! In Foundry, right-click an actor in the Actors sidebar and choose "Import Data".`);
-		} catch (e) {
-			JqueryUtil.doToast({type: "danger", content: `Failed to export character! ${VeCt.STR_SEE_CONSOLE}`});
-			throw e;
-		}
 	}
 
 	// endregion
@@ -461,11 +420,9 @@ class CharBuilderPage {
 
 	// region Loading files
 
-	async _pDoLoadFromFile ({isOpenWizard, accept = ".json,.pdf"}) {
-		const file = await CharBuilderPdf.pGetUserFile({accept});
-		if (!file) return;
-
-		if (CharBuilderPdf.isPdfFile(file)) return this._pDoLoadPdf(await file.arrayBuffer(), {isOpenWizard});
+	/** Import a character from a file, as a new character. */
+	async _pDoImportFile ({file, kind, isOpenWizard}) {
+		if (kind === CharBuilderTransfer.IMPORT_PDF || CharBuilderPdf.isPdfFile(file)) return this._pDoLoadPdf(await file.arrayBuffer(), {isOpenWizard});
 
 		let json;
 		try {
@@ -476,6 +433,16 @@ class CharBuilderPage {
 		}
 		delete json.fileType;
 		delete json.siteVersion;
+
+		const isFoundry = CharBuilderFoundry.isFoundryActor(json);
+		if (kind === CharBuilderTransfer.IMPORT_FOUNDRY && !isFoundry) {
+			JqueryUtil.doToast({type: "danger", content: `"${file.name}" is not a Foundry VTT (dnd5e) actor export.`});
+			return;
+		}
+		if (kind === CharBuilderTransfer.IMPORT_5ETOOLS && isFoundry) {
+			JqueryUtil.doToast({type: "warning", content: `"${file.name}" is a Foundry VTT actor; importing it as one.`});
+		}
+
 		await this._pDoLoadJson(json, {isOpenWizard});
 	}
 

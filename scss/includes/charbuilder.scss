@@ -199,7 +199,61 @@
 	}
 
 	// region Character sheet
+	// region Character icon
+	.ve-charbuilder-icon {
+		position: relative;
+		overflow: hidden;
+		user-select: none;
+
+		&__img {
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+		}
+
+		&--editable {
+			cursor: pointer;
+
+			&::after {
+				content: "\270E";
+				font-size: 0.5em;
+				position: absolute;
+				inset: 0;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				background-color: rgb(0 0 0 / 45%);
+				color: #fff;
+				opacity: 0;
+				transition: opacity 0.15s;
+			}
+
+			&:hover::after,
+			&:focus-visible::after {
+				opacity: 1;
+			}
+		}
+
+		&--has-img {
+			background-color: transparent !important;
+		}
+	}
+	// endregion
+
 	.ve-charbuilder-sheet {
+		&__avatar {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 64px;
+			height: 64px;
+			border-radius: 50%;
+			background-color: vars.$rgb-name-red;
+			color: #fff;
+			font-size: 1.8em;
+			font-weight: bold;
+		}
+
 		&--deceased {
 			filter: grayscale(0.85);
 		}

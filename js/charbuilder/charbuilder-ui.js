@@ -248,6 +248,7 @@ export class CharBuilderUi extends BaseComponent {
 			raceName: race?.name || null,
 			backgroundName: background?.name || null,
 			isDeceased: !!st.isDeceased,
+			icon: st.icon || null,
 		};
 	}
 
@@ -286,6 +287,10 @@ export class CharBuilderUi extends BaseComponent {
 	/* -------------------------------------------- */
 
 	// region Lifecycle
+
+	/** Set the handler for importing a character (from the Overview step's "Import" menu). */
+	setPFnImport (pFn) { this._pFnImport = pFn; }
+	get pFnImport () { return this._pFnImport; }
 
 	/** Set the handler for the "Finish" button, shown on the last step. */
 	setPFnOnFinish (pFn) { this._pFnOnFinish = pFn; }
@@ -564,6 +569,7 @@ export class CharBuilderUi extends BaseComponent {
 
 			// region Details
 			name: "",
+			icon: null,
 			playerName: "",
 			alignment: null,
 			xp: 0,

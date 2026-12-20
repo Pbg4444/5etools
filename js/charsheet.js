@@ -1,9 +1,8 @@
 import {CharBuilderUi} from "./charbuilder/charbuilder-ui.js";
 import {CharBuilderData} from "./charbuilder/charbuilder-data.js";
 import {CharBuilderStore} from "./charbuilder/charbuilder-store.js";
-import {CharBuilderFoundry} from "./charbuilder/charbuilder-foundry.js";
 import {CharSheetUi} from "./charbuilder/charsheet-ui.js";
-import {CHARBUILDER_FILE_TYPE} from "./charbuilder/charbuilder-consts.js";
+import {CharBuilderHistory} from "./charbuilder/charbuilder-history.js";
 
 /**
  * The Character Sheet page: view and play a character made with the Character Builder. Changes are saved automatically.
@@ -44,14 +43,24 @@ class CharSheetPage {
 		// The builder opens the most recently used character
 		await CharBuilderStore.pSetActiveId(this._slot.id);
 
+		this._history = new CharBuilderHistory({
+			fnGetState: () => this._ui.getSaveableState(),
+			fnSetState: state => {
+				this._ui.doResetAll();
+				this._ui.setStateFrom(state, true);
+				this._sheet.doRender();
+			},
+		});
+		this._history.reset();
+		this._history.bindKeyboardShortcuts();
+
 		this._sheet = new CharSheetUi({
 			ui: this._ui,
 			isEdit,
 			fnOnEditModeChange: isEditNxt => this._setHash({isEdit: isEditNxt}),
 			pFnOpenBuilder: stepId => this._pOpenBuilder(stepId),
-			fnExportFoundry: () => this._doExportFoundry(),
-			fnDownload: () => DataUtil.userDownload(this._getSafeFilename(), this._ui.getSaveableState(), {fileType: CHARBUILDER_FILE_TYPE}),
 			pFnDelete: () => this._pDoDelete(),
+			history: this._history,
 		});
 
 		wrpMain.vee.empty();
@@ -67,6 +76,7 @@ class CharSheetPage {
 		const pSaveThrottled = MiscUtil.throttle(this._pDoSave.bind(this), 250);
 		this._ui.addHookAllCharacter(() => {
 			if (this._isLoadingCharacter) return;
+			this._history.onChange();
 			this._sheet.setSaveStatus("saving");
 			pSaveThrottled();
 		});
@@ -105,10 +115,6 @@ class CharSheetPage {
 		document.title = `${name ? `${name} \u2014 ` : ""}Character Sheet - 5etools`;
 	}
 
-	_getSafeFilename () {
-		return (this._ui.getCharacterName() || "character").replace(/[^a-z0-9-_ ]/gi, "").trim() || "character";
-	}
-
 	/* -------------------------------------------- */
 
 	_doSetUiState (data) {
@@ -139,6 +145,7 @@ class CharSheetPage {
 		this._slot = slot;
 		this._lastSavedAt = slot.lastModified;
 		this._doSetUiState(slot.data);
+		this._history.reset();
 		this._sheet.doRender();
 		this._doUpdateTitle();
 	}
@@ -146,17 +153,6 @@ class CharSheetPage {
 	async _pOpenBuilder (stepId) {
 		await this._pDoSave();
 		await CharBuilderStore.pOpenInBuilder(this._slot.id, stepId);
-	}
-
-	_doExportFoundry () {
-		try {
-			const actor = CharBuilderFoundry.getActor(this._ui);
-			DataUtil.userDownload(`fvtt-Actor-${this._getSafeFilename()}`, actor, {isSkipAdditionalMetadata: true});
-			JqueryUtil.doToast(`Exported! In Foundry, right-click an actor in the Actors sidebar and choose "Import Data".`);
-		} catch (e) {
-			JqueryUtil.doToast({type: "danger", content: `Failed to export character! ${VeCt.STR_SEE_CONSOLE}`});
-			throw e;
-		}
 	}
 
 	async _pDoDelete () {
