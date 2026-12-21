@@ -723,6 +723,15 @@
 			display: inline-block !important;
 		}
 
+		&__ipt-decimal {
+			width: 62px !important;
+			display: inline-block !important;
+		}
+
+		&__ipt-item-name {
+			min-width: 120px;
+		}
+
 		&__casters {
 			gap: 16px;
 		}

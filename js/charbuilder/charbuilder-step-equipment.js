@@ -191,7 +191,7 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 				});
 
 			return veT`<div class="ve-flex-v-center ve-py-1 ve-charbuilder__custom-item">
-				<div class="ve-mr-auto">${item ? Renderer.get().render(`{@item ${item.name}|${item.source}}`) : `<i class="ve-muted">(Unknown item: ${meta.uid})</i>`}</div>
+				<div class="ve-mr-auto">${meta.isHomebrew ? `${(meta.name || "(Unnamed item)").qq()} <span class="ve-small ve-muted" title="Added on the character sheet">(custom)</span>` : item ? Renderer.get().render(`{@item ${item.name}|${item.source}}`) : `<i class="ve-muted">(Unknown item: ${meta.uid})</i>`}</div>
 				${iptQty}
 				${btnRemove}
 			</div>`;

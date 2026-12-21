@@ -689,7 +689,29 @@ export class CharBuilderSummary {
 			});
 		});
 
-		(this._parent.state.customItems || []).forEach(({uid, quantity, id}) => {
+		(this._parent.state.customItems || []).forEach(({uid, quantity, id, isHomebrew, name, weight, value}) => {
+			// An item made on the character sheet, with only a name, weight, and value
+			if (isHomebrew) {
+				const nameCustom = name || "";
+				const qty = quantity ?? 1;
+				entries.push({
+					kind: "custom",
+					uid: null,
+					item: null,
+					name: nameCustom,
+					quantity: qty,
+					coinsCp: 0,
+					weight: Number(weight) || 0,
+					valueCp: Number(value) || 0,
+					html: `${qty > 1 ? `${qty}\u00D7 ` : ""}${(nameCustom || "(Unnamed item)").qq()}`,
+					source: "Added",
+					customId: id,
+					isHomebrew: true,
+					key: `custom__${id}`,
+				});
+				return;
+			}
+
 			const item = this._parent.getItemByUid(uid);
 			if (!item) return;
 			entries.push({
@@ -721,6 +743,9 @@ export class CharBuilderSummary {
 					...it,
 					quantity,
 					isEquipped: this.constructor._isEquippable(it.item) ? state.isEquipped !== false : false,
+					// Of one; `null` where not known (e.g. "a holy symbol" from starting equipment)
+					weight: it.item ? (Number(it.item.weight) || null) : (it.weight ?? null),
+					valueCp: it.item ? (it.item.value ?? null) : (it.valueCp ?? null),
 				};
 			});
 
@@ -1505,7 +1530,7 @@ export class CharBuilderSummary {
 			spellSlots: s.slots.slots,
 			pactMagic: s.slots.pact,
 			attacks: s.attacks.map(atk => ({name: atk.item.name, toHit: atk.toHit, damage: atk.damage, damageType: atk.damageType})),
-			equipment: s.inventory.entries.map(it => ({name: it.name, quantity: it.quantity, ...(it.item ? {source: it.item.source} : {})})),
+			equipment: s.inventory.entries.map(it => ({name: it.name, quantity: it.quantity, ...(it.item ? {source: it.item.source} : {}), ...(it.isHomebrew ? {weight: it.weight, valueCp: it.valueCp} : {})})),
 			currency: s.inventory.currency,
 			details: s.details,
 		};

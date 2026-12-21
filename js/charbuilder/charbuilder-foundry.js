@@ -232,6 +232,22 @@ export class CharBuilderFoundry {
 		return {value: valueCp, denomination: "cp"};
 	}
 
+	/** A Foundry item's weight (a number, or `{value}` in newer versions), in pounds. */
+	static _getImportedWeight (weight) {
+		const val = Number(typeof weight === "object" && weight ? weight.value : weight);
+		return isFinite(val) && val > 0 ? val : 0;
+	}
+
+	/** A Foundry item's price (a number of gp, or `{value, denomination}`), in copper pieces. */
+	static _getImportedValueCp (price) {
+		if (price == null) return 0;
+		const isObj = typeof price === "object";
+		const val = Number(isObj ? price.value : price);
+		if (!isFinite(val) || val <= 0) return 0;
+		const mult = {cp: 1, sp: 10, ep: 50, gp: 100, pp: 1000}[isObj ? (price.denomination || "gp") : "gp"] || 100;
+		return Math.round(val * mult);
+	}
+
 	static _getRange (rangeStr) {
 		if (!rangeStr) return {value: null, long: null, units: "ft"};
 		const [short, long] = `${rangeStr}`.split("/").map(it => Number(it) || null);
@@ -264,7 +280,7 @@ export class CharBuilderFoundry {
 		return CharBuilderFoundryMaps.BASE_WEAPONS.has(key) ? key : "";
 	}
 
-	static _getItemDoc ({item, name, quantity, isEquipped, sourceLabel}) {
+	static _getItemDoc ({item, name, quantity, isEquipped, sourceLabel, weight = null, valueCp = null}) {
 		const id = this.getRandomId();
 
 		if (!item) {
@@ -275,8 +291,8 @@ export class CharBuilderFoundry {
 				system: {
 					description: {value: sourceLabel ? `<p><i>${sourceLabel.qq()}</i></p>` : "", chat: ""},
 					quantity,
-					weight: {value: 0, units: "lb"},
-					price: {value: 0, denomination: "gp"},
+					weight: {value: Number(weight) || 0, units: "lb"},
+					price: this._getPrice(Math.round(Number(valueCp) || 0)),
 				},
 				flags: {},
 			};
@@ -615,7 +631,7 @@ export class CharBuilderFoundry {
 			if (entry.item && entry.item === armorEquipped && !isArmorEquipped) isEquipped = isArmorEquipped = true;
 			else if (entry.item && entry.item === shieldEquipped && !isShieldEquipped) isEquipped = isShieldEquipped = true;
 			else if (entry.item && CharBuilderUtil.isWeapon(entry.item)) isEquipped = !!entry.isEquipped;
-			items.push(this._getItemDoc({item: entry.item, name: entry.name, quantity: entry.quantity || 1, isEquipped, sourceLabel: entry.source}));
+			items.push(this._getItemDoc({item: entry.item, name: entry.name || "Item", quantity: entry.quantity || 1, isEquipped, sourceLabel: entry.isHomebrew ? null : entry.source, weight: entry.weight, valueCp: entry.valueCp}));
 		});
 		// endregion
 
@@ -963,23 +979,26 @@ export class CharBuilderFoundry {
 
 		// region Inventory
 		const customItems = [];
-		const unmatchedItems = [];
 		items
 			.filter(it => ["weapon", "equipment", "consumable", "tool", "loot", "container", "backpack"].includes(it.type))
 			.forEach(doc => {
 				const item = this._findByName(ui.items, doc, {isModern});
 				const quantity = Math.max(1, Number(doc.system?.quantity) || 1);
-				if (!item) return unmatchedItems.push(`${doc.name}${quantity > 1 ? ` (${quantity})` : ""}`);
-				customItems.push({id: CryptUtil.uid(), uid: ui.constructor.getUid(item), quantity});
+				if (item) return customItems.push({id: CryptUtil.uid(), uid: ui.constructor.getUid(item), quantity});
+				// Items not found (e.g. homebrew) are kept as custom items, with their weight and value
+				customItems.push({
+					id: CryptUtil.uid(),
+					isHomebrew: true,
+					name: doc.name || "",
+					quantity,
+					weight: this._getImportedWeight(doc.system?.weight),
+					value: this._getImportedValueCp(doc.system?.price),
+				});
 			});
-		if (unmatchedItems.length) warnings.push(`Some items were not found, and have been added to the end of your backstory: ${unmatchedItems.join(", ")}.`);
 		// endregion
 
 		const cur = sys.currency || {};
-		const notes = [
-			htmlToText(details.notes?.value || ""),
-			unmatchedItems.length ? `Other equipment (imported): ${unmatchedItems.join(", ")}` : "",
-		].filter(Boolean).join("\n\n");
+		const notes = htmlToText(details.notes?.value || "");
 
 		ui.proxyAssignSimple("state", {
 			classes: classMetas,

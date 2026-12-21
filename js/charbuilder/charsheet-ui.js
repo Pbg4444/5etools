@@ -1250,7 +1250,8 @@ export class CharSheetUi {
 
 		const metaParts = [
 			isMulti ? grp.name.qq() : null,
-			usage,
+			// ("Known" says nothing on the sheet; every spell listed is known)
+			usage === "Known" ? null : usage,
 			ptTimeShort,
 			ptRange,
 			ptHit,
@@ -1274,7 +1275,9 @@ export class CharSheetUi {
 			const spent = Math.max(0, Math.min(usesMax, Number(this._state.usesSpent?.[useKey]) || 0));
 			const pips = this._render_getUsePips({total: usesMax, spent, title: `${sp.name} (${usage})`, fnSet: nxt => this._setUsesSpent(useKey, nxt)});
 			pips.classList.add("ve-ml-2");
-			ele.querySelector(".ve-charbuilder__collapsible-head")?.append(pips);
+			// Before the label, as for features
+			const head = ele.querySelector(".ve-charbuilder__collapsible-head");
+			head.insertBefore(pips, head.lastElementChild);
 		}
 
 		// (Spells which a class feature grants, which have a usage, are always prepared)
@@ -1335,22 +1338,46 @@ export class CharSheetUi {
 					this._setItemState(entry.key, {isRemoved: true});
 				});
 
+			const qty = entry.quantity || 0;
+			const weightTotal = entry.weight ? entry.weight * qty : null;
+			const valueTotal = entry.valueCp ? entry.valueCp * qty : null;
+
+			// An item made on the sheet: its name, weight, and value (of one) are edited in place
+			if (entry.isHomebrew) {
+				const fnSet = patch => this._setCustomItem(entry.customId, patch);
+				const iptName = veT`<input class="ve-form-control ve-input-xs ve-charsheet__ipt-item-name" type="text" placeholder="Item name" title="Name" data-custom-id="${entry.customId}">`;
+				iptName.value = entry.name;
+				iptName.vee.onn("change", () => fnSet({name: iptName.value.trim()}));
+				iptName.vee.onn("keydown", evt => { if (evt.key === "Enter") iptName.blur(); });
+
+				const iptWeight = this._getIptDecimal({value: entry.weight, title: "Weight of one, in pounds", suffix: "lb.", fnChange: nxt => fnSet({weight: nxt})});
+				const iptValue = this._getIptDecimal({value: entry.valueCp / 100, title: "Value of one, in gold pieces", suffix: "gp", fnChange: nxt => fnSet({value: Math.round(nxt * 100)})});
+
+				return veT`<tr>
+					<td class="ve-text-center"></td>
+					<td>${iptName}</td>
+					<td class="ve-text-center">${iptQuantity}</td>
+					<td class="ve-text-center ve-small ve-no-wrap" title="${weightTotal != null && qty > 1 ? `${this.constructor._getWeightText(weightTotal)} in all` : ""}">${iptWeight}</td>
+					<td class="ve-text-center ve-small ve-no-wrap" title="${valueTotal != null && qty > 1 ? `${this.constructor._getValueText(valueTotal)} in all` : ""}">${iptValue}</td>
+					<td class="ve-text-center ve-print__hidden">${btnRemove}</td>
+				</tr>`;
+			}
+
 			const htmlName = entry.item
 				? Renderer.get().render(`{@item ${entry.item.name}|${entry.item.source}}`)
 				: (entry.kind === "special" ? Renderer.get().render(entry.name) : entry.name.qq());
 
-			const weight = entry.item?.weight ? entry.item.weight * (entry.quantity || 0) : null;
-
 			return veT`<tr class="${entry.isEquipped ? "ve-charsheet__row--equipped" : ""}">
 				<td class="ve-text-center">${cbEquipped}</td>
-				<td>${htmlName}<div class="ve-small ve-muted">${entry.source || ""}</div></td>
+				<td>${htmlName}</td>
 				<td class="ve-text-center">${iptQuantity}</td>
-				<td class="ve-text-center ve-small ve-no-wrap">${weight != null ? `${Math.round(weight * 100) / 100} lb.` : "\u2014"}</td>
+				<td class="ve-text-center ve-small ve-no-wrap" ${weightTotal != null && qty > 1 ? `title="${this.constructor._getWeightText(entry.weight)} each"` : ""}>${weightTotal != null ? this.constructor._getWeightText(weightTotal) : "\u2014"}</td>
+				<td class="ve-text-center ve-small ve-no-wrap" ${valueTotal != null && qty > 1 ? `title="${this.constructor._getValueText(entry.valueCp)} each"` : ""}>${valueTotal != null ? this.constructor._getValueText(valueTotal) : "\u2014"}</td>
 				<td class="ve-text-center ve-print__hidden">${btnRemove}</td>
 			</tr>`;
 		});
 
-		const totalWeight = entries.map(it => (it.item?.weight || 0) * (it.quantity || 0)).sum();
+		const totalWeight = entries.map(it => (it.weight || 0) * (it.quantity || 0)).sum();
 
 		const btnAdd = veT`<button class="ve-btn ve-btn-primary ve-btn-xs ve-print__hidden"><span class="glyphicon glyphicon-plus ve-mr-1"></span>Add Items</button>`
 			.vee.onn("click", async () => {
@@ -1363,20 +1390,53 @@ export class CharSheetUi {
 				this._state.customItems = [...(this._state.customItems || []), ...toAdd];
 			});
 
+		const btnAddCustom = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-ml-1 ve-print__hidden" title="Add an item of your own, with a name, weight, and value"><span class="glyphicon glyphicon-pencil ve-mr-1"></span>Add Custom</button>`
+			.vee.onn("click", () => {
+				const id = CryptUtil.uid();
+				this._state.customItems = [...(this._state.customItems || []), {id, isHomebrew: true, name: "", weight: 0, value: 0, quantity: 1}];
+				// Name it straight away (once the sheet has re-rendered, which is debounced)
+				setTimeout(() => this._wrpSheet?.querySelector(`.ve-charsheet__ipt-item-name[data-custom-id="${id}"]`)?.focus(), 100);
+			});
+
 		return veT`<div class="ve-flex-col">
 			${this._render_getCurrency(s)}
 			<div class="ve-flex-col ve-charsheet__box">
 				<div class="ve-flex-v-center ve-flex-wrap ve-charsheet__box-title">
 					<span class="ve-mr-auto">Equipment</span>
 					${btnAdd}
+					${btnAddCustom}
 				</div>
 				${entries.length ? veT`<div class="ve-overflow-x-auto"><table class="ve-w-100 ve-charsheet__table ve-charsheet__table--inventory">
-					<thead><tr><th title="Equipped">Eq.</th><th class="ve-text-left">Item</th><th>Qty</th><th>Weight</th><th class="ve-print__hidden"></th></tr></thead>
+					<thead><tr><th title="Equipped">Eq.</th><th class="ve-text-left">Item</th><th>Qty</th><th>Weight</th><th>Value</th><th class="ve-print__hidden"></th></tr></thead>
 					<tbody>${rows}</tbody>
 				</table></div>` : `<div class="ve-muted ve-italic ve-small">No equipment.</div>`}
 				<div class="ve-small ve-muted ve-mt-1 ve-text-right">Total weight: ${Math.round(totalWeight * 100) / 100} lb.${s.abilities.str.score ? ` \u2022 Carrying capacity: ${s.abilities.str.score * 15} lb.` : ""}</div>
 			</div>
 		</div>`;
+	}
+
+	static _getWeightText (lb) { return `${Math.round(lb * 100) / 100} lb.`; }
+
+	static _getValueText (cp) { return Parser.itemValueToFullMultiCurrency({value: cp}, {isShortForm: true}); }
+
+	_setCustomItem (id, patch) {
+		this._state.customItems = (this._state.customItems || []).map(it => it.id === id ? {...it, ...patch} : it);
+	}
+
+	/** A number which may have decimals (e.g. 0.5 lb.), with a unit after it. */
+	_getIptDecimal ({value, fnChange, title, suffix}) {
+		const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-center ve-charsheet__ipt-num ve-charsheet__ipt-decimal" type="number" inputmode="decimal" min="0" step="any" title="${title.qq()}">`;
+		ipt.value = `${Math.round((value || 0) * 100) / 100}`;
+		ipt.vee.onn("change", () => {
+			let nxt = Number(ipt.value);
+			if (!isFinite(nxt) || nxt < 0) nxt = value || 0;
+			nxt = Math.round(nxt * 100) / 100;
+			ipt.value = `${nxt}`;
+			this._isRenderPending = true;
+			fnChange(nxt);
+		});
+		ipt.vee.onn("keydown", evt => { if (evt.key === "Enter") ipt.blur(); });
+		return veT`<span class="ve-flex-v-center ve-flex-h-center">${ipt}<span class="ve-muted ve-ml-1">${suffix}</span></span>`;
 	}
 
 	_render_getCurrency (s) {
