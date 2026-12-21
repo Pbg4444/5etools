@@ -144,6 +144,9 @@
 			bottom: 0;
 			z-index: 2;
 			justify-content: space-between;
+			// Clear of the dice roller's button, fixed in the bottom-right corner of the window: as much padding as the
+			//  (centred) footer is short of 40px from the window's edge
+			padding-right: max(4px, calc(40px - (100vw - 100%) / 2));
 			border-top: 1px solid vars.$rgb-border-grey;
 			background-color: vars.$rgb-bg;
 		}
@@ -620,7 +623,6 @@
 
 			&__footer {
 				padding-left: 4px;
-				padding-right: 4px;
 			}
 
 			&__footer-title {
