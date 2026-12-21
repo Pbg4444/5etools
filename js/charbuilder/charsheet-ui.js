@@ -679,15 +679,15 @@ export class CharSheetUi {
 
 		const getBonusIpt = ({prop, title}) => veT`<label class="ve-flex-v-center ve-small ve-muted ve-no-wrap ve-mt-1" title="${title.qq()}">\u00B1 ${this._getIptNumber({value: this._state[prop] || 0, clazz: "ve-charsheet__ipt-bonus ve-ml-1", fnChange: nxt => this._state[prop] = nxt})}</label>`;
 
-		const selExhaustion = CharBuilderStepBase.getSelSearchable({
-			values: [0, 1, 2, 3, 4, 5, 6],
-			value: Math.min(6, s.play.exhaustion),
-			isAllowNull: false,
-			fnDisplay: i => i ? `Level ${i}` : "None",
-			clazz: "ve-charsheet__sel-exhaustion",
-			fnChange: i => this._state.exhaustion = i,
-		});
-		selExhaustion.title = "Exhaustion level";
+		// The browser's own dropdown
+		const selExhaustion = veT`<select class="ve-form-control ve-input-xs ve-charsheet__sel-exhaustion" title="Exhaustion level">
+			${[0, 1, 2, 3, 4, 5, 6].map(i => `<option value="${i}">${i ? `Level ${i}` : "None"}</option>`).join("")}
+		</select>`;
+		selExhaustion.value = `${Math.min(6, s.play.exhaustion)}`;
+		selExhaustion.vee.onn("change", () => this._state.exhaustion = Number(selExhaustion.value));
+
+		// Exhaustion first, then the conditions, wrapping onto further rows only when they don't fit
+		const {btnAdd: btnAddCondition, chips: chipsConditions} = this._render_getConditions(s);
 
 		return veT`<div class="ve-flex ve-flex-wrap ve-charsheet__combat">
 			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat ve-charsheet__stat--ac" title="${acTitle.qq()}">
@@ -708,9 +708,11 @@ export class CharSheetUi {
 			</div>` : null}
 			${this._render_getDeathSaves(s)}
 			<div class="ve-flex-col ve-charsheet__box ve-charsheet__conditions">
-				<div class="ve-flex-v-center ve-charsheet__box-title">Conditions</div>
-				${this._render_getConditions(s)}
-				<div class="ve-flex-v-center ve-small ve-mt-1"><span class="ve-mr-1 ve-no-wrap">Exhaustion</span>${selExhaustion}</div>
+				<div class="ve-flex-v-center ve-charsheet__box-title">Conditions<span class="ve-ml-auto">${btnAddCondition}</span></div>
+				<div class="ve-flex ve-flex-wrap ve-charsheet__chips">
+					<label class="ve-flex-v-center ve-small ve-mb-0 ve-no-wrap"><span class="ve-mr-1">Exhaustion</span>${selExhaustion}</label>
+					${chipsConditions}
+				</div>
 			</div>
 		</div>`;
 	}
@@ -747,14 +749,14 @@ export class CharSheetUi {
 			return veT`<span class="ve-flex-v-center ve-charsheet__chip">${Renderer.get().render(`{@condition ${cond.toTitleCase()}}`)}${btnRemove}</span>`;
 		});
 
-		const btnAdd = veT`<button class="ve-btn ve-btn-default ve-btn-xxs" title="Add a condition"><span class="glyphicon glyphicon-plus"></span></button>`
+		const btnAdd = veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-print__hidden" title="Add a condition"><span class="glyphicon glyphicon-plus"></span></button>`
 			.vee.onn("click", evt => {
 				const available = Parser.CONDITIONS.filter(it => it !== "exhaustion" && !conditions.includes(it));
 				const menu = ContextUtil.getMenu(available.map(cond => new ContextUtil.Action(cond.toTitleCase(), () => this._state.conditions = [...conditions, cond])));
 				ContextUtil.pOpenMenu(evt, menu);
 			});
 
-		return veT`<div class="ve-flex ve-flex-wrap ve-charsheet__chips">${chips}${btnAdd}</div>`;
+		return {btnAdd, chips};
 	}
 
 	// endregion

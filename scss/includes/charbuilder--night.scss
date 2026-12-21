@@ -2,6 +2,13 @@
 
 @layer vetools {
 	.ve-night-mode {
+		// Draw the browser's own controls (e.g. number spinners, dropdown lists) in their dark style
+		.ve-charsheet,
+		.ve-charbuilder,
+		.ve-charbuilder-home {
+			color-scheme: dark;
+		}
+
 
 		.ve-charbuilder {
 			&__footer {

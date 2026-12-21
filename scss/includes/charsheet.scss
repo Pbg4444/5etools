@@ -480,7 +480,7 @@
 		}
 
 		&__chips {
-			gap: 4px;
+			gap: 4px 8px;
 			align-items: center;
 		}
 
@@ -497,8 +497,9 @@
 			background: transparent !important;
 		}
 
-		&__sel-exhaustion.ve-ui-sel2__wrp {
-			width: 100px !important;
+		&__sel-exhaustion {
+			width: auto;
+			min-width: 80px;
 		}
 		// endregion
 
