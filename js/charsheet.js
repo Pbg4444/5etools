@@ -1,3 +1,4 @@
+import {CharBuilderRevalidate} from "./charbuilder/charbuilder-revalidate.js";
 import {CharBuilderUi} from "./charbuilder/charbuilder-ui.js";
 import {CharBuilderData} from "./charbuilder/charbuilder-data.js";
 import {CharBuilderStore} from "./charbuilder/charbuilder-store.js";
@@ -179,5 +180,8 @@ class CharSheetPage {
 }
 
 const charSheetPage = new CharSheetPage();
-window.addEventListener("load", () => charSheetPage.pInit());
+window.addEventListener("load", () => {
+	charSheetPage.pInit();
+	CharBuilderRevalidate.pInit();
+});
 globalThis.dbg_charSheetPage = charSheetPage;

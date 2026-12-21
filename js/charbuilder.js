@@ -1,3 +1,4 @@
+import {CharBuilderRevalidate} from "./charbuilder/charbuilder-revalidate.js";
 import {CharBuilderUi} from "./charbuilder/charbuilder-ui.js";
 import {CharBuilderFoundry} from "./charbuilder/charbuilder-foundry.js";
 import {CharBuilderPdf} from "./charbuilder/charbuilder-pdf.js";
@@ -579,5 +580,8 @@ class CharBuilderPage {
 }
 
 const charBuilderPage = new CharBuilderPage();
-window.addEventListener("load", () => charBuilderPage.pInit());
+window.addEventListener("load", () => {
+	charBuilderPage.pInit();
+	CharBuilderRevalidate.pInit();
+});
 globalThis.dbg_charBuilderPage = charBuilderPage;
