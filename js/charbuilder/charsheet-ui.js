@@ -4,7 +4,6 @@ import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
 import {CHARBUILDER_STEP_CLASS} from "./charbuilder-consts.js";
-import {CharSheetLevelUp} from "./charsheet-levelup.js";
 
 /**
  * An editable, tabbed character sheet for a character made with the Character Builder.
@@ -231,8 +230,8 @@ export class CharSheetUi {
 			? this._getIptText({prop: "name", placeholder: "Character name", clazz: "ve-charsheet__ipt-name", isRenderOnChange: true})
 			: veT`<h1 class="ve-charsheet__name ve-my-0 ve-overflow-ellipsis" title="${name.qq()}">${name ? name.qq() : `<i class="ve-muted">Unnamed Character</i>`}</h1>`;
 
-		const btnLevelUp = veT`<button class="ve-btn ve-btn-primary ve-btn-sm" title="Level up this character"><span class="fas fa-arrow-up"></span><span class="ve-charsheet__btn-lbl"> Level Up</span></button>`
-			.vee.onn("click", () => CharSheetLevelUp.pShow({ui: this._ui, pFnOpenBuilder: this._pFnOpenBuilder}));
+		const btnLevelUp = veT`<button class="ve-btn ve-btn-primary ve-btn-sm" title="Level up this character in the builder"><span class="fas fa-arrow-up"></span><span class="ve-charsheet__btn-lbl"> Level Up</span></button>`
+			.vee.onn("click", () => this._pFnOpenBuilder(CHARBUILDER_STEP_CLASS));
 		if (s.totalLevel >= CharBuilderUtil.MAX_LEVEL) btnLevelUp.vee.attr("disabled", true).vee.attr("title", `Already level ${CharBuilderUtil.MAX_LEVEL}`);
 
 		const xpMeta = this._state.isXpLeveling ? CharBuilderUtil.getXpMeta(this._state.xp, s.totalLevel) : null;

@@ -140,6 +140,74 @@ export class CharBuilderUtil {
 			.filter(prog => prog.count > 0);
 	}
 
+	/** Feats a class (or subclass) grants at set levels, e.g. a 2024 Fighting Style or Epic Boon feat. */
+	static getFeatProgressions ({cls, sc, level}) {
+		return [
+			...(cls?.featProgression || []).map(it => ({...it, _isSubclass: false})),
+			...(sc?.featProgression || []).map(it => ({...it, _isSubclass: true})),
+		]
+			.map(prog => ({...prog, count: this.getOptionalFeatureCount(prog.progression, level)}))
+			.filter(prog => prog.count > 0);
+	}
+
+	/** The first level at which a progression (of optional features or feats) grants anything. */
+	static getProgressionFirstLevel (progression) {
+		if (progression == null) return null;
+		if (progression instanceof Array) {
+			const ix = progression.findIndex(it => it > 0);
+			return ~ix ? ix + 1 : null;
+		}
+		const lvls = Object.entries(progression).filter(([, cnt]) => cnt > 0).map(([lvl]) => Number(lvl));
+		return lvls.length ? Math.min(...lvls) : null;
+	}
+
+	static _FEATURE_PROPS_CHOOSABLE = new Set(["classFeature", "subclassFeature"]);
+
+	/**
+	 * Choices between class (or subclass) features, offered within a feature, e.g. a 2024 Cleric's Divine Order
+	 * (Protector or Thaumaturge), or a Hunter's Prey. Choices between optional features (e.g. Fighting Styles) are
+	 * handled by `getOptionalFeatureProgressions` instead.
+	 * @return {Array<{feature: object, level: number, isSubclass: boolean, ixGroup: number, count: number, options: Array<object>}>}
+	 */
+	static getFeatureOptionGroups ({cls, sc, level}) {
+		const out = [];
+		const seen = new Set();
+
+		const walk = (ent, ctx) => {
+			if (!ent || typeof ent !== "object") return;
+			if (ent instanceof Array) return ent.forEach(it => walk(it, ctx));
+
+			// A (resolved) feature nested within another, e.g. "Hunter's Prey" within "Hunter"
+			if (ctx && ent !== ctx.feature && this._FEATURE_PROPS_CHOOSABLE.has(ent.__prop) && ent.name) {
+				if ((ent.level || 0) > level) return;
+				ctx = {...ctx, feature: ent, ixGroup: 0};
+			}
+
+			if (ent.type === "options") {
+				const options = (ent.entries || []).filter(it => it && typeof it === "object" && this._FEATURE_PROPS_CHOOSABLE.has(it.__prop) && it.name);
+				if (options.length >= 2) {
+					const {feature, isSubclass} = ctx;
+					const ixGroup = ctx.ixGroup++;
+					const id = `${isSubclass}|${feature.name}|${feature.source}|${feature.level}|${ixGroup}`;
+					if (!seen.has(id)) {
+						seen.add(id);
+						out.push({feature, level: feature.level || 1, isSubclass, ixGroup, count: Math.max(1, ent.count || 1), options});
+					}
+				}
+				// Do not look for choices within the options themselves
+				return;
+			}
+
+			if (ent.entries) walk(ent.entries, ctx);
+			if (ent.items) walk(ent.items, ctx);
+		};
+
+		this.getFeatures({cls, sc, level})
+			.forEach(({entity, isSubclass}) => walk(entity.entries, {feature: entity, isSubclass, ixGroup: 0}));
+
+		return out;
+	}
+
 	// endregion
 
 	/* -------------------------------------------- */
@@ -150,10 +218,35 @@ export class CharBuilderUtil {
 		return cls?.hd?.faces || 0;
 	}
 
+	static getHitDieAverage (faces) { return Math.floor(faces / 2) + 1; }
+
+	static HP_MODE_AVERAGE = "average";
+	static HP_MODE_ROLL = "roll";
+	static HP_MODE_MAX = "max";
+	static HP_MODE_MIN = "min";
+
+	static HP_MODES = [
+		{mode: this.HP_MODE_AVERAGE, name: "Take Average"},
+		{mode: this.HP_MODE_ROLL, name: "Roll"},
+		{mode: this.HP_MODE_MAX, name: "Maximum Value"},
+		{mode: this.HP_MODE_MIN, name: "Minimum Value"},
+	];
+
+	/** The hit points gained from a hit die for a new level, or `null` for the average (the default). */
+	static getHitDieValue (faces, mode, {fnRandom = null} = {}) {
+		switch (mode) {
+			case this.HP_MODE_ROLL: return fnRandom ? fnRandom(faces) : RollerUtil.randomise(faces);
+			case this.HP_MODE_MAX: return faces;
+			case this.HP_MODE_MIN: return 1;
+			default: return null;
+		}
+	}
+
 	/**
 	 * Compute max HP using the "fixed value" rules: max hit die at first level of the first class, average (rounded up)
 	 * thereafter.
-	 * @param classMetas Array of `{cls, level}`; the first entry is the starting class.
+	 * @param classMetas Array of `{cls, level, hpByLevel?}`; the first entry is the starting class. `hpByLevel` maps a
+	 *   class level to the hit points rolled (or otherwise chosen) for it, instead of the average.
 	 * @param conMod Constitution modifier.
 	 * @param [hpPerLevelBonus] Additional HP per level (e.g. from the Tough feat).
 	 * @param [hpBonus] Flat additional HP.
@@ -162,11 +255,14 @@ export class CharBuilderUtil {
 		let total = 0;
 		let isFirst = true;
 
-		(classMetas || []).forEach(({cls, level}) => {
+		(classMetas || []).forEach(({cls, level, hpByLevel}) => {
 			const faces = this.getHitDieFaces(cls);
 			if (!faces) return;
 			for (let i = 0; i < level; ++i) {
-				const fromDie = isFirst ? faces : Math.floor(faces / 2) + 1;
+				const fromChoice = Number(hpByLevel?.[i + 1]);
+				const fromDie = isFirst
+					? faces
+					: (fromChoice >= 1 ? Math.min(faces, fromChoice) : this.getHitDieAverage(faces));
 				isFirst = false;
 				total += Math.max(1, fromDie + conMod) + hpPerLevelBonus;
 			}

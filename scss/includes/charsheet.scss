@@ -634,61 +634,6 @@
 	}
 	// endregion
 
-	// region Level up
-	.ve-charsheet-levelup {
-		&__opt {
-			padding: 2px 0;
-			font-weight: normal;
-			cursor: pointer;
-		}
-
-		&__section {
-			margin-top: 12px;
-			padding-top: 8px;
-			border-top: 1px solid vars.$rgb-border-grey;
-		}
-
-		&__sel {
-			max-width: 320px;
-		}
-
-		&__opt-row {
-			gap: 4px 8px;
-		}
-
-		&__wrp-sels {
-			flex: 1 1 300px;
-			gap: 4px;
-			margin-left: 8px;
-
-			.ve-charbuilder__btn-sel-filter {
-				align-self: stretch;
-				flex-shrink: 0;
-			}
-		}
-
-		// Dropdowns share a line with the "Filter" button, and wrap when there is no room
-		&__wrp-sels &__sel,
-		&__sel-subclass {
-			flex: 1 1 200px !important;
-			min-width: 0;
-			max-width: 320px;
-		}
-
-		@media screen and (width <= #{vars.$width-screen-sm}) {
-			&__wrp-sels {
-				flex: 1 1 100%;
-				margin-left: 22px;
-			}
-
-			&__wrp-sels &__sel,
-			&__sel-subclass {
-				max-width: none;
-			}
-		}
-	}
-	// endregion
-
 	// region Medium screens: two columns, then one
 	@media screen and (width <= 1200px) {
 		.ve-charsheet__body {

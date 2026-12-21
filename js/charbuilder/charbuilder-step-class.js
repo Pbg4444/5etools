@@ -1,5 +1,7 @@
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
+import {CharBuilderProfUi} from "./charbuilder-prof-ui.js";
+import {CharBuilderSummary} from "./charbuilder-summary.js";
 import {CHARBUILDER_STATUS_COMPLETE, CHARBUILDER_STATUS_INCOMPLETE} from "./charbuilder-consts.js";
 
 export class CharBuilderStepClass extends CharBuilderStepBase {
@@ -13,8 +15,11 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		});
 		if (missingSubclass) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: `Choose a ${missingSubclass.cls.subclassTitle || "subclass"} for your ${missingSubclass.cls.name}.`};
 
-		const missingOptFeature = metas.find(meta => this._getOptFeatureMetas(meta).some(({uids, count}) => uids.filter(Boolean).length < count));
-		if (missingOptFeature) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: `Choose class options for your ${missingOptFeature.cls.name}.`};
+		const msgProfs = CharBuilderProfUi.getMissingMessage(this._parent, src => src.group === CharBuilderSummary.PROF_GROUP_CLASS);
+		if (msgProfs) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: msgProfs};
+
+		const msgChoices = metas.map(meta => this._parent.summary.getClassChoicesMissingMessage(meta)).find(Boolean);
+		if (msgChoices) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: msgChoices};
 
 		return {status: CHARBUILDER_STATUS_COMPLETE};
 	}
@@ -26,15 +31,119 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 	}
 
 	_setClasses (nxt) {
+		// Keep any damage taken: add hit points gained (e.g. from a new level) to the current hit points
+		const hpBefore = this._state.hpCurrent != null ? this._parent.summary.getSummary().hp : null;
+
 		this._state.classes = nxt;
+
+		if (hpBefore) {
+			const hpAfter = this._parent.summary.getSummary().hp;
+			const hpCurrent = hpBefore.current + Math.max(0, hpAfter.max - hpBefore.max);
+			this._state.hpCurrent = hpCurrent >= hpAfter.max ? null : hpCurrent;
+		}
+
 		this._parent.doRenderActiveStep();
 	}
 
 	_updateClassMeta (ix, toAssign) {
 		const nxt = MiscUtil.copyFast(this._state.classes);
-		Object.assign(nxt[ix], toAssign);
+		const metaRaw = nxt[ix];
+
+		// New levels gain hit points by the class' "Hit Points Increase Mode"
+		if (toAssign.level != null && toAssign.level !== metaRaw.level && toAssign.hpByLevel === undefined) {
+			toAssign = {...toAssign, hpByLevel: this._getHpByLevel({metaRaw, ix, level: toAssign.level})};
+		}
+
+		Object.assign(metaRaw, toAssign);
 		this._setClasses(nxt);
 	}
+
+	/* -------------------------------------------- */
+
+	// region Hit points
+
+	/** The class level up to which hit points were set before the character was opened (and so are kept), or 0. */
+	_getHpLevelLocked (metaRaw) {
+		const isInBaseline = this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === metaRaw.id && it.classHash));
+		return isInBaseline ? this._parent.getMinClassLevel(metaRaw.id) : 0;
+	}
+
+	/**
+	 * @param metaRaw The class, as stored in the state.
+	 * @param ix The index of the class (the starting class always has maximum hit points at 1st level).
+	 * @param level The class' (new) level.
+	 * @param [mode] The hit points increase mode; defaults to the class'.
+	 * @param [isReapply] Set the hit points for every level which can be changed, rather than only for new levels.
+	 */
+	_getHpByLevel ({metaRaw, ix, level, mode = null, isReapply = false}) {
+		const cls = this._parent.getClassByHash(metaRaw.classHash);
+		const faces = CharBuilderUtil.getHitDieFaces(cls);
+		mode ||= metaRaw.hpMode || CharBuilderUtil.HP_MODE_AVERAGE;
+
+		const out = {...(metaRaw.hpByLevel || {})};
+		Object.keys(out).forEach(lvl => { if (Number(lvl) > level) delete out[lvl]; });
+		if (!faces) return out;
+
+		const lvlLocked = this._getHpLevelLocked(metaRaw);
+		const lvlStart = Math.max(lvlLocked, isReapply ? 0 : (metaRaw.level || 1)) + 1;
+		for (let lvl = lvlStart; lvl <= level; ++lvl) {
+			if (ix === 0 && lvl === 1) continue;
+			const val = CharBuilderUtil.getHitDieValue(faces, mode);
+			if (val == null) delete out[lvl];
+			else out[lvl] = val;
+		}
+		return out;
+	}
+
+	_render_getHp ({ix, meta, metaRaw, cls}) {
+		const faces = CharBuilderUtil.getHitDieFaces(cls);
+		if (!faces) return null;
+
+		if (ix === 0 && meta.level === 1) {
+			return veT`<div class="ve-small ve-muted ve-mt-1">At 1st level, your starting class gives you the maximum hit points of its hit die (d${faces}).</div>`;
+		}
+
+		const mode = metaRaw.hpMode || CharBuilderUtil.HP_MODE_AVERAGE;
+		const selMode = CharBuilderStepBase.getSelSearchable({
+			values: CharBuilderUtil.HP_MODES.map(it => it.mode),
+			value: mode,
+			isAllowNull: false,
+			fnDisplay: it => CharBuilderUtil.HP_MODES.find(m => m.mode === it)?.name || it,
+			clazz: "ve-charbuilder__sel-hp-mode",
+			fnChange: nxtMode => {
+				if (nxtMode === mode) return;
+				this._updateClassMeta(ix, {hpMode: nxtMode, hpByLevel: this._getHpByLevel({metaRaw, ix, level: meta.level, mode: nxtMode, isReapply: true})});
+			},
+		});
+
+		const lvlLocked = this._getHpLevelLocked(metaRaw);
+		const lvlsChangeable = [...new Array(meta.level)].map((_, i) => i + 1).filter(lvl => lvl > lvlLocked && !(ix === 0 && lvl === 1));
+
+		const btnReroll = mode === CharBuilderUtil.HP_MODE_ROLL && lvlsChangeable.length
+			? veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-ml-2" title="Roll the hit points for ${lvlsChangeable.length === 1 ? "this level" : "these levels"} again"><span class="fas fa-dice"></span> Reroll</button>`
+				.vee.onn("click", () => this._updateClassMeta(ix, {hpByLevel: this._getHpByLevel({metaRaw, ix, level: meta.level, isReapply: true})}))
+			: null;
+
+		const average = CharBuilderUtil.getHitDieAverage(faces);
+		const ptsLevels = lvlsChangeable
+			.map(lvl => {
+				const val = metaRaw.hpByLevel?.[lvl];
+				return `${lvl}: ${val ?? average}`;
+			});
+		const htmlLevels = ptsLevels.length && mode !== CharBuilderUtil.HP_MODE_AVERAGE
+			? `<div class="ve-small ve-muted ve-mt-1" title="Hit points from the hit die (before your Constitution modifier) for each new ${cls.name} level">Hit die (d${faces}) by level: ${ptsLevels.join(" \u00B7 ")}</div>`
+			: `<div class="ve-small ve-muted ve-mt-1">Hit die: d${faces}; the average is ${average}, plus your Constitution modifier, for each new level.</div>`;
+
+		return veT`<div class="ve-flex-col ve-mt-2 ve-pt-2 ve-charbuilder__class-hp">
+			<div class="ve-bold ve-mb-1">Hit Points Increase Mode</div>
+			<div class="ve-flex-v-center">${selMode}${btnReroll}</div>
+			${htmlLevels}
+		</div>`;
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
 
 	render (wrp) {
 		const metasRaw = this._state.classes || [];
@@ -46,9 +155,9 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 			veT`<div class="ve-flex-col ve-mb-2">
 				<div class="ve-mb-2">Begin by choosing your character's class. Your class determines your hit points, proficiencies, and many of your character's abilities.</div>
 			</div>`.vee.appendTo(wrpRows);
-			this._render_classRow({wrpRows, ix: 0, meta: null, totalLevel});
+			this._render_classRow({wrpRows, ix: 0, metaRaw: null, totalLevel});
 		} else {
-			metasRaw.forEach((meta, ix) => this._render_classRow({wrpRows, ix, meta, totalLevel}));
+			metasRaw.forEach((metaRaw, ix) => this._render_classRow({wrpRows, ix, metaRaw, totalLevel}));
 		}
 
 		const btnAddClass = veT`<button class="ve-btn ve-btn-default ve-btn-sm"><span class="glyphicon glyphicon-plus"></span> Add Class (Multiclass)</button>`
@@ -115,26 +224,35 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		</div>`;
 	}
 
-	_render_classRow ({wrpRows, ix, meta, totalLevel}) {
+	_render_classRow ({wrpRows, ix, metaRaw, totalLevel}) {
 		const classes = this._getAvailableClasses();
-		const cls = meta ? this._parent.getClassByHash(meta.classHash) : null;
+		const cls = metaRaw ? this._parent.getClassByHash(metaRaw.classHash) : null;
+		const sc = cls ? this._parent.getSubclassByKey(cls, metaRaw.scKey) : null;
+		const meta = metaRaw && cls ? this._parent.getClassMetas().find(it => it.id === metaRaw.id) : null;
 
 		const doSetClass = ({cls: nxtCls, sc: nxtSc}) => {
 			const classHash = nxtCls ? this._parent.constructor.getClassHash(nxtCls) : null;
 			const scKey = nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null;
-			const level = meta?.level || 1;
+			const level = metaRaw?.level || 1;
 
 			if (!this._state.classes?.length) return this._setClasses([{id: CryptUtil.uid(), classHash, scKey, level}]);
-			this._updateClassMeta(ix, {classHash, scKey, level});
+
+			// A different hit die: set the hit points of the class' levels again
+			const isNewClass = classHash !== metaRaw.classHash;
+			const toAssign = {classHash, scKey, level};
+			if (isNewClass) toAssign.hpByLevel = this._getHpByLevel({metaRaw: {...metaRaw, classHash, hpByLevel: {}}, ix, level, isReapply: true});
+			this._updateClassMeta(ix, toAssign);
 		};
 
-		const sc = cls ? this._parent.getSubclassByKey(cls, meta.scKey) : null;
+		// A class or subclass which the character had when opened can only be changed with "Force Edit"; its level can
+		//  only be raised
+		const isRowLocked = !!metaRaw && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === metaRaw.id && it.classHash));
+		const isScLocked = !!metaRaw && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === metaRaw.id && it.scKey));
+		const subclasses = cls ? [...(cls.subclasses || [])].sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase)) : [];
+		const lvlSubclass = cls ? CharBuilderUtil.getSubclassLevel(cls) : null;
+		const isSubclassable = !!subclasses.length && lvlSubclass != null;
 
-		// A class (and its level) or subclass which the character had when opened can only be changed with "Force Edit"
-		const isRowLocked = !!meta && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === meta.id && it.classHash));
-		const isScLocked = !!meta && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === meta.id && it.scKey));
-		const subclassesForFilter = cls ? [...(cls.subclasses || [])] : [];
-
+		// region Filter (for both the class and its subclass)
 		const filterClass = CharBuilderStepBase.getClassFilter({
 			ui: this._parent,
 			classes,
@@ -149,17 +267,19 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 				pFnSelect: CharBuilderStepBase.getSubclassFilter({
 					ui: this._parent,
 					cls,
-					subclasses: subclassesForFilter,
+					subclasses,
 					sc,
 					fnSelect: nxtSc => this._updateClassMeta(ix, {scKey: this._parent.constructor.getSubclassKey(nxtSc)}),
 				}).pFnSelect,
-				isDisabled: isScLocked || !subclassesForFilter.length,
+				isDisabled: isScLocked || !isSubclassable,
 			})
 			: CharBuilderStepBase.getBtnFilter({
 				title: `Filter for a class${cls?.subclassTitle ? ` and ${cls.subclassTitle.toLowerCase()}` : " and subclass"}`,
 				pFnSelect: filterClass.pFnSelect,
 			});
+		btnFilter.classList.add("ve-charbuilder__btn-class-filter");
 		if (isRowLocked && isScLocked) CharBuilderStepBase.doApplyLock(btnFilter, true);
+		// endregion
 
 		const selClass = CharBuilderStepBase.getSelSearchable({
 			values: classes,
@@ -172,43 +292,46 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 			isLocked: isRowLocked,
 		});
 
-		const maxLevel = meta ? CharBuilderUtil.MAX_LEVEL - (totalLevel - (meta.level || 1)) : CharBuilderUtil.MAX_LEVEL;
+		// A subclass may be picked ahead of the level which grants it; its features apply from that level
+		const selSubclass = isSubclassable
+			? CharBuilderStepBase.getSelSearchable({
+				values: subclasses,
+				value: sc,
+				fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it),
+				nullDisplay: `Select ${cls.subclassTitle || "subclass"}\u2026`,
+				clazz: "ve-charbuilder__sel-subclass",
+				fnChange: nxtSc => this._updateClassMeta(ix, {scKey: nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null}),
+				isLocked: isScLocked,
+				filter: {
+					...CharBuilderStepBase.getSubclassFilter({ui: this._parent, cls, subclasses, sc, fnSelect: () => {}}),
+					isHideButton: true,
+				},
+			})
+			: CharBuilderStepBase.getSelSearchable({
+				values: [],
+				nullDisplay: cls ? `(${cls.name} has no ${(cls.subclassTitle || "subclass").toLowerCase()})` : "Select a class first",
+				clazz: "ve-charbuilder__sel-subclass",
+				fnChange: () => {},
+				isDisabled: true,
+			});
+
+		// region Level: a class the character had when opened can only gain levels
+		const minLevel = metaRaw ? this._parent.getMinClassLevel(metaRaw.id) : 1;
+		const maxLevel = Math.max(minLevel, metaRaw ? CharBuilderUtil.MAX_LEVEL - (totalLevel - (metaRaw.level || 1)) : CharBuilderUtil.MAX_LEVEL);
 		const selLevel = CharBuilderStepBase.getSelSearchable({
-			values: [...new Array(Math.max(1, maxLevel))].map((_, i) => i + 1),
-			value: meta?.level || 1,
+			values: [...new Array(maxLevel - minLevel + 1)].map((_, i) => minLevel + i),
+			value: metaRaw?.level || 1,
 			isAllowNull: false,
 			fnDisplay: it => `Level ${it}`,
 			clazz: "ve-charbuilder__sel-level",
 			fnChange: level => {
-				if (!this._state.classes?.length) return;
+				if (!this._state.classes?.length || level === metaRaw?.level) return;
 				this._updateClassMeta(ix, {level});
 			},
-			isDisabled: !meta,
-			isLocked: isRowLocked,
+			isDisabled: !cls,
 		});
-
-		let selSubclass = null;
-		if (cls) {
-			const lvlSubclass = CharBuilderUtil.getSubclassLevel(cls);
-			const subclasses = [...(cls.subclasses || [])].sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase));
-
-			// A subclass may be picked ahead of the level which grants it; its features apply from that level
-			if (subclasses.length && lvlSubclass != null) {
-				selSubclass = CharBuilderStepBase.getSelSearchable({
-					values: subclasses,
-					value: sc,
-					fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it),
-					nullDisplay: `Select ${cls.subclassTitle || "subclass"}\u2026`,
-					clazz: "ve-charbuilder__sel-subclass",
-					fnChange: nxtSc => this._updateClassMeta(ix, {scKey: nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null}),
-					isLocked: isScLocked,
-					filter: {
-						...CharBuilderStepBase.getSubclassFilter({ui: this._parent, cls, subclasses, sc, fnSelect: () => {}}),
-						isHideButton: true,
-					},
-				});
-			}
-		}
+		if (minLevel > 1) selLevel.title = `This class was level ${minLevel} when you opened the character; levels can only be added. Use "Force Edit" (in the top bar) to lower it.`;
+		// endregion
 
 		const btnRemove = ix === 0 || isRowLocked ? null : veT`<button class="ve-btn ve-btn-danger ve-btn-xs ve-ml-2" title="Remove Class"><span class="glyphicon glyphicon-trash"></span></button>`
 			.vee.onn("click", () => {
@@ -222,15 +345,21 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const htmlInfo = cls ? this._getClassInfoHtml({cls, ix}) : "";
 
 		veT`<div class="ve-flex-col ve-charbuilder__class-row ve-mb-2 ve-p-2">
-			<div class="ve-flex-v-center ve-flex-wrap ve-charbuilder__row-controls">
-				<div class="ve-bold ve-mr-2 ve-no-wrap">${ix === 0 ? "Starting Class" : "Multiclass"}</div>
-				${selSubclass ? selClass : ""}
-				<div class="ve-flex-v-center ve-ml-2 ve-charbuilder__sel-filter-wrp ve-charbuilder__sel-filter-wrp--class">${selSubclass || selClass}${btnFilter}</div>
-				<div class="ve-ml-2">${selLevel}</div>
+			<div class="ve-flex-v-center ve-flex-wrap ve-mb-1 ve-charbuilder__row-controls">
+				<div class="ve-bold ve-mr-auto ve-no-wrap">${ix === 0 ? "Select a Class" : "Select a Class (Multiclass)"}</div>
+				${selLevel}
 				${btnView}
 				${btnRemove}
 			</div>
+			<div class="ve-flex ve-charbuilder__class-picker">
+				${btnFilter}
+				<div class="ve-flex-col ve-charbuilder__class-picker-sels">
+					${selClass}
+					${selSubclass}
+				</div>
+			</div>
 			${htmlInfo ? `<div class="ve-small ve-mt-1">${htmlInfo}</div>` : ""}
+			${meta ? this._render_getHp({ix, meta, metaRaw, cls}) : ""}
 		</div>`.vee.appendTo(wrpRows);
 	}
 
@@ -259,17 +388,204 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 
 	/* -------------------------------------------- */
 
-	_getOptFeatureKey (meta, prog) {
-		return `${this._parent.constructor.getClassHash(meta.cls)}__${prog._isSubclass ? "sc__" : ""}${prog.name}`.toLowerCase();
+	// region Class choices
+
+	static _getPrereqLevel (ent) {
+		const prereqLevel = ent.prerequisite?.find(p => p.level)?.level;
+		return typeof prereqLevel === "object" ? prereqLevel.level : prereqLevel;
 	}
 
-	_getOptFeatureMetas (meta) {
-		return CharBuilderUtil.getOptionalFeatureProgressions(meta)
-			.map(prog => {
-				const key = this._getOptFeatureKey(meta, prog);
-				return {prog, key, count: prog.count, uids: (this._state.optFeatures?.[key] || []).slice(0, prog.count)};
+	/**
+	 * A list of options to tick, e.g. Fighting Styles.
+	 * @param title
+	 * @param count The number of options to choose.
+	 * @param options Array of `{uid, html, source, isDisabled?, title?}`.
+	 * @param picks The UIDs chosen.
+	 * @param fnIsLocked `(uid) => boolean`; whether a pick was made before the character was opened.
+	 * @param fnSetPicks Called with the new UIDs.
+	 * @param [btnFilter]
+	 */
+	_render_getChoiceList ({title, count, options, picks, fnIsLocked, fnSetPicks, btnFilter = null}) {
+		const isFull = picks.length >= count;
+
+		const rows = options.map(opt => {
+			const isChecked = picks.includes(opt.uid);
+			const isLocked = isChecked && fnIsLocked(opt.uid);
+
+			const cb = veT`<input type="checkbox" class="ve-mr-2 ve-no-shrink">`;
+			cb.checked = isChecked;
+			// With one option to choose, ticking another swaps it in (unless the current one is locked)
+			const isSwap = count === 1 && !isChecked && picks.length === 1 && !fnIsLocked(picks[0]);
+			cb.disabled = isLocked || (!isChecked && ((isFull && !isSwap) || opt.isDisabled));
+
+			cb.vee.onn("change", () => {
+				if (cb.checked) {
+					fnSetPicks(isSwap ? [opt.uid] : [...picks, opt.uid].slice(0, count));
+					return;
+				}
+				fnSetPicks(picks.filter(uid => uid !== opt.uid));
 			});
+
+			const row = veT`<label class="ve-flex-v-center ve-mb-0 ve-charbuilder__choice-row ${cb.disabled && !isChecked ? "ve-charbuilder__choice-row--disabled" : ""}" ${opt.title ? `title="${opt.title.qq()}"` : ""}>
+				${cb}
+				<span class="ve-mr-auto ve-min-w-0">${opt.html}</span>
+				${opt.source ? `<span class="ve-small ve-ml-2 ve-no-shrink ${Parser.sourceJsonToSourceClassname(opt.source)}" title="${Parser.sourceJsonToFull(opt.source).qq()}">${Parser.sourceJsonToAbv(opt.source)}</span>` : ""}
+			</label>`;
+			if (isLocked) CharBuilderStepBase.doApplyLock(row, true);
+			// Names are links to the option's page; open them in a new tab, rather than leaving the builder
+			row.querySelectorAll("a[href]").forEach(a => {
+				a.target = "_blank";
+				a.rel = "noopener noreferrer";
+			});
+			return row;
+		});
+
+		const clsCount = picks.length >= count ? "ve-charbuilder__icn-complete" : "ve-charbuilder__icn-incomplete";
+
+		return veT`<div class="ve-flex-col ve-mb-2 ve-charbuilder__choice">
+			<div class="ve-flex-v-center ve-mb-1 ve-charbuilder__choice-head">
+				<div class="ve-bold ve-mr-auto">${title} <span class="ve-small ${clsCount}">(${picks.length}/${count})</span></div>
+				${btnFilter}
+			</div>
+			<div class="ve-flex-col ve-charbuilder__choice-list">
+				${rows.length ? rows : `<div class="ve-muted ve-italic ve-small ve-p-1">No options available.</div>`}
+			</div>
+		</div>`;
 	}
+
+	static _getChoiceTitle ({name, count, level}) {
+		return `Choose ${count === 1 ? "Option" : `${count} Options`}: ${name}${level ? ` (Level ${level})` : ""}`;
+	}
+
+	/** Choices between optional features, e.g. 2014 Fighting Styles or Eldritch Invocations. */
+	_render_getChoicesOptFeatures (meta) {
+		return this._parent.summary.getOptFeatureMetas(meta).map(({prog, key, count, picks}) => {
+			const filter = CharBuilderStepBase.getOptFeatureFilter({ui: this._parent, featureTypes: prog.featureType, title: prog.name});
+			const filterValues = filter.modalFilter.pageFilter.filterBox?.getValues();
+
+			const options = this._parent.optionalfeatures
+				.filter(of => (of.featureType || []).some(ft => prog.featureType.includes(ft)))
+				.filter(of => {
+					if (!filterValues || picks.includes(this._parent.constructor.getUid(of))) return true;
+					try {
+						return filter.fnIsVisible(filterValues, of);
+					} catch (e) {
+						return true;
+					}
+				})
+				.sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase))
+				.map(of => {
+					const lvl = this.constructor._getPrereqLevel(of);
+					const isTooLow = lvl != null && meta.level < lvl;
+					return {
+						uid: this._parent.constructor.getUid(of),
+						html: `${Renderer.get().render(`{@optfeature ${of.name}|${of.source}}`)}${lvl ? ` <span class="ve-muted ve-small">(Level ${lvl}+)</span>` : ""}`,
+						source: of.source,
+						isDisabled: isTooLow,
+						title: isTooLow ? `Requires ${meta.cls.name} level ${lvl}` : null,
+					};
+				});
+
+			const doSetPicks = nxt => {
+				this._parent.setStateObjKey("optFeatures", key, nxt);
+				this._parent.doRenderActiveStep();
+			};
+
+			const btnFilter = CharBuilderStepBase.getBtnFilter({
+				title: `Filter the ${prog.name.toLowerCase()} shown, or pick one`,
+				pFnSelect: async () => {
+					const [selected] = await filter.modalFilter.pGetUserSelection({filterExpression: filter.filterExpression}) || [];
+					const of = selected ? filter.modalFilter.allData?.[selected.ix] : null;
+					const uid = of ? this._parent.constructor.getUid(of) : null;
+					if (uid && options.some(it => it.uid === uid) && !picks.includes(uid)) {
+						if (picks.length < count) return doSetPicks([...picks, uid]);
+						if (count === 1) return doSetPicks([uid]);
+						JqueryUtil.doToast({type: "warning", content: `You have already chosen ${count} ${prog.name.toLowerCase()}; untick one first.`});
+					}
+					// The filters may have changed
+					this._parent.doRenderActiveStep();
+				},
+			});
+
+			return this._render_getChoiceList({
+				title: this.constructor._getChoiceTitle({name: prog.name, count, level: CharBuilderUtil.getProgressionFirstLevel(prog.progression)}),
+				count,
+				options,
+				picks,
+				fnIsLocked: uid => this._parent.isLocked(({builder}) => (builder.optFeatures?.[key] || []).includes(uid)),
+				fnSetPicks: doSetPicks,
+				btnFilter,
+			});
+		});
+	}
+
+	/** Feats granted by the class, e.g. 2024 Fighting Styles and Epic Boons. */
+	_render_getChoicesFeats (meta) {
+		const totalLevel = this._parent.getTotalLevel();
+		return this._parent.summary.getFeatProgressionMetas(meta).map(({prog, key, count, picks}) => {
+			const categories = new Set(prog.category || []);
+			const options = this._parent.feats
+				.filter(feat => categories.has(feat.category))
+				.sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase))
+				.map(feat => {
+					const lvl = this.constructor._getPrereqLevel(feat);
+					const isTooLow = lvl != null && totalLevel < lvl;
+					return {
+						uid: this._parent.constructor.getUid(feat),
+						html: Renderer.get().render(`{@feat ${feat.name}|${feat.source}}`),
+						source: feat.source,
+						isDisabled: isTooLow,
+						title: isTooLow ? `Requires character level ${lvl}` : null,
+					};
+				});
+
+			return this._render_getChoiceList({
+				title: this.constructor._getChoiceTitle({name: prog.name, count, level: CharBuilderUtil.getProgressionFirstLevel(prog.progression)}),
+				count,
+				options,
+				picks,
+				fnIsLocked: uid => this._parent.isLocked(({builder}) => (builder.featChoices?.[key] || []).includes(uid)),
+				fnSetPicks: nxt => {
+					this._parent.setStateObjKey("featChoices", key, nxt);
+					this._parent.doRenderActiveStep();
+				},
+			});
+		});
+	}
+
+	static _getFeatureTag (ent) {
+		if (ent.__prop === "subclassFeature") return `{@subclassFeature ${ent.name}|${ent.className}|${ent.classSource || ""}|${ent.subclassShortName}|${ent.subclassSource || ""}|${ent.level}|${ent.source}}`;
+		return `{@classFeature ${ent.name}|${ent.className}|${ent.classSource || ""}|${ent.level}|${ent.source}}`;
+	}
+
+	/** Choices offered within a feature, e.g. a 2024 Cleric's Divine Order. */
+	_render_getChoicesFeatureOptions (meta) {
+		return this._parent.summary.getFeatureOptionMetas(meta).map(({feature, level, key, count, picks, options}) => {
+			return this._render_getChoiceList({
+				title: this.constructor._getChoiceTitle({name: feature.name, count, level}),
+				count,
+				options: options.map(ent => {
+					let html;
+					try {
+						html = Renderer.get().render(this.constructor._getFeatureTag(ent));
+					} catch (e) {
+						html = ent.name.qq();
+					}
+					return {uid: CharBuilderSummary.getFeatureOptionUid(ent), html, source: null};
+				}),
+				picks,
+				fnIsLocked: uid => this._parent.isLocked(({builder}) => (builder.featureOptions?.[key] || []).includes(uid)),
+				fnSetPicks: nxt => {
+					this._parent.setStateObjKey("featureOptions", key, nxt);
+					this._parent.doRenderActiveStep();
+				},
+			});
+		});
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
 
 	_render_classDetails ({wrpDetails, meta}) {
 		const {cls, sc, level} = meta;
@@ -277,69 +593,67 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const wrp = veT`<div class="ve-flex-col ve-mt-3"></div>`;
 		CharBuilderStepBase.getSectionHeader(`${cls.name}${sc ? ` (${sc.name})` : ""} \u2014 Level ${level}`).vee.appendTo(wrp);
 
-		// region Optional features (e.g. fighting styles)
-		this._getOptFeatureMetas(meta).forEach(({prog, key, count, uids}) => {
-			const options = this._parent.optionalfeatures
-				.filter(of => (of.featureType || []).some(ft => prog.featureType.includes(ft)))
-				.sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase));
-
-			const sels = [...new Array(count)].map((_, ixSel) => {
-				const cur = this._parent.getOptionalfeatureByUid(uids[ixSel]);
-				const isLocked = this._parent.isLocked(({builder}) => builder.optFeatures?.[key]?.[ixSel] != null);
-				return CharBuilderStepBase.getSelSearchable({
-					isLocked,
-					values: options,
-					value: cur,
-					fnDisplay: it => {
-						const prereqLevel = it.prerequisite?.find(p => p.level)?.level;
-						const lvl = typeof prereqLevel === "object" ? prereqLevel.level : prereqLevel;
-						return `${CharBuilderStepBase.getEntityDisplayName(it)}${lvl ? ` (Level ${lvl}+)` : ""}`;
-					},
-					nullDisplay: `Choose ${prog.name}\u2026`,
-					clazz: "ve-charbuilder__sel-optfeature ve-mb-1 ve-mr-2",
-					fnChange: of => {
-						const nxt = [...(this._state.optFeatures?.[key] || [])];
-						while (nxt.length < count) nxt.push(null);
-						nxt[ixSel] = of ? this._parent.constructor.getUid(of) : null;
-						this._parent.setStateObjKey("optFeatures", key, nxt);
-						this._parent.doRenderActiveStep();
-					},
-					filter: CharBuilderStepBase.getOptFeatureFilter({ui: this._parent, featureTypes: prog.featureType, title: prog.name}),
-				});
-			});
-
-			const chosen = uids.map(uid => this._parent.getOptionalfeatureByUid(uid)).filter(Boolean);
-
-			const eleChosen = chosen.map(of => CharBuilderStepBase.getCollapsible({
-				title: Renderer.get().render(`{@optfeature ${of.name}|${of.source}}`),
-				fnGetEntries: () => of.entries || [],
-			}));
-
-			veT`<div class="ve-flex-col ve-mb-2">
-				<div class="ve-bold ve-mb-1">${prog.name} <span class="ve-muted ve-small">(${chosen.length}/${count})</span></div>
-				<div class="ve-flex ve-flex-wrap">${sels}</div>
-				<div class="ve-flex-col">${eleChosen}</div>
-			</div>`.vee.appendTo(wrp);
+		// region Proficiencies and expertise from the class (and its features, and any feats it grants)
+		const wrpProfs = CharBuilderProfUi.render({
+			ui: this._parent,
+			fnFilter: src => src.group === CharBuilderSummary.PROF_GROUP_CLASS && src.classIx === meta.ix,
+			fnRerender: () => this._parent.doRenderActiveStep(),
 		});
+		if (wrpProfs) wrpProfs.vee.appendTo(wrp);
 		// endregion
 
-		// region Features
-		const features = CharBuilderUtil.getFeatures(meta)
-			.filter(({entity}) => !entity.gainSubclassFeature || !sc);
+		// region Choices (e.g. fighting styles), above the features which grant them
+		[
+			...this._render_getChoicesFeatureOptions(meta),
+			...this._render_getChoicesOptFeatures(meta),
+			...this._render_getChoicesFeats(meta),
+		].forEach(ele => ele.vee.appendTo(wrp));
+		// endregion
+
+		// region Features, including the options chosen above
+		const summary = this._parent.summary;
+		const items = [
+			...CharBuilderUtil.getFeatures(meta)
+				.filter(({entity}) => !entity.gainSubclassFeature || !sc)
+				.map(({level: lvl, entity, isSubclass, isOptional}) => ({
+					level: lvl,
+					title: `${entity._displayName || entity.name}${isOptional ? ` <span class="ve-muted ve-small ve-italic">(optional)</span>` : ""}`,
+					htmlMeta: `${isSubclass ? `${sc.shortName || sc.name} \u2022 ` : ""}Level ${lvl}`,
+					entity,
+				})),
+			...summary.getFeatureOptionMetas(meta).flatMap(({feature, level: lvl, chosen}) => chosen.map(ent => ({
+				level: lvl,
+				title: ent.name,
+				htmlMeta: `${feature.name} \u2022 Level ${lvl}`,
+				entity: ent,
+			}))),
+			...summary.getOptFeatureMetas(meta).flatMap(({prog, picks}) => {
+				const lvl = CharBuilderUtil.getProgressionFirstLevel(prog.progression) || 1;
+				return picks
+					.map(uid => this._parent.getOptionalfeatureByUid(uid))
+					.filter(Boolean)
+					.map(of => ({level: lvl, title: Renderer.get().render(`{@optfeature ${of.name}|${of.source}}`), htmlMeta: prog.name, entity: of}));
+			}),
+			...summary.getFeatProgressionMetas(meta).flatMap(({prog, picks}) => {
+				const lvl = CharBuilderUtil.getProgressionFirstLevel(prog.progression) || 1;
+				return picks
+					.map(uid => this._parent.getFeatByUid(uid))
+					.filter(Boolean)
+					.map(feat => ({level: lvl, title: Renderer.get().render(`{@feat ${feat.name}|${feat.source}}`), htmlMeta: `${prog.name} (Feat)`, entity: feat}));
+			}),
+		]
+			// Stable: keeps each option after the feature which grants it
+			.sort((a, b) => SortUtil.ascSort(a.level, b.level));
 
 		const wrpFeatures = veT`<div class="ve-flex-col ve-charbuilder__features"></div>`;
-		features.forEach(({level: lvl, entity, isSubclass, isOptional}) => {
+		items.forEach(({title, htmlMeta, entity}) => {
 			CharBuilderStepBase.getCollapsible({
-				title: `${entity._displayName || entity.name}${isOptional ? ` <span class="ve-muted ve-small ve-italic">(optional)</span>` : ""}`,
-				htmlMeta: `${isSubclass ? `${sc.shortName || sc.name} \u2022 ` : ""}Level ${lvl}`,
+				title,
+				htmlMeta,
 				fnGetEntries: () => entity.entries || [],
 			}).vee.appendTo(wrpFeatures);
 		});
-
-		veT`<div class="ve-flex-col">
-			<div class="ve-bold ve-mb-1">Features</div>
-			${wrpFeatures}
-		</div>`.vee.appendTo(wrp);
+		wrpFeatures.vee.appendTo(wrp);
 		// endregion
 
 		wrp.vee.appendTo(wrpDetails);

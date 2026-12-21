@@ -1,4 +1,5 @@
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
+import {CharBuilderProfUi} from "./charbuilder-prof-ui.js";
 import {CHARBUILDER_STATUS_COMPLETE, CHARBUILDER_STATUS_INCOMPLETE} from "./charbuilder-consts.js";
 
 /** @abstract */
@@ -13,6 +14,10 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 	_page;
 	_propData;
 	_propModalFilter;
+	/** The proficiency group (see `CharBuilderSummary.PROF_GROUP_...`) whose choices are made in this step. */
+	_profGroup;
+
+	_wrpProfs = null;
 
 	_getEntities () { return this._parent[this._propData]; }
 	_getModalFilter () { return this._parent[this._propModalFilter]; }
@@ -26,7 +31,30 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 
 	getStatus () {
 		if (!this._getEntity()) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: `Choose a ${this._title.toLowerCase()}.`};
+		const msgProfs = CharBuilderProfUi.getMissingMessage(this._parent, this._isProfSourceHere.bind(this));
+		if (msgProfs) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: msgProfs};
 		return {status: CHARBUILDER_STATUS_COMPLETE};
+	}
+
+	_isProfSourceHere (src) { return src.group === this._profGroup; }
+
+	onShow () { this._doRenderProfs(); }
+
+	/** Proficiency (and expertise) choices granted by the species/background, and by feats chosen for it. */
+	_doRenderProfs () {
+		if (!this._wrpProfs) return;
+		const wrpScroll = this._wrpProfs.closest(".ve-charbuilder__wrp-content");
+		const scrollTop = wrpScroll?.scrollTop;
+
+		this._wrpProfs.vee.empty();
+		const ele = CharBuilderProfUi.render({
+			ui: this._parent,
+			fnFilter: this._isProfSourceHere.bind(this),
+			fnRerender: () => this._doRenderProfs(),
+		});
+		if (ele) ele.vee.appendTo(this._wrpProfs);
+
+		if (wrpScroll && scrollTop != null) wrpScroll.scrollTop = scrollTop;
 	}
 
 	render (wrp) {
@@ -72,6 +100,7 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 			});
 
 		const dispSummary = veT`<div class="ve-flex-col ve-mt-2"></div>`;
+		this._wrpProfs = veT`<div class="ve-flex-col ve-mt-2"></div>`;
 		const dispPreview = veT`<div class="ve-flex-col ve-mt-2 ve-charbuilder__preview"></div>`;
 
 		const hkEntity = () => {
@@ -81,11 +110,13 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 
 			if (!ent) {
 				dispPreview.vee.html(`<div class="ve-italic ve-muted">No ${this._title.toLowerCase()} selected.</div>`);
+				this._doRenderProfs();
 				return;
 			}
 
 			const htmlSummary = this._getSummaryHtml(ent);
 			if (htmlSummary) dispSummary.vee.html(htmlSummary);
+			this._doRenderProfs();
 
 			dispPreview.vee.appends(Renderer.hover.getHoverContent_stats(this._page, ent));
 		};
@@ -101,6 +132,7 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 				${wrpSel}
 			</div>
 			${dispSummary}
+			${this._wrpProfs}
 			${dispPreview}
 		`;
 	}
@@ -147,6 +179,7 @@ export class CharBuilderStepSpecies extends CharBuilderStepEntityBase {
 	_page = UrlUtil.PG_RACES;
 	_propData = "races";
 	_propModalFilter = "modalFilterRaces";
+	_profGroup = "species";
 
 	_getSummaryHtml (ent) {
 		const parts = [];
@@ -169,4 +202,5 @@ export class CharBuilderStepBackground extends CharBuilderStepEntityBase {
 	_page = UrlUtil.PG_BACKGROUNDS;
 	_propData = "backgrounds";
 	_propModalFilter = "modalFilterBackgrounds";
+	_profGroup = "background";
 }

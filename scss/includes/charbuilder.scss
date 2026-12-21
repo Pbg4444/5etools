@@ -181,6 +181,69 @@
 			max-width: 240px;
 		}
 
+		// region Class picker: one "Filter" button, to the left of the class and subclass dropdowns
+		&__class-picker {
+			align-items: stretch;
+			gap: 2px;
+			max-width: 520px;
+		}
+
+		&__btn-class-filter {
+			padding-left: 10px;
+			padding-right: 10px;
+		}
+
+		&__class-picker-sels {
+			flex: 1 1 auto;
+			min-width: 0;
+			gap: 2px;
+
+			> .ve-charbuilder__sel-class,
+			> .ve-charbuilder__sel-subclass {
+				min-width: 0;
+				max-width: none;
+				width: 100%;
+			}
+		}
+
+		&__class-hp {
+			border-top: 1px solid vars.$rgb-border-grey;
+		}
+
+		&__sel-hp-mode {
+			min-width: 200px;
+			max-width: 320px;
+		}
+		// endregion
+
+		// region Lists of options to tick (e.g. fighting styles)
+		&__choice-head {
+			border-bottom: 1px solid vars.$rgb-border-grey;
+			padding-bottom: 2px;
+		}
+
+		&__choice-list {
+			max-height: 320px;
+			overflow-y: auto;
+		}
+
+		&__choice-row {
+			padding: 3px 4px;
+			border-bottom: 1px solid vars.$rgb-border-grey--muted;
+			font-weight: normal;
+			cursor: pointer;
+
+			&:hover {
+				background-color: vars.$rgb-stripe-grey;
+			}
+		}
+
+		&__choice-row--disabled {
+			opacity: 0.55;
+			cursor: default;
+		}
+		// endregion
+
 		&__collapsible {
 			border-bottom: 1px solid vars.$rgb-border-grey--muted;
 		}
@@ -480,6 +543,7 @@
 			&__sel-class,
 			&__sel-entity,
 			&__sel-subclass,
+			&__sel-hp-mode,
 			&__sel-optfeature,
 			&__sel-equip,
 			&__sel-prof,

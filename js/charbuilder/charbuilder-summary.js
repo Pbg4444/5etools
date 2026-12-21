@@ -82,42 +82,65 @@ export class CharBuilderSummary {
 
 	// region Proficiency sources
 
+	/** Builder steps in which proficiency (and expertise) choices are made: where the class, species, etc. granting them is chosen. */
+	static PROF_GROUP_CLASS = "class";
+	static PROF_GROUP_SPECIES = "species";
+	static PROF_GROUP_BACKGROUND = "background";
+	static PROF_GROUP_ABILITIES = "abilities";
+
+	/** The step in which a feat is chosen, by the stat generator's namespace for it (or "class", for a class feat). */
+	static _getFeatProfGroup (origin) {
+		switch (origin) {
+			case "race": return this.PROF_GROUP_SPECIES;
+			case "background": return this.PROF_GROUP_BACKGROUND;
+			case "class": return this.PROF_GROUP_CLASS;
+			default: return this.PROF_GROUP_ABILITIES;
+		}
+	}
+
 	/**
-	 * @return {Array<{key: string, label: string, type: string, blocks: Array<object>}>}
+	 * @return {Array<{key: string, label: string, type: string, blocks: Array<object>, group: string, classIx?: number}>}
 	 */
 	getProfSources () {
 		const out = [];
 
-		const pushEntityProfs = ({keyBase, label, ent}) => {
+		const pushEntityProfs = ({keyBase, label, ent, group, classIx = null}) => {
 			if (!ent) return;
-			if (ent.skillProficiencies?.length) out.push({key: `${keyBase}__skill`, label, type: CharBuilderUtil.PROF_TYPE_SKILL, blocks: ent.skillProficiencies});
-			if (ent.toolProficiencies?.length) out.push({key: `${keyBase}__tool`, label, type: CharBuilderUtil.PROF_TYPE_TOOL, blocks: ent.toolProficiencies});
-			if (ent.languageProficiencies?.length) out.push({key: `${keyBase}__language`, label, type: CharBuilderUtil.PROF_TYPE_LANGUAGE, blocks: ent.languageProficiencies});
-			if (ent.skillToolLanguageProficiencies?.length) out.push({key: `${keyBase}__stl`, label, type: CharBuilderUtil.PROF_TYPE_SKILL_TOOL_LANGUAGE, blocks: ent.skillToolLanguageProficiencies});
+			const base = {label, group, classIx};
+			if (ent.skillProficiencies?.length) out.push({...base, key: `${keyBase}__skill`, type: CharBuilderUtil.PROF_TYPE_SKILL, blocks: ent.skillProficiencies});
+			if (ent.toolProficiencies?.length) out.push({...base, key: `${keyBase}__tool`, type: CharBuilderUtil.PROF_TYPE_TOOL, blocks: ent.toolProficiencies});
+			if (ent.languageProficiencies?.length) out.push({...base, key: `${keyBase}__language`, type: CharBuilderUtil.PROF_TYPE_LANGUAGE, blocks: ent.languageProficiencies});
+			if (ent.skillToolLanguageProficiencies?.length) out.push({...base, key: `${keyBase}__stl`, type: CharBuilderUtil.PROF_TYPE_SKILL_TOOL_LANGUAGE, blocks: ent.skillToolLanguageProficiencies});
 		};
 
 		this._parent.getClassMetas().forEach((meta, ix) => {
 			const profs = ix === 0 ? meta.cls.startingProficiencies : meta.cls.multiclassing?.proficienciesGained;
 			if (!profs) return;
 			const keyBase = `class_${ix}_${this._parent.constructor.getClassHash(meta.cls)}`;
-			const label = `${meta.cls.name}${ix ? " (Multiclass)" : ""}`;
-			if (profs.skills?.length) out.push({key: `${keyBase}__skill`, label, type: CharBuilderUtil.PROF_TYPE_SKILL, blocks: profs.skills});
-			if (profs.toolProficiencies?.length) out.push({key: `${keyBase}__tool`, label, type: CharBuilderUtil.PROF_TYPE_TOOL, blocks: profs.toolProficiencies});
+			const base = {label: `${meta.cls.name}${ix ? " (Multiclass)" : ""}`, group: this.constructor.PROF_GROUP_CLASS, classIx: ix};
+			if (profs.skills?.length) out.push({...base, key: `${keyBase}__skill`, type: CharBuilderUtil.PROF_TYPE_SKILL, blocks: profs.skills});
+			if (profs.toolProficiencies?.length) out.push({...base, key: `${keyBase}__tool`, type: CharBuilderUtil.PROF_TYPE_TOOL, blocks: profs.toolProficiencies});
 		});
 
-		pushEntityProfs({keyBase: `race_${this._getEntityKey(this._parent.race)}`, label: `Species: ${this._parent.race?.name}`, ent: this._parent.race});
+		pushEntityProfs({keyBase: `race_${this._getEntityKey(this._parent.race)}`, label: `Species: ${this._parent.race?.name}`, ent: this._parent.race, group: this.constructor.PROF_GROUP_SPECIES});
 
 		// Under the 2024 rules, languages are granted during character creation rather than by species
 		if (this._isModernLanguageRules()) {
-			out.push({key: "rules__language", label: "Character Creation", type: CharBuilderUtil.PROF_TYPE_LANGUAGE, blocks: [{common: true, anyStandard: 2}]});
+			out.push({key: "rules__language", label: "Character Creation", type: CharBuilderUtil.PROF_TYPE_LANGUAGE, blocks: [{common: true, anyStandard: 2}], group: this.constructor.PROF_GROUP_SPECIES, classIx: null});
 		}
-		pushEntityProfs({keyBase: `background_${this._getEntityKey(this._parent.background)}`, label: `Background: ${this._parent.background?.name}`, ent: this._parent.background});
+		pushEntityProfs({keyBase: `background_${this._getEntityKey(this._parent.background)}`, label: `Background: ${this._parent.background?.name}`, ent: this._parent.background, group: this.constructor.PROF_GROUP_BACKGROUND});
 
-		this.getFeats().forEach(({feat, ix}) => {
-			pushEntityProfs({keyBase: `feat_${ix}_${this._getEntityKey(feat)}`, label: `Feat: ${feat.name}`, ent: feat});
+		this.getFeats().forEach(({feat, ix, origin, classIx}) => {
+			pushEntityProfs({keyBase: `feat_${ix}_${this._getEntityKey(feat)}`, label: `Feat: ${feat.name}`, ent: feat, group: this.constructor._getFeatProfGroup(origin), classIx});
 		});
 
 		return out;
+	}
+
+	/** Whether a proficiency source still has choices to make. */
+	isProfSourceIncomplete (src) {
+		const {picks} = this.getResolvedProfSource(src);
+		return picks.flat().some(it => it == null);
 	}
 
 	_isModernLanguageRules () {
@@ -242,9 +265,9 @@ export class CharBuilderSummary {
 				));
 			});
 
-		const {cntChoosable, fixed: expertiseFixed} = this.getExpertiseMeta();
-		const expertiseFixedProficient = expertiseFixed.filter(sk => skills.has(sk));
-		const expertiseChosen = this.getChosenExpertise({skills, cntChoosable, fixed: expertiseFixedProficient});
+		const expertiseMeta = this.getExpertiseMeta();
+		const expertiseFixedProficient = expertiseMeta.fixed.filter(sk => skills.has(sk));
+		const {chosen: expertiseChosen, bySource: expertiseBySource} = this.getChosenExpertise({skills, expertiseMeta, fixed: expertiseFixedProficient});
 		const expertise = new Set([...expertiseFixedProficient, ...expertiseChosen]);
 
 		// Apply manual changes made on the character sheet
@@ -262,15 +285,36 @@ export class CharBuilderSummary {
 			else saves.delete(ab);
 		});
 
-		return {saves, skills, expertise, expertiseChosen, expertiseFixed: expertiseFixedProficient, tools, toolsText, languages, armor, weapons, weaponsNorm, armorNorm};
+		return {saves, skills, expertise, expertiseChosen, expertiseBySource, expertiseFixed: expertiseFixedProficient, tools, toolsText, languages, armor, weapons, weaponsNorm, armorNorm};
 	}
 
-	/** The user's chosen expertise, limited to proficient skills and to the number of expertise picks available. */
-	getChosenExpertise ({skills, cntChoosable, fixed}) {
-		const fixedSet = new Set(fixed);
-		return [...new Set(this._parent.state.expertise || [])]
-			.filter(sk => skills.has(sk) && !fixedSet.has(sk))
-			.slice(0, cntChoosable);
+	/**
+	 * The user's chosen expertise, by the source granting it, limited to proficient skills and to each source's number
+	 * of picks. Picks made before expertise was chosen per source are shared out among the sources without their own.
+	 * @return {{chosen: string[], bySource: Object<string, string[]>}}
+	 */
+	getChosenExpertise ({skills, expertiseMeta, fixed}) {
+		const st = this._parent.state;
+		const used = new Set(fixed);
+		const bySource = {};
+
+		const legacy = [...new Set(st.expertise || [])].filter(sk => skills.has(sk) && !used.has(sk));
+		const sourcesChoosable = expertiseMeta.sources.filter(src => src.count);
+		const isExplicit = src => st.expertiseChoices?.[src.key] != null;
+
+		[...sourcesChoosable.filter(isExplicit), ...sourcesChoosable.filter(src => !isExplicit(src))]
+			.forEach(src => {
+				const raw = isExplicit(src) ? st.expertiseChoices[src.key] : legacy;
+				const picks = [];
+				raw.forEach(sk => {
+					if (picks.length >= src.count || !sk || !skills.has(sk) || used.has(sk)) return;
+					used.add(sk);
+					picks.push(sk);
+				});
+				bySource[src.key] = picks;
+			});
+
+		return {chosen: Object.values(bySource).flat(), bySource};
 	}
 
 	// endregion
@@ -292,33 +336,41 @@ export class CharBuilderSummary {
 	};
 
 	/**
-	 * @return {{sources: Array<{label: string, count: number, fixed: string[]}>, cntChoosable: number, fixed: string[]}}
+	 * @return {{sources: Array<{key: string, label: string, count: number, fixed: string[], group: string, classIx: ?number}>, cntChoosable: number, fixed: string[]}}
 	 */
 	getExpertiseMeta () {
 		const sources = [];
 
-		this._parent.getClassMetas().forEach(meta => {
+		this._parent.getClassMetas().forEach((meta, classIx) => {
+			const classHash = this._parent.constructor.getClassHash(meta.cls);
 			CharBuilderUtil.getFeatures(meta).forEach(({level, entity, isSubclass}) => {
 				const name = (entity.name || "").toLowerCase().trim();
 				const grant = this.constructor._EXPERTISE_FEATURES[name];
 				if (!grant) return;
 				sources.push({
+					key: `class_${classIx}_${classHash}__${isSubclass ? "sc__" : ""}${name}__${level}`,
 					label: `${isSubclass && meta.sc ? meta.sc.shortName || meta.sc.name : meta.cls.name} ${level}: ${entity.name}`,
 					count: grant.count,
 					fixed: grant.fixed || [],
+					group: this.constructor.PROF_GROUP_CLASS,
+					classIx,
 				});
 			});
 		});
 
-		[this._parent.race, this._parent.background, ...this.getFeats().map(({feat}) => feat)]
-			.filter(ent => ent?.expertise?.length)
-			.forEach(ent => {
+		[
+			{ent: this._parent.race, keyBase: "race", group: this.constructor.PROF_GROUP_SPECIES, classIx: null},
+			{ent: this._parent.background, keyBase: "background", group: this.constructor.PROF_GROUP_BACKGROUND, classIx: null},
+			...this.getFeats().map(({feat, ix, origin, classIx}) => ({ent: feat, keyBase: `feat_${ix}`, group: this.constructor._getFeatProfGroup(origin), classIx})),
+		]
+			.filter(({ent}) => ent?.expertise?.length)
+			.forEach(({ent, keyBase, group, classIx}) => {
 				// Use the first set of options, as with other proficiency blocks
 				const [set] = ent.expertise;
 				const fixed = Object.keys(set).filter(k => set[k] === true && Parser.SKILL_TO_ATB_ABV[k]);
 				const count = Number(set.anyProficientSkill || 0) + Number(set.anySkill || 0);
 				if (!count && !fixed.length) return;
-				sources.push({label: ent.name, count, fixed});
+				sources.push({key: `${keyBase}_${this._getEntityKey(ent)}`, label: ent.name, count, fixed, group, classIx});
 			});
 
 		return {
@@ -334,14 +386,16 @@ export class CharBuilderSummary {
 
 	// region Feats
 
-	/** @return {Array<{feat: object, ix: number, origin: string}>} */
+	/**
+	 * Feats from the ability scores step (species, background, ASIs), then those granted by classes.
+	 * @return {Array<{feat: object, ix: number, origin: string, classIx?: number, category?: string}>}
+	 */
 	getFeats () {
 		const formData = this._parent.statGenUi.getFormDataAsi();
-		if (!formData?.feats) return [];
 
 		const out = [];
 		let ix = 0;
-		Object.entries(formData.feats)
+		Object.entries(formData?.feats || {})
 			.forEach(([namespace, metas]) => {
 				(metas || []).forEach(meta => {
 					if (!meta?.uid) return;
@@ -350,7 +404,70 @@ export class CharBuilderSummary {
 					out.push({feat, ix: ix++, origin: namespace});
 				});
 			});
+
+		this._parent.getClassMetas().forEach((meta, classIx) => {
+			this.getFeatProgressionMetas(meta).forEach(({prog, picks}) => {
+				picks
+					.map(uid => this._parent.getFeatByUid(uid))
+					.filter(Boolean)
+					.forEach(feat => out.push({feat, ix: ix++, origin: "class", classIx, category: `${meta.cls.name}: ${prog.name}`}));
+			});
+		});
+
 		return out;
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
+	// region Class choices
+
+	_getClassChoiceKey (meta, prog) {
+		return `${this._parent.constructor.getClassHash(meta.cls)}__${prog._isSubclass ? "sc__" : ""}${prog.name}`.toLowerCase();
+	}
+
+	/** Optional features (e.g. 2014 Fighting Styles, Invocations) to choose for a class. */
+	getOptFeatureMetas (meta) {
+		return CharBuilderUtil.getOptionalFeatureProgressions(meta)
+			.map(prog => {
+				const key = this._getClassChoiceKey(meta, prog);
+				return {prog, key, count: prog.count, picks: (this._parent.state.optFeatures?.[key] || []).filter(Boolean).slice(0, prog.count)};
+			});
+	}
+
+	/** Feats (e.g. 2024 Fighting Styles, Epic Boons) to choose for a class. */
+	getFeatProgressionMetas (meta) {
+		return CharBuilderUtil.getFeatProgressions(meta)
+			.map(prog => {
+				const key = this._getClassChoiceKey(meta, prog);
+				return {prog, key, count: prog.count, picks: (this._parent.state.featChoices?.[key] || []).filter(Boolean).slice(0, prog.count)};
+			});
+	}
+
+	static getFeatureOptionUid (ent) { return `${ent.name}|${ent.source}`.toLowerCase(); }
+
+	/** Choices offered within a class feature (e.g. a 2024 Cleric's Divine Order). */
+	getFeatureOptionMetas (meta) {
+		const classHash = this._parent.constructor.getClassHash(meta.cls);
+		return CharBuilderUtil.getFeatureOptionGroups(meta)
+			.map(group => {
+				const key = `${classHash}__${group.isSubclass ? "sc__" : ""}${group.feature.name}__${group.level}__${group.ixGroup}`.toLowerCase();
+				const uids = new Set(group.options.map(it => this.constructor.getFeatureOptionUid(it)));
+				const picks = (this._parent.state.featureOptions?.[key] || []).filter(uid => uids.has(uid)).slice(0, group.count);
+				return {...group, key, picks, chosen: group.options.filter(it => picks.includes(this.constructor.getFeatureOptionUid(it)))};
+			});
+	}
+
+	/** A message describing the class choices (options, feats) still to make, or `null`. */
+	getClassChoicesMissingMessage (meta) {
+		const isMissing = [
+			...this.getOptFeatureMetas(meta),
+			...this.getFeatProgressionMetas(meta),
+			...this.getFeatureOptionMetas(meta),
+		]
+			.some(({picks, count}) => picks.length < count);
+		return isMissing ? `Choose class options for your ${meta.cls.name}.` : null;
 	}
 
 	// endregion
@@ -865,18 +982,27 @@ export class CharBuilderSummary {
 					entity,
 				})),
 			...metas.flatMap(meta => {
-				return CharBuilderUtil.getOptionalFeatureProgressions(meta)
-					.flatMap(prog => {
-						const key = `${this._parent.constructor.getClassHash(meta.cls)}__${prog._isSubclass ? "sc__" : ""}${prog.name}`.toLowerCase();
-						return (st.optFeatures?.[key] || []).slice(0, prog.count)
+				return this.getOptFeatureMetas(meta)
+					.flatMap(({prog, picks}) => {
+						return picks
 							.map(uid => this._parent.getOptionalfeatureByUid(uid))
 							.filter(Boolean)
 							.map(of => ({name: of.name, origin: `${meta.cls.name}: ${prog.name}`, level: null, entity: of}));
 					});
 			}),
+			// The options chosen within features, e.g. "Protector" for a 2024 Cleric's Divine Order
+			...metas.flatMap(meta => {
+				return this.getFeatureOptionMetas(meta)
+					.flatMap(({chosen, isSubclass, level}) => chosen.map(ent => ({
+						name: ent.name,
+						origin: isSubclass && meta.sc ? `${meta.cls.name} (${meta.sc.shortName || meta.sc.name})` : meta.cls.name,
+						level,
+						entity: ent,
+					})));
+			}),
 			...this._getRaceTraits(race).map(({name, entity}) => ({name, origin: "Species", level: null, entity})),
 			...this._getBackgroundFeatures(background).map(({name, entity}) => ({name, origin: "Background", level: null, entity})),
-			...feats.map(({feat}) => ({name: feat.name, origin: this.constructor.CATEGORY_FEAT, level: null, entity: feat})),
+			...feats.map(({feat, category}) => ({name: feat.name, origin: category || this.constructor.CATEGORY_FEAT, level: null, entity: feat})),
 		];
 		const optProgMetas = metas.flatMap(meta => CharBuilderUtil.getOptionalFeatureProgressions(meta).map(prog => ({meta, prog})));
 		const featuresRemoved = st.featuresRemoved || {};

@@ -8,7 +8,6 @@ import {
 	CHARBUILDER_STEP_SPECIES,
 	CHARBUILDER_STEP_BACKGROUND,
 	CHARBUILDER_STEP_ABILITIES,
-	CHARBUILDER_STEP_PROFICIENCIES,
 	CHARBUILDER_STEP_SPELLS,
 	CHARBUILDER_STEP_EQUIPMENT,
 	CHARBUILDER_STEP_DETAILS,
@@ -17,11 +16,11 @@ import {
 	CHARBUILDER_STATUS_INCOMPLETE,
 	CHARBUILDER_STATUS_NONE,
 	CHARBUILDER_SAVE_VERSION,
+	CHARBUILDER_STEPS_FORCE_EDIT_ONLY,
 } from "./charbuilder-consts.js";
 import {CharBuilderStepClass} from "./charbuilder-step-class.js";
 import {CharBuilderStepSpecies, CharBuilderStepBackground} from "./charbuilder-step-entity.js";
 import {CharBuilderStepAbilities} from "./charbuilder-step-abilities.js";
-import {CharBuilderStepProficiencies} from "./charbuilder-step-proficiencies.js";
 import {CharBuilderStepSpells} from "./charbuilder-step-spells.js";
 import {CharBuilderStepEquipment} from "./charbuilder-step-equipment.js";
 import {CharBuilderStepDetails} from "./charbuilder-step-details.js";
@@ -99,7 +98,6 @@ export class CharBuilderUi extends BaseComponent {
 			[CHARBUILDER_STEP_SPECIES]: new CharBuilderStepSpecies({parent: this}),
 			[CHARBUILDER_STEP_BACKGROUND]: new CharBuilderStepBackground({parent: this}),
 			[CHARBUILDER_STEP_ABILITIES]: new CharBuilderStepAbilities({parent: this}),
-			[CHARBUILDER_STEP_PROFICIENCIES]: new CharBuilderStepProficiencies({parent: this}),
 			[CHARBUILDER_STEP_SPELLS]: new CharBuilderStepSpells({parent: this}),
 			[CHARBUILDER_STEP_EQUIPMENT]: new CharBuilderStepEquipment({parent: this}),
 			[CHARBUILDER_STEP_DETAILS]: new CharBuilderStepDetails({parent: this}),
@@ -230,7 +228,15 @@ export class CharBuilderUi extends BaseComponent {
 				const cls = this.getClassByHash(meta.classHash);
 				if (!cls) return null;
 				const sc = this.getSubclassByKey(cls, meta.scKey);
-				return {id: meta.id, cls, sc, level: Math.max(1, Math.min(CharBuilderUtil.MAX_LEVEL, meta.level || 1)), ix};
+				return {
+					id: meta.id,
+					cls,
+					sc,
+					level: Math.max(1, Math.min(CharBuilderUtil.MAX_LEVEL, meta.level || 1)),
+					ix,
+					hpMode: meta.hpMode || CharBuilderUtil.HP_MODE_AVERAGE,
+					hpByLevel: meta.hpByLevel || null,
+				};
 			})
 			.filter(Boolean);
 	}
@@ -319,6 +325,7 @@ export class CharBuilderUi extends BaseComponent {
 		this._lockBaseline = saved ? MiscUtil.copyFast(saved) : null;
 		this._isForceEdit = false;
 		this._doRefreshLocks();
+		this._doUpdateStepVisibility();
 	}
 
 	get isForceEdit () { return !!this._isForceEdit; }
@@ -326,7 +333,18 @@ export class CharBuilderUi extends BaseComponent {
 	setIsForceEdit (val) {
 		this._isForceEdit = !!val;
 		this._doRefreshLocks();
+		this._doUpdateStepVisibility();
 		this.doRenderActiveStep();
+	}
+
+	/**
+	 * The lowest level a class can be set to: the level it had when the character was opened (levels can only be
+	 * added), unless "Force Edit" is on.
+	 */
+	getMinClassLevel (classId) {
+		if (this._isForceEdit || !this._lockBaseline || !classId) return 1;
+		const metaBaseline = (this._lockBaseline.builder?.state?.classes || []).find(it => it.id === classId && it.classHash);
+		return Math.max(1, metaBaseline?.level || 1);
 	}
 
 	/** Lock (or unlock) an element of a step which is not re-rendered (e.g. species), now and when locks change. */
@@ -399,8 +417,9 @@ export class CharBuilderUi extends BaseComponent {
 
 		CHARBUILDER_STEPS.forEach((stepMeta, ixStep) => {
 			const dispStatus = veT`<span class="ve-charbuilder__nav-status ve-ml-1"></span>`;
+			const dispNum = veT`<span class="ve-charbuilder__nav-num">${ixStep + 1}</span>`;
 			const btn = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-charbuilder__nav-btn" title="${stepMeta.name}">
-				<span class="ve-charbuilder__nav-num">${ixStep + 1}</span>
+				${dispNum}
 				<span class="fal ${stepMeta.icon} ve-mx-1"></span>
 				<span class="ve-charbuilder__nav-lbl">${stepMeta.name}</span>
 				${dispStatus}
@@ -408,7 +427,7 @@ export class CharBuilderUi extends BaseComponent {
 				.vee.onn("click", () => this._state.ixStep = ixStep)
 				.vee.appendTo(wrpNav);
 
-			this._stepNavMetas[stepMeta.id] = {btn, dispStatus};
+			this._stepNavMetas[stepMeta.id] = {btn, dispStatus, dispNum};
 
 			const wrpStep = veT`<div class="ve-flex-col ve-w-100 ve-charbuilder__step" data-step="${stepMeta.id}"></div>`
 				.vee.hide()
@@ -417,7 +436,10 @@ export class CharBuilderUi extends BaseComponent {
 		});
 
 		const btnPrev = veT`<button class="ve-btn ve-btn-default"><span class="glyphicon glyphicon-chevron-left"></span> Back</button>`
-			.vee.onn("click", () => this._state.ixStep = Math.max(0, this._state.ixStep - 1));
+			.vee.onn("click", () => {
+				const ixPrev = this._getVisibleStepIxs().findLast(ix => ix < this._state.ixStep);
+				if (ixPrev != null) this._state.ixStep = ixPrev;
+			});
 		const btnNext = veT`<button class="ve-btn ve-btn-primary">Next <span class="glyphicon glyphicon-chevron-right"></span></button>`
 			.vee.onn("click", async () => {
 				// On the last step (Overview), "Finish" opens the character sheet
@@ -425,7 +447,8 @@ export class CharBuilderUi extends BaseComponent {
 					if (this._pFnOnFinish) await this._pFnOnFinish();
 					return;
 				}
-				this._state.ixStep = Math.min(CHARBUILDER_STEPS.length - 1, this._state.ixStep + 1);
+				const ixNext = this._getVisibleStepIxs().find(ix => ix > this._state.ixStep);
+				if (ixNext != null) this._state.ixStep = ixNext;
 			});
 		const dispStepTitle = veT`<div class="ve-bold ve-mx-3 ve-text-center ve-charbuilder__footer-title"></div>`;
 
@@ -436,7 +459,18 @@ export class CharBuilderUi extends BaseComponent {
 		</div>`;
 
 		const hkStep = () => {
-			const ixStep = Math.max(0, Math.min(CHARBUILDER_STEPS.length - 1, this._state.ixStep || 0));
+			let ixStep = Math.max(0, Math.min(CHARBUILDER_STEPS.length - 1, this._state.ixStep || 0));
+			// A hidden step (e.g. species, without "Force Edit") shows the next visible step instead
+			const ixsVisible = this._getVisibleStepIxs();
+			if (!ixsVisible.includes(ixStep)) {
+				const ixNxt = ixsVisible.find(ix => ix > ixStep) ?? ixsVisible.findLast(ix => ix < ixStep) ?? 0;
+				if (this._state.ixStep !== ixNxt) {
+					// Re-runs this hook
+					this._state.ixStep = ixNxt;
+					return;
+				}
+				ixStep = ixNxt;
+			}
 			const stepMeta = CHARBUILDER_STEPS[ixStep];
 
 			CHARBUILDER_STEPS.forEach(({id}, ix) => {
@@ -450,18 +484,19 @@ export class CharBuilderUi extends BaseComponent {
 				wrpNav.scrollLeft = btnActive.offsetLeft - wrpNav.offsetLeft - (wrpNav.clientWidth - btnActive.offsetWidth) / 2;
 			}
 
-			btnPrev.vee.attr("disabled", ixStep === 0);
+			btnPrev.vee.attr("disabled", ixStep <= ixsVisible[0]);
 			const isLastStep = ixStep === CHARBUILDER_STEPS.length - 1;
 			btnNext.vee.attr("disabled", isLastStep && !this._pFnOnFinish);
 			btnNext.vee.attr("title", isLastStep ? "Finish, and open the character sheet" : "");
 			btnNext.vee.toggleClass("ve-btn-primary", !isLastStep);
 			btnNext.vee.toggleClass("ve-btn-success", isLastStep);
 			btnNext.vee.html(isLastStep ? `<span class="fas fa-scroll"></span> Finish` : `Next <span class="glyphicon glyphicon-chevron-right"></span>`);
-			dispStepTitle.vee.txt(`Step ${ixStep + 1} of ${CHARBUILDER_STEPS.length}: ${stepMeta.name}`);
+			dispStepTitle.vee.txt(`Step ${ixsVisible.indexOf(ixStep) + 1} of ${ixsVisible.length}: ${stepMeta.name}`);
 
 			this._doRenderStep(stepMeta.id);
 		};
 		this._addHookBase("ixStep", hkStep);
+		this._hkStep = hkStep;
 
 		veT(parent)`<div class="ve-flex-col ve-w-100 ve-h-100 ve-charbuilder">
 			${wrpNav}
@@ -472,10 +507,34 @@ export class CharBuilderUi extends BaseComponent {
 			${wrpFooter}
 		</div>`;
 
-		hkStep();
+		this._doUpdateStepVisibility();
 
 		this.addHookAllCharacter(() => this._doUpdateNavStatusesThrottled());
 		this._doUpdateNavStatuses();
+	}
+
+	/** Species, background and equipment are set when a character is created; for a character opened in the builder, they are only shown with "Force Edit" on. */
+	isStepVisible (stepId) {
+		if (!this.isLockable || this._isForceEdit) return true;
+		return !CHARBUILDER_STEPS_FORCE_EDIT_ONLY.includes(stepId);
+	}
+
+	_getVisibleStepIxs () {
+		return CHARBUILDER_STEPS
+			.map((stepMeta, ix) => this.isStepVisible(stepMeta.id) ? ix : null)
+			.filter(ix => ix != null);
+	}
+
+	_doUpdateStepVisibility () {
+		if (!Object.keys(this._stepNavMetas).length) return;
+		const ixsVisible = this._getVisibleStepIxs();
+		CHARBUILDER_STEPS.forEach(({id}, ix) => {
+			const {btn, dispNum} = this._stepNavMetas[id];
+			const ixVisible = ixsVisible.indexOf(ix);
+			btn.vee.toggle(!!~ixVisible);
+			dispNum.vee.txt(`${ixVisible + 1}`);
+		});
+		this._hkStep?.();
 	}
 
 	_doRenderStep (stepId) {
@@ -598,7 +657,7 @@ export class CharBuilderUi extends BaseComponent {
 
 	setStepById (stepId) {
 		const ix = CHARBUILDER_STEPS.findIndex(it => it.id === stepId);
-		if (~ix) this._state.ixStep = ix;
+		if (~ix && this.isStepVisible(stepId)) this._state.ixStep = ix;
 	}
 
 	getStepStatus (stepId) { return this._steps[stepId]?.getStatus?.() || null; }
@@ -616,12 +675,19 @@ export class CharBuilderUi extends BaseComponent {
 			// region Class
 			classes: [],
 			optFeatures: {},
+			/** Feats granted by a class progression, e.g. a 2024 Fighting Style or Epic Boon: key → feat UIDs. */
+			featChoices: {},
+			/** Choices offered within a class feature, e.g. a 2024 Cleric's Divine Order: key → option UIDs. */
+			featureOptions: {},
 			// endregion
 
 			// region Proficiencies
 			profSetIxs: {},
 			profChoices: {},
+			/** Legacy: expertise picks, not yet tied to the feature which grants them. See `expertiseChoices`. */
 			expertise: [],
+			/** Expertise picks by the feature (or species, background, feat) which grants them: key → skills. */
+			expertiseChoices: {},
 			// endregion
 
 			// region Spells
