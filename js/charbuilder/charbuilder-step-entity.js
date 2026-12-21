@@ -19,6 +19,7 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 	_profGroup;
 
 	_wrpProfs = null;
+	_wrpVersion = null;
 
 	_getEntities () { return this._parent[this._propData]; }
 	_getModalFilter () { return this._parent[this._propModalFilter]; }
@@ -30,8 +31,81 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 		return this._getEntities()[ix] || null;
 	}
 
+	/** Find the species/background saved in a stat generator state (e.g. the character as it was opened). */
+	_getEntityFromSaved (statgen) {
+		const hash = statgen?.[this._propHash];
+		if (hash) return this._getEntities().find(ent => UrlUtil.URL_TO_HASH_BUILDER[this._page](ent) === hash) || null;
+		const ix = statgen?.[this._propIx];
+		return ix != null && ~ix ? this._getEntities()[ix] || null : null;
+	}
+
+	/* -------------------------------------------- */
+
+	// region Versions (e.g. a 2024 elf's lineages, or a dragonborn's ancestries)
+
+	/** The versions of a species/background, if it is a base one. */
+	_getVersions (ent) {
+		if (!ent || ent._versionBase_name) return [];
+		return this._getEntities().filter(it => it._versionBase_name === ent.name && it._versionBase_source === ent.source);
+	}
+
+	/** The species/background a version is of, or else the given one. */
+	_getBase (ent) {
+		if (!ent?._versionBase_name) return ent;
+		return this._getEntities().find(it => it.name === ent._versionBase_name && it.source === ent._versionBase_source) || ent;
+	}
+
+	/** One of several versions has to be chosen; a single version is an optional variant (e.g. "Gifted Aetherborn"). */
+	_isVersionNeeded (ent) { return this._getVersions(ent).length > 1; }
+
+	static _getVersionLabel (versions) {
+		return ["Lineage", "Ancestry", "Legacy"].find(word => versions.every(it => it.name.endsWith(` ${word}`))) || "Option";
+	}
+
+	static _getWithArticle (str) { return `${/^[aeiou]/i.test(str) ? "an" : "a"} ${str}`; }
+
+	static _getVersionName (base, version) {
+		const prefix = `${base.name}; `;
+		return version.name.startsWith(prefix) ? version.name.slice(prefix.length) : version.name;
+	}
+
+	_doRenderVersion () {
+		if (!this._wrpVersion) return;
+		this._wrpVersion.vee.empty();
+
+		const ent = this._getEntity();
+		const base = this._getBase(ent);
+		const versions = this._getVersions(base);
+		if (!versions.length) return;
+
+		const label = this.constructor._getVersionLabel(versions);
+		const isNeeded = versions.length > 1;
+		const sel = CharBuilderStepBase.getSelSearchable({
+			values: versions,
+			value: ent === base ? null : ent,
+			fnDisplay: version => this.constructor._getVersionName(base, version),
+			nullDisplay: isNeeded ? `Choose ${this.constructor._getWithArticle(label.toLowerCase())}\u2026` : "(None)",
+			fnChange: version => this._parent.statGenUi.state[this._propIx] = this._getEntities().indexOf(version || base),
+			clazz: "ve-charbuilder__sel-entity",
+		});
+
+		veT(this._wrpVersion)`<div class="ve-flex-v-center ve-flex-wrap ve-mt-2">
+			<div class="ve-bold ve-mr-2">${label}${isNeeded ? "" : ` <span class="ve-muted ve-small">(optional)</span>`}</div>
+			${sel}
+		</div>`;
+	}
+
+	// endregion
+
+	/* -------------------------------------------- */
+
 	getStatus () {
-		if (!this._getEntity()) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: `Choose a ${this._title.toLowerCase()}.`};
+		const ent = this._getEntity();
+		if (!ent) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: `Choose a ${this._title.toLowerCase()}.`};
+		if (this._isVersionNeeded(ent)) {
+			const label = this.constructor._getVersionLabel(this._getVersions(ent)).toLowerCase();
+			return {status: CHARBUILDER_STATUS_INCOMPLETE, message: `Choose ${this.constructor._getWithArticle(label)} for your ${ent.name}.`};
+		}
 		const msgProfs = CharBuilderProfUi.getMissingMessage(this._parent, this._isProfSourceHere.bind(this));
 		if (msgProfs) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: msgProfs};
 		return {status: CHARBUILDER_STATUS_COMPLETE};
@@ -100,6 +174,12 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 				if (~ix) statGenUi.state[this._propIx] = ix;
 			});
 
+		this._wrpVersion = veT`<div class="ve-flex-col"></div>`;
+		// A version can still be chosen if the character was opened without one
+		this._parent.registerLock(this._wrpVersion, ({statgen}) => {
+			const entSaved = this._getEntityFromSaved(statgen);
+			return !!entSaved && !this._isVersionNeeded(entSaved);
+		});
 		const dispSummary = veT`<div class="ve-flex-col ve-mt-2"></div>`;
 		this._wrpProfs = veT`<div class="ve-flex-col ve-mt-2"></div>`;
 		const dispPreview = veT`<div class="ve-flex-col ve-mt-2 ve-charbuilder__preview"></div>`;
@@ -108,6 +188,8 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 			const ent = this._getEntity();
 			dispSummary.vee.empty();
 			dispPreview.vee.empty();
+
+			this._doRenderVersion();
 
 			if (!ent) {
 				dispPreview.vee.html(`<div class="ve-italic ve-muted">No ${this._title.toLowerCase()} selected.</div>`);
@@ -132,6 +214,7 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 			<div class="ve-flex-v-center ve-flex-wrap ve-charbuilder__row-controls">
 				${wrpSel}
 			</div>
+			${this._wrpVersion}
 			${dispSummary}
 			${this._wrpProfs}
 			${dispPreview}

@@ -324,6 +324,12 @@ export class CharBuilderUi extends BaseComponent {
 	setLockBaseline (saved) {
 		this._lockBaseline = saved ? MiscUtil.copyFast(saved) : null;
 		this._isForceEdit = false;
+		// A step left incomplete (e.g. a species without its lineage) stays shown, even if its choices are locked
+		this._stepIdsIncompleteAtBaseline = new Set(
+			saved
+				? CHARBUILDER_STEPS_FORCE_EDIT_ONLY.filter(id => this.getStepStatus(id)?.status === CHARBUILDER_STATUS_INCOMPLETE)
+				: [],
+		);
 		this._doRefreshLocks();
 		this._doUpdateStepVisibility();
 	}
@@ -520,6 +526,7 @@ export class CharBuilderUi extends BaseComponent {
 	 */
 	isStepVisible (stepId) {
 		if (!CHARBUILDER_STEPS_FORCE_EDIT_ONLY.includes(stepId)) return true;
+		if (this._stepIdsIncompleteAtBaseline?.has(stepId)) return true;
 		const fnIsSet = this.constructor._STEP_TO_FN_IS_SET[stepId];
 		return !fnIsSet || !this.isLocked(fnIsSet);
 	}
