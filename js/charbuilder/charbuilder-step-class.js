@@ -230,6 +230,10 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const sc = cls ? this._parent.getSubclassByKey(cls, metaRaw.scKey) : null;
 		const meta = metaRaw && cls ? this._parent.getClassMetas().find(it => it.id === metaRaw.id) : null;
 
+		if (metaRaw?.classHash && !cls) {
+			veT`<div class="ve-small text-danger ve-mb-1"><span class="fas fa-triangle-exclamation ve-mr-1"></span>This character's class &quot;${decodeURIComponent(metaRaw.classHash).qq()}&quot; isn't loaded (e.g. its homebrew or prerelease content isn't). Load it, or choose another class.</div>`.vee.appendTo(wrpRows);
+		}
+
 		const doSetClass = ({cls: nxtCls, sc: nxtSc}) => {
 			const classHash = nxtCls ? this._parent.constructor.getClassHash(nxtCls) : null;
 			const scKey = nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null;
@@ -246,8 +250,9 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 
 		// A class or subclass which the character had when opened can only be changed with "Force Edit"; its level can
 		//  only be raised
-		const isRowLocked = !!metaRaw && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === metaRaw.id && it.classHash));
-		const isScLocked = !!metaRaw && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === metaRaw.id && it.scKey));
+		// (A class which isn't loaded, e.g. from homebrew which failed to load, can be replaced)
+		const isRowLocked = !!metaRaw && !!cls && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === metaRaw.id && it.classHash));
+		const isScLocked = !!metaRaw && !!cls && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === metaRaw.id && it.scKey));
 		const subclasses = cls ? [...(cls.subclasses || [])].sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase)) : [];
 		const lvlSubclass = cls ? CharBuilderUtil.getSubclassLevel(cls) : null;
 		const isSubclassable = !!subclasses.length && lvlSubclass != null;

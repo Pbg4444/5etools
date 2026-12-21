@@ -1308,9 +1308,16 @@ export class StatGenUi extends BaseComponent {
 		const out = super.getSaveableState();
 
 		const handleEntity = ({propIxEntity, page, propData, propHash}) => {
-			if (out.state[propIxEntity] == null || !~this._state[propIxEntity]) return;
+			const ent = out.state[propIxEntity] == null || !~this._state[propIxEntity] ? null : this[propData][out.state[propIxEntity]];
+			// (An index past the end of the list, e.g. from an old save, is no entity)
+			if (!ent) {
+				delete out.state[propIxEntity];
+				// Keep a saved entity which isn't loaded (e.g. from homebrew which failed to load), rather than losing it
+				if (this._unresolvedHashes?.[propHash]) out.state[propHash] = this._unresolvedHashes[propHash];
+				return;
+			}
 
-			out.state[propHash] = UrlUtil.URL_TO_HASH_BUILDER[page](this[propData][out.state[propIxEntity]]);
+			out.state[propHash] = UrlUtil.URL_TO_HASH_BUILDER[page](ent);
 			delete out.state[propIxEntity];
 		};
 
@@ -1331,9 +1338,13 @@ export class StatGenUi extends BaseComponent {
 		for (let i = 0; i < (out.state.common_cntFeatsCustom || 0); ++i) {
 			const {propIxFeat, propSaveLoadFeatHash} = this.getPropsAsi(i, "custom");
 
-			if (out.state[propIxFeat] == null || !~this._state[propIxFeat]) continue;
+			const feat = out.state[propIxFeat] == null || !~this._state[propIxFeat] ? null : this._feats[out.state[propIxFeat]];
+			if (!feat) {
+				if (this._unresolvedHashes?.[propSaveLoadFeatHash]) out.state[propSaveLoadFeatHash] = this._unresolvedHashes[propSaveLoadFeatHash];
+				continue;
+			}
 
-			out.state[propSaveLoadFeatHash] = UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_FEATS](this._feats[out.state[propIxFeat]]);
+			out.state[propSaveLoadFeatHash] = UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_FEATS](feat);
 			delete out.state[propIxFeat];
 		}
 
@@ -1359,6 +1370,9 @@ export class StatGenUi extends BaseComponent {
 
 		saved.state.common_isAllowTashasRules = VetoolsConfig.get("styleSwitcher", "style") !== SITE_STYLE__ONE;
 
+		// Saved entities which aren't loaded (see `getSaveableState`)
+		this._unresolvedHashes = {};
+
 		const handleEntityHash = ({propHash, page, propData, propIxEntity}) => {
 			if (!saved.state?.[propHash]) return;
 
@@ -1367,6 +1381,7 @@ export class StatGenUi extends BaseComponent {
 				return hash === saved.state[propHash];
 			});
 			if (~ixEntity) saved.state[propIxEntity] = ixEntity;
+			else this._unresolvedHashes[propHash] = saved.state[propHash];
 		};
 
 		handleEntityHash({
@@ -1393,6 +1408,7 @@ export class StatGenUi extends BaseComponent {
 				return hash === saved.state[propSaveLoadFeatHash];
 			});
 			if (~ixEntity) saved.state[propIxFeat] = ixEntity;
+			else this._unresolvedHashes[propSaveLoadFeatHash] = saved.state[propSaveLoadFeatHash];
 		}
 
 		const validKeys = new Set(Object.keys(this._getDefaultState()));
