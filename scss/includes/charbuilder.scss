@@ -346,6 +346,12 @@
 			user-select: none;
 		}
 
+		// A level of a class's spells; its header shows or hides them
+		&__spell-level {
+			user-select: none;
+			border-bottom: 1px solid vars.$rgb-border-grey;
+		}
+
 		&__collapsible-head:hover {
 			background-color: vars.$rgb-stripe-grey;
 		}

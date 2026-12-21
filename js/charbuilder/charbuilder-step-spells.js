@@ -290,6 +290,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			].join(""));
 			doApplyLimits();
 			doUpdatePrepareButtons();
+			doUpdateLevelCounts();
 			fnSetIsComplete?.(!this._isCasterIncomplete(meta));
 		};
 
@@ -383,24 +384,53 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 
 		const byLevel = {};
 		rowMetas.forEach(rm => (byLevel[rm.sp.level] ||= []).push(rm));
+		// Each level can be collapsed by its header (a search shows the matches regardless)
 		const levelWrps = Object.entries(byLevel)
 			.map(([lvl, rms]) => {
-				const head = veT`<div class="ve-bold ve-mt-2 ve-mb-1 ve-charbuilder__spell-level">${Number(lvl) === 0 ? "Cantrips" : `${Parser.getOrdinalForm(Number(lvl))}-Level Spells`}</div>`;
-				const wrpLvl = veT`<div class="ve-flex-col">${head}${rms.map(rm => rm.row)}</div>`;
-				return {wrpLvl, rms};
+				const keyOpen = `class__${key}__level__${lvl}`;
+				const icnToggle = veT`<span class="glyphicon ve-charbuilder__collapsible-icn ve-mr-2"></span>`;
+				const dispCnt = veT`<span class="ve-small ve-muted ve-ml-2"></span>`;
+				const head = veT`<div class="ve-flex-v-center ve-bold ve-mt-2 ve-mb-1 ve-clickable ve-charbuilder__spell-level" title="Show or hide">
+					${icnToggle}${Number(lvl) === 0 ? "Cantrips" : `${Parser.getOrdinalForm(Number(lvl))}-Level Spells`}${dispCnt}
+				</div>`;
+				const wrpRows = veT`<div class="ve-flex-col">${rms.map(rm => rm.row)}</div>`;
+				const wrpLvl = veT`<div class="ve-flex-col">${head}${wrpRows}</div>`;
+				const meta = {lvl, wrpLvl, wrpRows, rms, keyOpen, icnToggle, dispCnt};
+				head.vee.onn("click", () => {
+					this._sectionOpenStates[keyOpen] = !(this._sectionOpenStates[keyOpen] ?? true);
+					doUpdateLevelOpen(meta);
+				});
+				return meta;
 			});
+
+		const doUpdateLevelOpen = ({wrpRows, keyOpen, icnToggle}) => {
+			const isOpen = (this._sectionOpenStates[keyOpen] ?? true) || !!iptSearch.vee.val().trim();
+			wrpRows.vee.toggle(isOpen);
+			icnToggle.vee.toggleClass("glyphicon-chevron-right", !isOpen).vee.toggleClass("glyphicon-chevron-down", isOpen);
+		};
+
+		// e.g. "(2 chosen)", so that a collapsed level still shows what's chosen
+		const doUpdateLevelCounts = () => {
+			const uidsPrepared = isSpellbook ? getUidsPrepared() : null;
+			levelWrps.forEach(({lvl, rms, dispCnt}) => {
+				const cnt = rms.filter(rm => rm.cb.checked).length;
+				const cntPrepared = uidsPrepared && Number(lvl) > 0 ? rms.filter(rm => rm.cb.checked && uidsPrepared.has(rm.uid)).length : null;
+				dispCnt.vee.txt(cnt ? `(${cnt} chosen${cntPrepared != null ? `, ${cntPrepared} prepared` : ""})` : "");
+			});
+		};
 
 		const doFilter = () => {
 			const search = iptSearch.vee.val().trim().toLowerCase();
 			const isSelectedOnly = cbSelectedOnly.checked;
-			levelWrps.forEach(({wrpLvl, rms}) => {
+			levelWrps.forEach(meta => {
 				let cntVisible = 0;
-				rms.forEach(rm => {
+				meta.rms.forEach(rm => {
 					const isVisible = (!search || rm.searchName.includes(search)) && (!isSelectedOnly || rm.cb.checked);
 					rm.row.vee.toggle(isVisible);
 					if (isVisible) cntVisible++;
 				});
-				wrpLvl.vee.toggle(!!cntVisible);
+				meta.wrpLvl.vee.toggle(!!cntVisible);
+				doUpdateLevelOpen(meta);
 			});
 		};
 		iptSearch.vee.onn("input", () => doFilter());
@@ -431,6 +461,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		});
 		fnSetIsComplete = setIsComplete;
 
+		levelWrps.forEach(meta => doUpdateLevelOpen(meta));
 		hkCounts();
 
 		wrpSection.vee.appendTo(wrp);
