@@ -222,7 +222,7 @@ export class CharBuilderResources {
 				const key = this.getFeatureResourceKey(f, entry);
 				if (seen.has(key)) return;
 				seen.add(key);
-				out.push({key, name, origin: f.origin, ...uses, featureKey: key});
+				out.push({key, name, origin: f.origin, ...uses, featureKey: key, entry});
 			});
 		});
 
@@ -413,7 +413,7 @@ export class CharBuilderResources {
 		const matches = [
 			[this.ACTION_TYPE_REACTION, /\b(?:use|take|spend|expend) (?:your|a|the) reaction\b|\bas a reaction\b|\btake a reaction\b/i],
 			[this.ACTION_TYPE_BONUS, /\bbonus action\b/i],
-			[this.ACTION_TYPE_ACTION, /\b(?:use|take) (?:your|an|a) (?:magic )?action\b|\bas an action\b|\bas a magic action\b|\btake the magic action\b/i],
+			[this.ACTION_TYPE_ACTION, /\b(?:use|take) (?:your|an|a) (?:magic )?action\b|\bas an action\b|\bas a magic action\b|\btake the magic action\b|\breplace one of (?:your|those|the) attacks\b/i],
 		]
 			.map(([type, rx]) => {
 				const m = rx.exec(text);

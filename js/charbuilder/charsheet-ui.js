@@ -28,7 +28,7 @@ export class CharSheetUi {
 		{id: CharSheetUi.TAB_SPELLS, name: "Spells", icon: "fa-book-sparkles"},
 		{id: CharSheetUi.TAB_INVENTORY, name: "Inventory", icon: "fa-sack"},
 		{id: CharSheetUi.TAB_FEATURES, name: "Features & Traits", icon: "fa-star"},
-		{id: CharSheetUi.TAB_BACKGROUND, name: "Background", icon: "fa-feather"},
+		{id: CharSheetUi.TAB_BACKGROUND, name: "Biography", icon: "fa-feather"},
 		{id: CharSheetUi.TAB_NOTES, name: "Notes", icon: "fa-note-sticky"},
 	];
 
@@ -400,8 +400,8 @@ export class CharSheetUi {
 	static _USES_MAX_PIPS = 10;
 
 	/**
-	 * Pips for uses (e.g. spell slots, Rage): spent ones first. A click on one spends it and those before it, or (if it
-	 *  is spent) regains it and those after it.
+	 * Pips for uses (e.g. spell slots, Rage): available ones first, spent ones on the right. A click on one spends it
+	 *  and those after it, or (if it is spent) regains it and those before it.
 	 */
 	_render_getUsePips ({total, spent, fnSet, title}) {
 		if (total > this.constructor._USES_MAX_PIPS) {
@@ -416,10 +416,12 @@ export class CharSheetUi {
 				.vee.onn("click", evt => evt.stopPropagation());
 		}
 
+		// Available pips come first, so uses are spent from the right
+		const ixFirstSpent = total - spent;
 		const pips = [...new Array(total)].map((_, i) => {
-			const isSpent = i < spent;
+			const isSpent = i >= ixFirstSpent;
 			return veT`<button class="ve-charsheet__pip ${isSpent ? "ve-charsheet__pip--slot-spent" : "ve-charsheet__pip--slot-available"}" title="${title.qq()}: ${isSpent ? "spent (click to regain)" : "available (click to use)"}"></button>`
-				.vee.onn("click", () => fnSet(isSpent ? i : i + 1));
+				.vee.onn("click", () => fnSet(isSpent ? total - i - 1 : total - i));
 		});
 		return veT`<span class="ve-flex-v-center ve-flex-wrap ve-no-shrink ve-charsheet__uses">${pips}</span>`
 			.vee.onn("click", evt => evt.stopPropagation());
@@ -430,6 +432,19 @@ export class CharSheetUi {
 	}
 
 	/** Pips for a resource (e.g. Rage), with its name; or just the pips. */
+	/** Pips for a collapsible's uses (e.g. Rage's), placed before its label (its origin or level) on the right. */
+	_doAddResourcePipsToHead (ele, resources) {
+		if (!resources.length) return;
+		const head = ele.querySelector(".ve-charbuilder__collapsible-head");
+		const eleMeta = head.lastElementChild;
+		resources.forEach(res => {
+			const pips = this._render_getResourcePips(res);
+			pips.classList.add("ve-ml-2");
+			pips.title = `${res.name}${res.die ? ` (${res.die})` : ""}: regained on a ${CharBuilderResources.getRechargeText(res.recharge)}`;
+			head.insertBefore(pips, eleMeta);
+		});
+	}
+
 	_render_getResourcePips (res) {
 		return this._render_getUsePips({
 			total: res.max,
@@ -876,7 +891,6 @@ export class CharSheetUi {
 				${spellAttacks.join("")}
 			</div>` : ""}
 			${this._render_getActions(s)}
-			${this._render_getLimitedUses(s)}
 		</div>`;
 	}
 
@@ -940,15 +954,7 @@ export class CharSheetUi {
 						htmlMeta: act.origin.qq(),
 						fnGetEntries: () => act.entry.entries || [],
 					});
-					if (act.resources.length) {
-						const head = ele.querySelector(".ve-charbuilder__collapsible-head");
-						act.resources.forEach(res => {
-							const pips = this._render_getResourcePips(res);
-							pips.classList.add("ve-ml-2");
-							pips.title = `${res.name}${res.die ? ` (${res.die})` : ""}: regained on a ${CharBuilderResources.getRechargeText(res.recharge)}`;
-							head.append(pips);
-						});
-					}
+					this._doAddResourcePipsToHead(ele, act.resources);
 					return ele;
 				});
 
@@ -969,28 +975,31 @@ export class CharSheetUi {
 			</div>`;
 		}).filter(Boolean);
 
+		// Other limited uses, which aren't actions (e.g. Arcane Recovery)
+		const keysShown = new Set(actions.flatMap(act => act.resources.map(res => res.key)));
+		const resourcesOther = s.resources.filter(res => !keysShown.has(res.key));
+		if (resourcesOther.length) {
+			const rows = resourcesOther.map(res => {
+				const feature = res.entry
+					? null
+					: s.features.find(f => f.origin.startsWith(res.origin) && res.rxFeature?.test(f.name));
+				const ele = CharBuilderStepBase.getCollapsible({
+					title: res.name.qq(),
+					htmlMeta: res.origin.qq(),
+					fnGetEntries: () => (res.entry || feature?.entity)?.entries || [],
+				});
+				this._doAddResourcePipsToHead(ele, [res]);
+				return ele;
+			});
+			sections.push(veT`<div class="ve-flex-col ve-mb-2">
+				<div class="ve-charsheet__actions-head">Other</div>
+				${rows}
+			</div>`);
+		}
+
 		return veT`<div class="ve-flex-col ve-charsheet__box">
 			<div class="ve-charsheet__box-title">Actions in Combat</div>
 			${sections}
-			<div class="ve-small ve-muted">Click a bonus to roll it; SHIFT-click a damage roll for a critical hit.</div>
-		</div>`;
-	}
-
-	/** Everything with limited uses, and when its uses are regained. */
-	_render_getLimitedUses (s) {
-		if (!s.resources.length) return null;
-
-		const rows = s.resources.map(res => veT`<div class="ve-flex-v-center ve-flex-wrap ve-charsheet__row">
-			<div class="ve-flex-col ve-mr-2 ve-charsheet__uses-name">
-				<span class="ve-bold">${res.name.qq()}${res.die ? ` <span class="ve-small ve-muted">(${res.die})</span>` : ""}</span>
-				<span class="ve-small ve-muted">${res.origin.qq()} • ${CharBuilderResources.getRechargeText(res.recharge)}</span>
-			</div>
-			<span class="ve-ml-auto">${this._render_getResourcePips(res)}</span>
-		</div>`);
-
-		return veT`<div class="ve-flex-col ve-charsheet__box">
-			<div class="ve-charsheet__box-title">Limited Uses</div>
-			${rows}
 		</div>`;
 	}
 
@@ -1129,7 +1138,6 @@ export class CharSheetUi {
 		const {slots, pact} = s.slots;
 		const rows = [];
 
-		// Spent slots come first; a click on a slot uses it and those before it, or regains it and those after it
 		const getPips = ({total, spent, fnSet, title}) => this._render_getUsePips({total, spent, fnSet, title});
 
 		slots.forEach((total, ix) => {
@@ -1426,14 +1434,7 @@ export class CharSheetUi {
 					text: CharBuilderResources.getFeatureEntries(f.entity, {name: f.name})[0]?.text || "",
 					featureKey: CharBuilderResources.getFeatureResourceKey(f, f.entity),
 				});
-				if (resources.length) {
-					const head = ele.querySelector(".ve-charbuilder__collapsible-head");
-					resources.forEach(res => {
-						const pips = this._render_getResourcePips(res);
-						pips.classList.add("ve-ml-2");
-						head.append(pips);
-					});
-				}
+				this._doAddResourcePipsToHead(ele, resources);
 
 				if (!this._isEdit) return ele;
 
@@ -1572,7 +1573,7 @@ export class CharSheetUi {
 
 	// endregion
 
-	// region Background
+	// region Biography (the background itself is linked in the header, and its features listed with the others)
 
 	_render_tabBackground (s) {
 		const physical = [
@@ -1595,19 +1596,7 @@ export class CharSheetUi {
 			["backstory", "Backstory"],
 		];
 
-		const htmlBackground = s.background
-			? CharBuilderStepBase.getCollapsible({
-				title: Renderer.get().render(`{@background ${s.background.name}|${s.background.source}}`),
-				htmlMeta: "Background",
-				fnGetEntries: () => s.background.entries || [],
-			})
-			: veT`<div class="ve-muted ve-italic ve-small">No background chosen.</div>`;
-
 		return veT`<div class="ve-flex-col">
-			<div class="ve-flex-col ve-charsheet__box">
-				<div class="ve-charsheet__box-title">Background</div>
-				${htmlBackground}
-			</div>
 			<div class="ve-flex-col ve-charsheet__box">
 				<div class="ve-charsheet__box-title">Characteristics</div>
 				<div class="ve-charsheet__grid-details">
