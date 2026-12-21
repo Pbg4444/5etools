@@ -297,15 +297,16 @@
 			max-width: 100%;
 		}
 
+		// Proficiency bonus, speed, and inspiration: only as wide as their labels; the hit points take the rest of the row
 		&__top-stats {
 			display: flex;
 			gap: 8px;
-			flex: 1 1 240px;
+			flex: 0 0 auto;
 		}
 
 		&__stat {
-			flex: 1 1 0;
-			min-width: 72px;
+			flex: 0 0 auto;
+			min-width: 64px;
 			padding: 4px 6px;
 			border: 1px solid vars.$rgb-border-grey;
 			border-radius: 8px;
@@ -752,6 +753,11 @@
 			&__top-stats,
 			&__hp {
 				flex-basis: 100%;
+			}
+
+			// (Sharing the full width, on their own row)
+			&__top-stats &__stat {
+				flex: 1 1 0;
 			}
 
 			&__name {
