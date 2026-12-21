@@ -21,6 +21,14 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		return {cnt: null, label: "Spells"};
 	}
 
+	static _TITLE_MAX = "Maximum reached. Untick a spell to choose a different one.";
+
+	_isAtMax ({meta, target, sp}) {
+		const {cntCantrips, cntSpells} = this._getCounts(meta);
+		if (sp.level === 0) return !!meta.spellMeta.cntCantrips && cntCantrips >= meta.spellMeta.cntCantrips;
+		return target.cnt != null && cntSpells >= target.cnt;
+	}
+
 	_getCounts (meta) {
 		const chosen = this._parent.summary.getChosenSpells(meta.cls);
 		return {
@@ -97,6 +105,21 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 				spellMeta.cntSpellbook != null && spellMeta.cntPrepared != null ? `<span class="ve-mr-3 ve-muted"><b>Prepared each day:</b> ${spellMeta.cntPrepared}</span>` : "",
 				spellMeta.maxSpellLevel > 0 ? `<span class="ve-mr-3 ve-muted"><b>Max spell level:</b> ${Parser.getOrdinalForm(spellMeta.maxSpellLevel)}</span>` : `<span class="ve-mr-3 ve-muted ve-italic">No spell slots at this level</span>`,
 			].join(""));
+			doApplyLimits();
+		};
+
+		// Once a count is full, the other spells of that kind can't be ticked
+		const doApplyLimits = () => {
+			const {cntCantrips, cntSpells} = this._getCounts(meta);
+			const isCantripsFull = !!spellMeta.cntCantrips && cntCantrips >= spellMeta.cntCantrips;
+			const isSpellsFull = target.cnt != null && cntSpells >= target.cnt;
+			rowMetas.forEach(({sp, cb, row}) => {
+				if (cb.checked) return;
+				const isFull = sp.level === 0 ? isCantripsFull : isSpellsFull;
+				cb.disabled = isFull;
+				cb.title = isFull ? this.constructor._TITLE_MAX : "";
+				row.classList.toggle("ve-charbuilder__spell-row--full", isFull);
+			});
 		};
 
 		const iptSearch = veT`<input class="ve-form-control ve-input-xs ve-charbuilder__ipt-search" type="search" placeholder="Search spells\u2026">`;
@@ -113,6 +136,10 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			}
 			cb.vee.onn("change", () => {
 				const cur = new Set(this._state.spells?.[key] || []);
+				if (cb.checked && this._isAtMax({meta, target, sp})) {
+					cb.checked = false;
+					return;
+				}
 				if (cb.checked) cur.add(uid);
 				else cur.delete(uid);
 				this._parent.setStateObjKey("spells", key, [...cur]);

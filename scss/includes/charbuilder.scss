@@ -204,6 +204,10 @@
 			background-color: vars.$rgb-stripe-grey;
 		}
 
+		&__spell-row--full {
+			opacity: 0.55;
+		}
+
 		&__icn-prof {
 			color: vars.$rgb-active-blue;
 		}

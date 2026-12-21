@@ -677,20 +677,34 @@ export class CharBuilderSummary {
 
 	static getFeatureKey ({name, origin}) { return `${origin}__${name}`.toLowerCase(); }
 
-	/** A feature added on the character sheet: a feat, a class option (e.g. an invocation), or free text. */
-	_getCustomFeature (custom) {
+	static CATEGORY_FEAT = "Feat";
+	static CATEGORY_OTHER = "Other";
+
+	/**
+	 * A feature added on the character sheet: a feat, a class option (e.g. an invocation), or free text.
+	 * It is filed under the same category as the features the builder grants.
+	 */
+	_getCustomFeature (custom, {optProgMetas}) {
 		if (!custom) return null;
-		const base = {key: `custom__${custom.id}`, customId: custom.id, level: null, origin: "Added"};
+		const base = {key: `custom__${custom.id}`, customId: custom.id, level: null, isCustom: true};
 		if (custom.featUid) {
 			const feat = this._parent.getFeatByUid(custom.featUid);
-			return feat ? {...base, name: feat.name, origin: "Added Feat", entity: feat} : null;
+			return feat ? {...base, name: feat.name, origin: this.constructor.CATEGORY_FEAT, entity: feat} : null;
 		}
 		if (custom.optFeatureUid) {
 			const of = this._parent.getOptionalfeatureByUid(custom.optFeatureUid);
-			return of ? {...base, name: of.name, origin: "Added Option", entity: of} : null;
+			return of ? {...base, name: of.name, origin: this._getOptionalFeatureCategory({of, optProgMetas}), entity: of} : null;
 		}
 		const name = custom.name?.trim() || "Custom Feature";
-		return {...base, name, entity: {name, entries: custom.text?.trim() ? custom.text.trim().split(/\n+/) : []}};
+		return {...base, name, origin: custom.category?.trim() || this.constructor.CATEGORY_OTHER, entity: {name, entries: custom.text?.trim() ? custom.text.trim().split(/\n+/) : []}};
+	}
+
+	/** File an option under the class progression that grants its type (e.g. "Warlock: Eldritch Invocations"), else under the type's name. */
+	_getOptionalFeatureCategory ({of, optProgMetas}) {
+		const types = of.featureType || [];
+		const match = optProgMetas.find(({prog}) => (prog.featureType || []).some(ft => types.includes(ft)));
+		if (match) return `${match.meta.cls.name}: ${match.prog.name}`;
+		return types.length ? Parser.optFeatureTypeToFull(types[0]) : "Class Option";
 	}
 
 	getChosenSpells (cls) {
@@ -862,15 +876,16 @@ export class CharBuilderSummary {
 			}),
 			...this._getRaceTraits(race).map(({name, entity}) => ({name, origin: "Species", level: null, entity})),
 			...this._getBackgroundFeatures(background).map(({name, entity}) => ({name, origin: "Background", level: null, entity})),
-			...feats.map(({feat}) => ({name: feat.name, origin: "Feat", level: null, entity: feat})),
+			...feats.map(({feat}) => ({name: feat.name, origin: this.constructor.CATEGORY_FEAT, level: null, entity: feat})),
 		];
+		const optProgMetas = metas.flatMap(meta => CharBuilderUtil.getOptionalFeatureProgressions(meta).map(prog => ({meta, prog})));
 		const featuresRemoved = st.featuresRemoved || {};
 		const features = [
 			...featuresBase
 				.map(f => ({...f, key: this.constructor.getFeatureKey(f)}))
 				.filter(f => !featuresRemoved[f.key]),
 			...(st.featuresCustom || [])
-				.map(custom => this._getCustomFeature(custom))
+				.map(custom => this._getCustomFeature(custom, {optProgMetas}))
 				.filter(Boolean),
 		];
 		// endregion

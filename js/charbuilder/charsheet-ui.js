@@ -2,6 +2,7 @@ import {CharBuilderTransfer} from "./charbuilder-transfer.js";
 import {CharBuilderIcon} from "./charbuilder-icon.js";
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
+import {CharBuilderSummary} from "./charbuilder-summary.js";
 import {CHARBUILDER_STEP_CLASS} from "./charbuilder-consts.js";
 import {CharSheetLevelUp} from "./charsheet-levelup.js";
 
@@ -1137,7 +1138,7 @@ export class CharSheetUi {
 			const eles = features.map(f => {
 				const ele = CharBuilderStepBase.getCollapsible({
 					title: f.name,
-					htmlMeta: f.level ? `Level ${f.level}` : "",
+					htmlMeta: f.level ? `Level ${f.level}` : f.isCustom ? `<span title="Added on the character sheet">Added</span>` : "",
 					fnGetEntries: () => f.entity.entries || [],
 				});
 				if (!this._isEdit) return ele;
@@ -1174,6 +1175,33 @@ export class CharSheetUi {
 		this._state.featuresCustom = [...(this._state.featuresCustom || []), {id: CryptUtil.uid(), ...custom}];
 	}
 
+	/** Offer the sheet's existing categories (Species, Background, Feat, each class…) plus a new one. */
+	async _pGetCustomFeatureCategory () {
+		const {CATEGORY_FEAT, CATEGORY_OTHER} = CharBuilderSummary;
+		const s = this._ui.summary.getSummary();
+		const valNew = "New category\u2026";
+		const categories = [
+			...new Set([
+				...s.classes.map(it => it.cls.name),
+				...s.features.map(f => f.origin),
+				"Species",
+				"Background",
+				CATEGORY_FEAT,
+			]),
+		].filter(it => it !== CATEGORY_OTHER);
+		categories.push(CATEGORY_OTHER);
+		const category = await InputUiUtil.pGetUserEnum({
+			title: "Category",
+			values: [...categories, valNew],
+			default: CATEGORY_OTHER,
+			isResolveItem: true,
+		});
+		if (category == null || typeof category === "symbol") return null;
+		if (category !== valNew) return category;
+		const categoryNew = await InputUiUtil.pGetUserString({title: "New Category Name"});
+		return categoryNew?.trim() || null;
+	}
+
 	_render_getBtnAddFeature () {
 		const pAddFromModal = async ({modalFilter, entities, fnGetCustom}) => {
 			const selected = await modalFilter.pGetUserSelection();
@@ -1199,8 +1227,10 @@ export class CharSheetUi {
 			new ContextUtil.Action("Custom Feature\u2026", async () => {
 				const name = await InputUiUtil.pGetUserString({title: "Feature Name"});
 				if (!name?.trim()) return;
+				const category = await this._pGetCustomFeatureCategory();
+				if (category == null) return;
 				const text = await InputUiUtil.pGetUserText({title: `${name.trim()}: Description (optional; 5etools tags such as {@spell fireball} work)`});
-				this._doAddCustomFeature({name: name.trim(), text: text || ""});
+				this._doAddCustomFeature({name: name.trim(), category, text: text || ""});
 			}),
 		]);
 
