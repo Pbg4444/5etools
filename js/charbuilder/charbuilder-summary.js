@@ -267,6 +267,19 @@ export class CharBuilderSummary {
 				));
 			});
 
+		// Saving throws from feats (e.g. Resilient, for the ability its increase went to) and class features
+		this.getFeats().forEach(({feat, abilityChosen}) => {
+			(feat.savingThrowProficiencies || []).forEach(set => {
+				Parser.ABIL_ABVS.filter(ab => set[ab] === true).forEach(ab => saves.add(ab));
+				if (set.choose?.from) {
+					Object.keys(abilityChosen || {})
+						.filter(ab => set.choose.from.includes(ab))
+						.forEach(ab => saves.add(ab));
+				}
+			});
+		});
+		metas.forEach(meta => this.constructor._getClassFeatureSaves(meta).forEach(ab => saves.add(ab)));
+
 		const expertiseMeta = this.getExpertiseMeta();
 		const expertiseFixedProficient = expertiseMeta.fixed.filter(sk => skills.has(sk));
 		const {chosen: expertiseChosen, bySource: expertiseBySource} = this.getChosenExpertise({skills, expertiseMeta, fixed: expertiseFixedProficient});
@@ -403,7 +416,7 @@ export class CharBuilderSummary {
 					if (!meta?.uid) return;
 					const feat = this._parent.getFeatByUid(meta.uid);
 					if (!feat) return;
-					out.push({feat, ix: ix++, origin: namespace});
+					out.push({feat, ix: ix++, origin: namespace, abilityChosen: meta.abilityChosen || null});
 				});
 			});
 
@@ -937,6 +950,15 @@ export class CharBuilderSummary {
 			.sum();
 	}
 
+	/** Saving throw proficiencies from class features, e.g. a Monk's Diamond Soul or a Rogue's Slippery Mind. */
+	static _getClassFeatureSaves ({cls, sc, level}) {
+		const names = new Set(CharBuilderUtil.getFeatures({cls, sc, level}).map(({entity}) => (entity.name || "").toLowerCase()));
+		const isOne = cls.edition === "one";
+		if (cls.name === "Monk" && (names.has("diamond soul") || names.has("disciplined survivor"))) return [...Parser.ABIL_ABVS];
+		if (cls.name === "Rogue" && names.has("slippery mind")) return isOne ? ["wis", "cha"] : ["wis"];
+		return [];
+	}
+
 	/** Speed from feats (e.g. Mobile), class features (e.g. a Monk's Unarmored Movement), and heavy armor. */
 	_getSpeedBonusFromFeatures ({metas, feats, race, acMeta, scores}) {
 		let out = feats.map(({feat}) => this.constructor._getFeatSpeedBonus(feat)).sum();
@@ -1102,9 +1124,11 @@ export class CharBuilderSummary {
 
 		// region Abilities/saves/skills
 		const abilities = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: {score: scores[ab] || 0, mod: mods[ab]}}));
+		// A Paladin's Aura of Protection includes themselves
+		const bonusSaveAura = hasFeature("aura of protection") ? Math.max(1, mods.cha) : 0;
 		const saves = Parser.ABIL_ABVS.mergeMap(ab => {
 			const isProficient = profs.saves.has(ab);
-			return {[ab]: {isProficient, bonus: mods[ab] + (isProficient ? pb : 0)}};
+			return {[ab]: {isProficient, bonus: mods[ab] + (isProficient ? pb : 0) + bonusSaveAura}};
 		});
 		const skills = Object.entries(Parser.SKILL_TO_ATB_ABV)
 			.sort(([a], [b]) => SortUtil.ascSortLower(a, b))
