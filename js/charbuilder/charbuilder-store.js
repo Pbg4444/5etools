@@ -93,9 +93,11 @@ export class CharBuilderStore {
 		return [this.HASH_SHEET, encodeURIComponent(id), isEdit ? this.HASH_EDIT : null].filter(Boolean).join(HASH_PART_SEP);
 	}
 
-	/** `#build,<character ID>,<step ID>`: the character in the builder, at a step. */
-	static getBuildHash (id, stepId = null) {
-		return [this.HASH_BUILD, encodeURIComponent(id), stepId].filter(Boolean).join(HASH_PART_SEP);
+	static HASH_STEP_ONLY = "only";
+
+	/** `#build,<character ID>,<step ID>`: the character in the builder, at a step; `…,only` shows only that step. */
+	static getBuildHash (id, stepId = null, {isStepOnly = false} = {}) {
+		return [this.HASH_BUILD, encodeURIComponent(id), stepId, stepId && isStepOnly ? this.HASH_STEP_ONLY : null].filter(Boolean).join(HASH_PART_SEP);
 	}
 
 	static getHomeUrl () { return `${UrlUtil.PG_CHARBUILDER}#${this.HASH_HOME}`; }

@@ -541,8 +541,16 @@
 			opacity: 0.55;
 		}
 
-		&__ipt-prepare-search {
-			max-width: 220px;
+		// (In the Spells header, which is in small caps: these are in normal type)
+		&__prepareds {
+			gap: 4px 12px;
+			font-variant: normal;
+			font-family: inherit;
+			text-transform: none;
+			letter-spacing: normal;
+			font-size: 13px;
+			font-weight: normal;
+			color: vars.$rgb-font;
 		}
 
 		&__chips {

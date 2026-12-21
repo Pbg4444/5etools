@@ -53,6 +53,10 @@
 				color: vars--night.$rgb-name-red--night;
 			}
 
+			&__prepareds {
+				color: vars--night.$rgb-font--night;
+			}
+
 			&__ability,
 			&__stat {
 				border-color: vars--night.$rgb-border-grey--night;

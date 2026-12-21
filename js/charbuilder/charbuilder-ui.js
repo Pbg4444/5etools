@@ -388,6 +388,19 @@ export class CharBuilderUi extends BaseComponent {
 
 	/** Set the handler for the "Finish" button, shown on the last step. */
 	setPFnOnFinish (pFn) { this._pFnOnFinish = pFn; }
+	/** Called by "Done", which ends the single-step view (see `setIsStepOnly`). */
+	setPFnOnDone (pFn) { this._pFnOnDone = pFn; }
+
+	get isStepOnly () { return !!this._isStepOnly; }
+
+	/**
+	 * Show only the current step, without the step tabs or "Back"/"Next" (e.g. the Spells step, opened from the sheet
+	 *  to prepare spells); "Done" ends it.
+	 */
+	setIsStepOnly (isStepOnly) {
+		this._isStepOnly = !!isStepOnly;
+		this._fnUpdateStepOnly?.();
+	}
 
 	async pInit () {
 		CharBuilderStepBase.doInitSelCloseOnSelect();
@@ -460,12 +473,27 @@ export class CharBuilderUi extends BaseComponent {
 			});
 		this._btnNext = btnNext;
 		const dispStepTitle = veT`<div class="ve-bold ve-mx-3 ve-text-center ve-charbuilder__footer-title"></div>`;
+		const btnDone = veT`<button class="ve-btn ve-btn-success ve-ml-auto" title="Back to the character sheet"><span class="fas fa-scroll"></span> Done</button>`
+			.vee.onn("click", async () => {
+				if (this._pFnOnDone) await this._pFnOnDone();
+			});
 
 		const wrpFooter = veT`<div class="ve-flex-v-center ve-charbuilder__footer ve-py-2 ve-print__hidden">
 			${btnPrev}
 			${dispStepTitle}
 			${btnNext}
+			${btnDone}
 		</div>`;
+		const hrNav = veT`<hr class="ve-hr-2 ve-print__hidden">`;
+
+		this._fnUpdateStepOnly = () => {
+			const isStepOnly = this.isStepOnly;
+			[wrpNav, hrNav, btnPrev, btnNext].forEach(ele => ele.vee.toggle(!isStepOnly));
+			btnDone.vee.toggle(isStepOnly);
+			// (The title is centred between the buttons; with only "Done", it starts at the left)
+			dispStepTitle.classList.toggle("ve-mr-auto", !isStepOnly);
+			this._hkStep?.();
+		};
 
 		const hkStep = () => {
 			let ixStep = Math.max(0, Math.min(CHARBUILDER_STEPS.length - 1, this._state.ixStep || 0));
@@ -499,7 +527,7 @@ export class CharBuilderUi extends BaseComponent {
 			btnNext.vee.toggleClass("ve-btn-primary", !isLastStep);
 			btnNext.vee.toggleClass("ve-btn-success", isLastStep);
 			btnNext.vee.html(isLastStep ? `<span class="fas fa-scroll"></span> Finish` : `Next <span class="glyphicon glyphicon-chevron-right"></span>`);
-			dispStepTitle.vee.txt(`Step ${ixsVisible.indexOf(ixStep) + 1} of ${ixsVisible.length}: ${stepMeta.name}`);
+			dispStepTitle.vee.txt(this.isStepOnly ? stepMeta.name : `Step ${ixsVisible.indexOf(ixStep) + 1} of ${ixsVisible.length}: ${stepMeta.name}`);
 
 			this._doRenderStep(stepMeta.id);
 		};
@@ -509,7 +537,7 @@ export class CharBuilderUi extends BaseComponent {
 		// The page (not this) scrolls, so that the scrollbar is at the edge of the window; the footer sticks to its bottom
 		veT(parent)`<div class="ve-flex-col ve-w-100 ve-charbuilder-grow ve-charbuilder">
 			${wrpNav}
-			<hr class="ve-hr-2 ve-print__hidden">
+			${hrNav}
 			<div class="ve-flex-col ve-w-100 ve-px-2 ve-charbuilder-grow ve-charbuilder__wrp-content">
 				${wrpContent}
 			</div>
@@ -517,6 +545,7 @@ export class CharBuilderUi extends BaseComponent {
 		</div>`;
 
 		this._doUpdateStepVisibility();
+		this._fnUpdateStepOnly();
 
 		this.addHookAllCharacter(() => this._doUpdateNavStatusesThrottled());
 		this._doUpdateNavStatuses();

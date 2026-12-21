@@ -66,6 +66,7 @@ class CharBuilderPage {
 
 		this._ui = new CharBuilderUi(data);
 		this._ui.setPFnOnFinish(() => this._pDoOpenSheet());
+		this._ui.setPFnOnDone(() => this._pDoOpenSheet());
 		this._ui.setPFnImport(({file, kind}) => this._pDoImportFile({file, kind, isOpenWizard: true}));
 		await this._ui.pInit();
 
@@ -109,7 +110,7 @@ class CharBuilderPage {
 		this._sheet = new CharSheetUi({
 			ui: this._ui,
 			fnOnEditModeChange: () => this._setHashFromView(),
-			pFnOpenBuilder: stepId => this._pDoOpenBuilderFromSheet(stepId),
+			pFnOpenBuilder: (stepId, opts) => this._pDoOpenBuilderFromSheet(stepId, opts),
 			pFnDelete: () => this._pDoDeleteFromSheet(),
 			history: this._history,
 			homeUrl: `#${CharBuilderStore.HASH_HOME}`,
@@ -309,9 +310,10 @@ class CharBuilderPage {
 		this._setHashFromView();
 	}
 
-	_doShowWizard (stepId = null) {
+	_doShowWizard (stepId = null, {isStepOnly = false} = {}) {
 		this._setView(this.constructor._VIEW_WIZARD);
 		if (stepId) this._ui.setStepById(stepId);
+		this._ui.setIsStepOnly(isStepOnly && !!stepId);
 		this._ui.doRenderActiveStep();
 		this._doUpdateWizardName();
 		this._setHashFromView();
@@ -342,7 +344,9 @@ class CharBuilderPage {
 	_getHashFromView () {
 		switch (this._view) {
 			case this.constructor._VIEW_HOME: return CharBuilderStore.HASH_HOME;
-			case this.constructor._VIEW_WIZARD: return this._ui.getStepId();
+			case this.constructor._VIEW_WIZARD: return this._ui.isStepOnly
+				? CharBuilderStore.getBuildHash(this._store.activeId, this._ui.getStepId(), {isStepOnly: true})
+				: this._ui.getStepId();
 			case this.constructor._VIEW_SHEET: return CharBuilderStore.getSheetHash(this._store.activeId, {isEdit: this._sheet.isEdit});
 			default: return null;
 		}
@@ -365,13 +369,14 @@ class CharBuilderPage {
 
 		// A saved character, on its sheet or in the builder
 		if (modeLower === CharBuilderStore.HASH_SHEET || modeLower === CharBuilderStore.HASH_BUILD) {
-			const [idRaw, extra] = rest.map(it => decodeURIComponent(it).trim());
+			const [idRaw, extra, extra2] = rest.map(it => decodeURIComponent(it).trim());
 			if (!idRaw || !await this._pDoActivateCharacter(idRaw)) {
 				JqueryUtil.doToast({type: "warning", content: `Character not found! It may have been deleted, or made in a different browser.`});
 				return this._pDoShowHome();
 			}
 			if (modeLower === CharBuilderStore.HASH_SHEET) return this._doShowSheet({isEdit: extra?.toLowerCase() === CharBuilderStore.HASH_EDIT});
-			return this._doShowWizard(CHARBUILDER_STEPS.find(it => it.id === extra)?.id || CHARBUILDER_STEP_CLASS);
+			const stepId = CHARBUILDER_STEPS.find(it => it.id === extra)?.id;
+			return this._doShowWizard(stepId || CHARBUILDER_STEP_CLASS, {isStepOnly: !!stepId && extra2?.toLowerCase() === CharBuilderStore.HASH_STEP_ONLY});
 		}
 
 		const mode = CHARBUILDER_STEP_ALIASES[modeLower] || modeLower;
@@ -411,10 +416,15 @@ class CharBuilderPage {
 		this._doShowSheet();
 	}
 
-	async _pDoOpenBuilderFromSheet (stepId) {
+	/**
+	 * @param stepId
+	 * @param [opts]
+	 * @param [opts.isStepOnly] Show only that step, e.g. Spells, to prepare spells.
+	 */
+	async _pDoOpenBuilderFromSheet (stepId, {isStepOnly = false} = {}) {
 		await this._pDoSaveActive();
 		this._doResetLockBaseline();
-		this._doShowWizard(stepId || CHARBUILDER_STEP_CLASS);
+		this._doShowWizard(stepId || CHARBUILDER_STEP_CLASS, {isStepOnly});
 	}
 
 	async _pDoDeleteFromSheet () {

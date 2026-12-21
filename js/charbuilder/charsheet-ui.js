@@ -3,7 +3,7 @@ import {CharBuilderIcon} from "./charbuilder-icon.js";
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
-import {CHARBUILDER_STEP_CLASS} from "./charbuilder-consts.js";
+import {CHARBUILDER_STEP_CLASS, CHARBUILDER_STEP_SPELLS} from "./charbuilder-consts.js";
 
 /**
  * An editable, tabbed character sheet for a character made with the Character Builder.
@@ -878,7 +878,6 @@ export class CharSheetUi {
 				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${Renderer.get().render(`{@hit ${grp.attack}||${grp.name} Spell Attack}`)}</div><div class="ve-charsheet__stat-lbl">Spell Attack</div></div>
 				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${grp.dc}</div><div class="ve-charsheet__stat-lbl">Save DC</div></div>
 			</div>
-			${this._render_getPrepared(grp.caster)}
 		</div>`);
 
 		const wrpSlots = this._render_getSpellSlots(s);
@@ -901,7 +900,7 @@ export class CharSheetUi {
 			});
 
 		if (!Object.keys(byLevel).length) {
-			veT`<div class="ve-muted ve-italic ve-small ve-mt-2">No spells chosen yet. Use <b>Manage Spells</b> to choose them.</div>`.vee.appendTo(wrpLevels);
+			veT`<div class="ve-muted ve-italic ve-small ve-mt-2">No spells chosen yet. Use <b>${groups.some(grp => grp.caster?.prepareMode) ? "Prepare" : "Manage Spells"}</b> to choose them.</div>`.vee.appendTo(wrpLevels);
 		}
 
 		return veT`<div class="ve-flex-col">
@@ -910,7 +909,7 @@ export class CharSheetUi {
 			</div>` : null}
 			${wrpSlots}
 			<div class="ve-flex-col ve-charsheet__box">
-				<div class="ve-flex-v-center ve-charsheet__box-title">Spells</div>
+				<div class="ve-flex-v-center ve-flex-wrap ve-charsheet__box-title">Spells${this._render_getPrepareds(groups)}</div>
 				${wrpLevels}
 			</div>
 		</div>`;
@@ -968,21 +967,33 @@ export class CharSheetUi {
 
 	// region Prepared spells
 
-	/** For a class which prepares spells after a Long Rest: how many are prepared, and a button to change them. */
-	_render_getPrepared (caster) {
-		if (!caster?.prepareMode || !caster.uidsPrepared || !(caster.maxSpellLevel > 0)) return null;
+	/** The builder's Spells step, on its own: to choose spells, or prepare them. */
+	_pDoOpenSpells () { return this._pFnOpenBuilder(CHARBUILDER_STEP_SPELLS, {isStepOnly: true}); }
 
+	/**
+	 * In the Spells header: for each class which prepares spells after a Long Rest, how many are prepared; and a button
+	 *  to change them (or for other classes, to change spells).
+	 */
+	_render_getPrepareds (groups) {
+		const casters = groups.map(grp => grp.caster).filter(Boolean);
+		if (!casters.length) return null;
+		const preparers = casters.filter(caster => caster.prepareMode && caster.uidsPrepared && caster.maxSpellLevel > 0);
+
+		const btn = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-print__hidden" title="${preparers.length ? "Change your prepared spells, e.g. after a Long Rest" : "Change your spells"}"><span class="fas fa-book-open ve-mr-1"></span>${preparers.length ? "Prepare" : "Manage Spells"}</button>`
+			.vee.onn("click", () => this._pDoOpenSpells());
+
+		return veT`<div class="ve-flex-v-center ve-flex-wrap ve-ml-auto ve-charsheet__prepareds">
+			${preparers.map(caster => this._render_getPrepared(caster, {isMulti: preparers.length > 1})).join("")}
+			${btn}
+		</div>`;
+	}
+
+	_render_getPrepared (caster, {isMulti}) {
 		const cnt = caster.uidsPrepared.size;
 		const max = caster.cntPrepared;
 		const clsCnt = max == null ? "" : cnt === max ? "text-success" : cnt > max ? "text-danger" : "text-warning";
 
-		const btn = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-ml-2 ve-print__hidden" title="Change your prepared spells, e.g. after a Long Rest"><span class="fas fa-book-open ve-mr-1"></span>Prepare</button>`
-			.vee.onn("click", () => this._pDoPrepareSpells(caster));
-
-		return veT`<div class="ve-flex-v-center ve-mt-1 ve-small">
-			<span><b>Prepared:</b> <span class="${clsCnt}">${cnt}${max != null ? `/${max}` : ""}</span></span>
-			${btn}
-		</div>`;
+		return `<span>${isMulti ? `${caster.cls.name.qq()} ` : ""}Prepared: <span class="${clsCnt}">${cnt}${max != null ? `/${max}` : ""}</span></span>`;
 	}
 
 	/** Toggle whether a spell from a spellbook is prepared. */
@@ -998,97 +1009,6 @@ export class CharSheetUi {
 			uids.add(uid);
 		}
 		this._ui.summary.doSetPreparedSpellUids(caster.cls, caster.prepareMode, uids);
-	}
-
-	/** Choose prepared spells: from a Wizard's spellbook, or from the whole class spell list (e.g. a Cleric). */
-	async _pDoPrepareSpells (caster) {
-		const isSpellbook = caster.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK;
-		const max = caster.cntPrepared;
-
-		const pool = (isSpellbook ? caster.spells : this._ui.summary.getClassSpellList(caster.cls, caster.sc))
-			.filter(sp => sp.level > 0 && sp.level <= caster.maxSpellLevel)
-			.sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSortLower(a.name, b.name) || SortUtil.ascSortLower(a.source, b.source));
-
-		const uids = new Set(caster.uidsPrepared);
-
-		const {eleModalInner, doClose} = UiUtil.getShowModal({
-			title: `Prepare Spells: ${caster.cls.name}`,
-			isHeaderBorder: true,
-			isMinHeight0: true,
-		});
-
-		const dispCount = veT`<div class="ve-bold"></div>`;
-		const iptSearch = veT`<input class="ve-form-control ve-input-xs ve-ml-auto ve-charsheet__ipt-prepare-search" type="search" placeholder="Search spells\u2026">`;
-
-		const rowMetas = pool.map(sp => {
-			const uid = this._ui.constructor.getUid(sp);
-			const cb = veT`<input type="checkbox" class="ve-mr-2 ve-no-shrink">`;
-			cb.checked = uids.has(uid);
-			cb.vee.onn("change", () => {
-				if (cb.checked) uids.add(uid);
-				else uids.delete(uid);
-				this._ui.summary.doSetPreparedSpellUids(caster.cls, caster.prepareMode, uids);
-				doUpdate();
-			});
-			const row = veT`<label class="ve-flex-v-center ve-mb-0 ve-charbuilder__choice-row">
-				${cb}
-				<span class="ve-mr-auto ve-min-w-0">${Renderer.get().render(`{@spell ${sp.name}|${sp.source}}`)}${sp.meta?.ritual ? ` <span class="ve-muted ve-small" title="Ritual">(R)</span>` : ""}${sp.duration?.some(d => d.concentration) ? ` <span class="ve-muted ve-small" title="Concentration">(C)</span>` : ""}</span>
-				<span class="ve-small ve-muted ve-ml-2 ve-no-shrink">${Parser.sourceJsonToAbv(sp.source)}</span>
-			</label>`;
-			row.querySelectorAll("a[href]").forEach(a => {
-				a.target = "_blank";
-				a.rel = "noopener noreferrer";
-			});
-			return {sp, cb, row, searchName: sp.name.toLowerCase()};
-		});
-
-		const byLevel = {};
-		rowMetas.forEach(rm => (byLevel[rm.sp.level] ||= []).push(rm));
-		const levelMetas = Object.entries(byLevel).map(([lvl, rms]) => ({
-			rms,
-			wrp: veT`<div class="ve-flex-col">
-				<div class="ve-charsheet__spell-level-head">${Parser.getOrdinalForm(Number(lvl))} Level</div>
-				${rms.map(rm => rm.row)}
-			</div>`,
-		}));
-
-		const doUpdate = () => {
-			const isFull = max != null && uids.size >= max;
-			const clsCnt = max == null ? "" : uids.size === max ? "text-success" : uids.size > max ? "text-danger" : "text-warning";
-			dispCount.vee.html(`Prepared: <span class="${clsCnt}">${uids.size}${max != null ? `/${max}` : ""}</span>`);
-			rowMetas.forEach(({cb, row}) => {
-				const isDisabled = !cb.checked && isFull;
-				cb.disabled = isDisabled;
-				row.classList.toggle("ve-charbuilder__choice-row--disabled", isDisabled);
-				row.title = isDisabled ? "Maximum reached. Untick a spell to prepare a different one." : "";
-			});
-		};
-
-		iptSearch.vee.onn("input", () => {
-			const search = iptSearch.vee.val().trim().toLowerCase();
-			levelMetas.forEach(({rms, wrp}) => {
-				let cntVisible = 0;
-				rms.forEach(rm => {
-					const isVisible = !search || rm.searchName.includes(search);
-					rm.row.vee.toggle(isVisible);
-					if (isVisible) cntVisible++;
-				});
-				wrp.vee.toggle(!!cntVisible);
-			});
-		});
-
-		doUpdate();
-
-		const btnDone = veT`<button class="ve-btn ve-btn-primary ve-btn-sm">Done</button>`.vee.onn("click", () => doClose());
-
-		veT(eleModalInner)`<div class="ve-flex-col ve-pb-2">
-			<div class="ve-small ve-muted ve-italic ve-mb-2">${isSpellbook ? "Choose which spells from your spellbook you have prepared." : `Choose your prepared spells from the ${caster.cls.name.qq()} spell list.`} You can change them after a Long Rest. Cantrips are always prepared.</div>
-			<div class="ve-flex-v-center ve-mb-2">${dispCount}${iptSearch}</div>
-			<div class="ve-flex-col">
-				${pool.length ? levelMetas.map(it => it.wrp) : `<div class="ve-italic ve-muted">${isSpellbook ? "Your spellbook has no spells to prepare yet." : "No spells to prepare."}</div>`}
-			</div>
-			<div class="ve-flex-h-right ve-mt-2">${btnDone}</div>
-		</div>`;
 	}
 
 	// endregion
