@@ -379,11 +379,15 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 	 */
 	_render_getLevelTable ({cls, sc, level, minLevel, levelHad, maxLevel, fnSetLevel}) {
 		const byLevel = {};
-		CharBuilderUtil.getFeatures({cls, sc, level: CharBuilderUtil.MAX_LEVEL})
-			.forEach(({level: lvl, entity, isOptional}) => {
+		const featuresOptional = this._state.featuresOptional || {};
+		CharBuilderUtil.getFeatures({cls, sc, level: CharBuilderUtil.MAX_LEVEL, isAllOptional: true})
+			.forEach(({level: lvl, entity, isOptional, keyOptional}) => {
 				const nameFeature = entity._displayName || entity.name;
 				if (!nameFeature) return;
-				(byLevel[lvl] ||= []).push(isOptional ? `<i class="ve-muted" title="Optional feature">${nameFeature.qq()}</i>` : nameFeature.qq());
+				if (!isOptional) return (byLevel[lvl] ||= []).push(nameFeature.qq());
+				(byLevel[lvl] ||= []).push(featuresOptional[keyOptional]
+					? `<span title="Optional feature (chosen)">${nameFeature.qq()}</span>`
+					: `<i class="ve-muted" title="Optional feature (not chosen; tick it under &quot;Optional Class Features&quot; to gain it)">${nameFeature.qq()}</i>`);
 			});
 
 		const nameRadio = `charbuilder-level-${CryptUtil.uid()}`;
@@ -580,6 +584,50 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		});
 	}
 
+	/**
+	 * Optional class features (e.g. Tasha's options for 2014 classes, which add to or replace a feature) are only
+	 *  gained when ticked here.
+	 */
+	_render_getChoicesOptionalClassFeatures (meta) {
+		const optionals = CharBuilderUtil.getFeatures({...meta, isAllOptional: true}).filter(({isOptional}) => isOptional);
+		if (!optionals.length) return [];
+
+		const chosen = this._state.featuresOptional || {};
+		const rows = optionals.map(({entity, keyOptional, level}) => {
+			const cb = veT`<input type="checkbox" class="ve-mr-2 ve-no-shrink">`;
+			cb.checked = !!chosen[keyOptional];
+			cb.vee.onn("change", () => {
+				this._parent.setStateObjKey("featuresOptional", keyOptional, cb.checked ? true : undefined);
+				this._parent.doRenderActiveStep();
+			});
+
+			let html;
+			try {
+				html = Renderer.get().render(this.constructor._getFeatureTag(entity));
+			} catch (e) {
+				html = (entity._displayName || entity.name).qq();
+			}
+
+			const row = veT`<label class="ve-flex-v-center ve-mb-0 ve-charbuilder__choice-row">
+				${cb}
+				<span class="ve-mr-auto ve-min-w-0">${html} <span class="ve-muted ve-small">(Level ${level})</span></span>
+				${entity.source ? `<span class="ve-small ve-ml-2 ve-no-shrink ${Parser.sourceJsonToSourceClassname(entity.source)}" title="${Parser.sourceJsonToFull(entity.source).qq()}">${Parser.sourceJsonToAbv(entity.source)}</span>` : ""}
+			</label>`;
+			row.querySelectorAll("a[href]").forEach(a => {
+				a.target = "_blank";
+				a.rel = "noopener noreferrer";
+			});
+			return row;
+		});
+
+		return [veT`<div class="ve-flex-col ve-mb-2 ve-charbuilder__choice">
+			<div class="ve-flex-v-center ve-mb-1 ve-charbuilder__choice-head">
+				<div class="ve-bold ve-mr-auto">Optional Class Features <span class="ve-small ve-muted">(any number; ask your DM)</span></div>
+			</div>
+			${rows}
+		</div>`];
+	}
+
 	// endregion
 
 	/* -------------------------------------------- */
@@ -599,6 +647,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 			...this._render_getChoicesFeatureOptions(meta),
 			...this._render_getChoicesOptFeatures(meta),
 			...this._render_getChoicesFeats(meta),
+			...this._render_getChoicesOptionalClassFeatures(meta),
 		];
 
 		// Nothing to choose for this class (e.g. a multiclass, which gains fewer proficiencies); no section

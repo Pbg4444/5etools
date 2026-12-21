@@ -118,15 +118,26 @@ export class CharBuilderUtil {
 		});
 	}
 
-	static getFeatures ({cls, sc, level}) {
+	/**
+	 * Optional class features (e.g. Tasha's options for 2014 classes) are only included when chosen, in
+	 *  `featuresOptional` (keyed by `getOptionalFeatureKey`), or when `isAllOptional` is set.
+	 */
+	static getFeatures ({cls, sc, level, featuresOptional = null, isAllOptional = false}) {
 		const out = [];
 		if (!cls) return out;
+
+		const push = ({level, entity, isSubclass}) => {
+			const isOptional = !!entity.isClassFeatureVariant;
+			const keyOptional = isOptional ? this.getOptionalFeatureKey({cls, sc, entity, isSubclass, level}) : null;
+			if (isOptional && !isAllOptional && !featuresOptional?.[keyOptional]) return;
+			out.push({level, entity, isSubclass, isOptional, keyOptional});
+		};
 
 		(cls.classFeatures || [])
 			.slice(0, level)
 			.forEach((lvlFeatures, ixLvl) => {
 				(lvlFeatures || []).flatMap(ent => this._getFeaturesUnwrapped(ent)).forEach(ent => {
-					out.push({level: ent.level || ixLvl + 1, entity: ent, isSubclass: false, isOptional: !!ent.isClassFeatureVariant});
+					push({level: ent.level || ixLvl + 1, entity: ent, isSubclass: false});
 				});
 			});
 
@@ -135,12 +146,17 @@ export class CharBuilderUtil {
 				.forEach(lvlFeatures => {
 					(lvlFeatures || []).flatMap(ent => this._getFeaturesUnwrapped(ent)).forEach(ent => {
 						if ((ent.level || 0) > level) return;
-						out.push({level: ent.level, entity: ent, isSubclass: true, isOptional: !!ent.isClassFeatureVariant});
+						push({level: ent.level, entity: ent, isSubclass: true});
 					});
 				});
 		}
 
 		return out.sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSort(Number(a.isSubclass), Number(b.isSubclass)));
+	}
+
+	static getOptionalFeatureKey ({cls, sc, entity, isSubclass, level}) {
+		const prefix = isSubclass && sc ? `${cls.name}|${cls.source}__sc__${sc.shortName || sc.name}|${sc.source}` : `${cls.name}|${cls.source}`;
+		return `${prefix}__${entity.name}|${entity.source || ""}__${level}`.toLowerCase();
 	}
 
 	/**
@@ -161,8 +177,8 @@ export class CharBuilderUtil {
 	}
 
 	/** Count the number of "Ability Score Improvement" features granted by the class/subclass, up to the given level. */
-	static getAsiCount ({cls, sc, level}) {
-		return this.getFeatures({cls, sc, level})
+	static getAsiCount ({cls, sc, level, featuresOptional}) {
+		return this.getFeatures({cls, sc, level, featuresOptional})
 			.filter(it => this._isAsiFeature(it.entity))
 			.length;
 	}
@@ -221,7 +237,7 @@ export class CharBuilderUtil {
 	 * handled by `getOptionalFeatureProgressions` instead.
 	 * @return {Array<{feature: object, level: number, isSubclass: boolean, ixGroup: number, count: number, options: Array<object>}>}
 	 */
-	static getFeatureOptionGroups ({cls, sc, level}) {
+	static getFeatureOptionGroups ({cls, sc, level, featuresOptional}) {
 		const out = [];
 		const seen = new Set();
 
@@ -254,7 +270,7 @@ export class CharBuilderUtil {
 			if (ent.items) walk(ent.items, ctx);
 		};
 
-		this.getFeatures({cls, sc, level})
+		this.getFeatures({cls, sc, level, featuresOptional})
 			.forEach(({entity, isSubclass}) => walk(entity.entries, {feature: entity, isSubclass, ixGroup: 0}));
 
 		return out;

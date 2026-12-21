@@ -238,6 +238,8 @@ export class CharBuilderUi extends BaseComponent {
 					hpByLevel: meta.hpByLevel || null,
 					// For a class whose spellcasting ability is chosen (e.g. a Spellcaster Sidekick's, by its role)
 					spellcastingAbility: meta.spellcastingAbility || null,
+					// The optional class features chosen (e.g. Tasha's options), shared by all classes
+					featuresOptional: this._state.featuresOptional || {},
 				};
 			})
 			.filter(Boolean);
@@ -857,6 +859,7 @@ export class CharBuilderUi extends BaseComponent {
 			saveOverrides: {},
 			otherProficiencies: "",
 			featuresRemoved: {},
+			featuresOptional: {},
 			featuresCustom: [],
 			/** Limited uses spent, e.g. of Rage or a species' 1/day spell: resource key → number spent. See `CharBuilderResources`. */
 			usesSpent: {},

@@ -884,8 +884,9 @@ export class CharBuilderSummary {
 
 	_getUnarmoredDefenses ({metas, race}) {
 		const out = [];
-		metas.forEach(({cls, sc, level}) => {
-			const features = CharBuilderUtil.getFeatures({cls, sc, level});
+		metas.forEach(meta => {
+			const {cls} = meta;
+			const features = CharBuilderUtil.getFeatures(meta);
 			const hasUnarmored = features.some(({entity}) => (entity.name || "").toLowerCase() === "unarmored defense");
 			if (hasUnarmored) {
 				if (cls.name === "Barbarian") out.push({name: "Unarmored Defense", abilities: ["con"]});
@@ -982,8 +983,8 @@ export class CharBuilderSummary {
 	}
 
 	/** Saving throw proficiencies from class features, e.g. a Monk's Diamond Soul or a Rogue's Slippery Mind. */
-	static _getClassFeatureSaves ({cls, sc, level}) {
-		const names = new Set(CharBuilderUtil.getFeatures({cls, sc, level}).map(({entity}) => (entity.name || "").toLowerCase()));
+	static _getClassFeatureSaves ({cls, sc, level, featuresOptional}) {
+		const names = new Set(CharBuilderUtil.getFeatures({cls, sc, level, featuresOptional}).map(({entity}) => (entity.name || "").toLowerCase()));
 		const isOne = cls.edition === "one";
 		if (cls.name === "Monk" && (names.has("diamond soul") || names.has("disciplined survivor"))) return [...Parser.ABIL_ABVS];
 		if (cls.name === "Rogue" && names.has("slippery mind")) return isOne ? ["wis", "cha"] : ["wis"];
@@ -996,8 +997,9 @@ export class CharBuilderSummary {
 
 		const isHeavyArmor = acMeta.armor && CharBuilderUtil.getItemTypeAbv(acMeta.armor) === Parser.ITM_TYP_ABV__HEAVY_ARMOR;
 
-		metas.forEach(({cls, sc, level}) => {
-			const features = CharBuilderUtil.getFeatures({cls, sc, level});
+		metas.forEach(meta => {
+			const {cls, level} = meta;
+			const features = CharBuilderUtil.getFeatures(meta);
 			const hasFeature = nameLower => features.some(({entity}) => (entity.name || "").toLowerCase() === nameLower);
 			// Monks: +10 ft. at 2nd level, rising by 5 ft. at 6th, 10th, 14th, and 18th, without armor or a shield
 			if (cls.name === "Monk" && hasFeature("unarmored movement") && !acMeta.armor && !acMeta.shield) {
@@ -1033,9 +1035,7 @@ export class CharBuilderSummary {
 	/** Extra hit points from class features, e.g. a Draconic Sorcerer's +1 per Sorcerer level. */
 	static _getClassHpBonus (metas) {
 		return metas
-			.map(({cls, sc, level}) => {
-				return this._getDraconicResilience(CharBuilderUtil.getFeatures({cls, sc, level})) ? level : 0;
-			})
+			.map(meta => this._getDraconicResilience(CharBuilderUtil.getFeatures(meta)) ? meta.level : 0)
 			.sum();
 	}
 
