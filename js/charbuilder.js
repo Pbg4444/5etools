@@ -93,6 +93,7 @@ class CharBuilderPage {
 			pSaveThrottled();
 		});
 		this._isStoragePersistent = await CharBuilderUtil.pIsStoragePersistent();
+		if (this._isStoragePersistent) CharBuilderUtil.pRequestPersistentStorage().then(null);
 		CharBuilderUtil.bindLeaveGuard({fnIsUnsaved: () => this._isUnsaved(), pFnSave: () => this._pDoSaveActive()});
 		this._ui.addHookStep(() => this._setHashFromView());
 		this._ui.addHookBase("name", () => this._doUpdateWizardName());

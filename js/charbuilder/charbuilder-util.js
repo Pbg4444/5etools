@@ -88,6 +88,20 @@ export class CharBuilderUtil {
 	}
 
 	/**
+	 * Ask the browser to keep this site's storage, so that characters are not cleared to free space or (in Safari)
+	 * after a week without a visit. Firefox asks the user; other browsers decide for themselves.
+	 */
+	static async pRequestPersistentStorage () {
+		try {
+			if (!navigator.storage?.persist) return;
+			if (await navigator.storage.persisted?.()) return;
+			await navigator.storage.persist();
+		} catch {
+			// Not supported, or refused; characters are still saved, but the browser may clear them
+		}
+	}
+
+	/**
 	 * Ask before the page is left while a change is not yet saved. Save when the page is hidden, too, since mobile
 	 * browsers may close it without asking.
 	 */
