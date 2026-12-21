@@ -200,11 +200,12 @@
 		}
 
 		// The same gap between every box of the top row, as between the groups of boxes
+		// Narrow, fixed-width ability boxes; the stat and hit point boxes take the rest of the row
 		&__abilities {
 			display: grid;
-			grid-template-columns: repeat(6, minmax(72px, 1fr));
+			grid-template-columns: repeat(6, 64px);
 			gap: 8px;
-			flex: 3 1 480px;
+			flex: 0 0 auto;
 		}
 
 		&__ability {
@@ -231,10 +232,14 @@
 			white-space: nowrap;
 		}
 
+		// The abbreviations (STR, DEX, ...), larger than the other labels
 		&__ability-lbl {
 			max-width: 100%;
 			overflow: hidden;
 			text-overflow: ellipsis;
+			font-size: 0.95em;
+			font-weight: bold;
+			letter-spacing: 0.05em;
 		}
 
 		&__ability-mod {
@@ -253,6 +258,7 @@
 
 		&__ipt-ability {
 			width: 52px !important;
+			max-width: 100%;
 		}
 
 		&__top-stats {
@@ -426,7 +432,8 @@
 			align-items: stretch;
 		}
 
-		&__stat--ac {
+		&__stat--ac,
+		&__stat--init {
 			flex: 0 0 auto;
 		}
 

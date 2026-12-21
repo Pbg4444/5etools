@@ -696,7 +696,7 @@ export class CharSheetUi {
 				<div class="ve-charsheet__stat-lbl">Class</div>
 				${this._isEdit ? getBonusIpt({prop: "acBonus", title: "Bonus to AC, e.g. from magic items"}) : ""}
 			</div>
-			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat">
+			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat ve-charsheet__stat--init">
 				<div class="ve-charsheet__stat-lbl">Initiative</div>
 				<div class="ve-charsheet__stat-val">${Renderer.get().render(`{@initiative ${s.initiative}}`)}</div>
 				${this._isEdit ? getBonusIpt({prop: "initiativeBonus", title: "Bonus to initiative"}) : ""}
