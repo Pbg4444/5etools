@@ -696,16 +696,10 @@ export class CharSheetUi {
 
 		const {deathSaveSuccesses: successes, deathSaveFailures: failures} = s.play;
 
-		const btnDeceased = failures >= 3 && !s.isDeceased
-			? veT`<button class="ve-btn ve-btn-danger ve-btn-xxs ve-mt-1">Mark as Deceased</button>`.vee.onn("click", () => this._state.isDeceased = true)
-			: null;
-
 		return veT`<div class="ve-flex-col ve-charsheet__box ve-charsheet__death-saves">
 			<div class="ve-flex-v-center ve-charsheet__box-title">Death Saves <span class="ve-ml-auto ve-small">${Renderer.get().render(`{@d20 0|Roll|Death Saving Throw}`)}</span></div>
 			<div class="ve-flex-v-center ve-small"><span class="ve-charsheet__death-lbl">Successes</span>${getPips({prop: "deathSaveSuccesses", cnt: successes, clazz: "ve-charsheet__pip--success"})}</div>
 			<div class="ve-flex-v-center ve-small"><span class="ve-charsheet__death-lbl">Failures</span>${getPips({prop: "deathSaveFailures", cnt: failures, clazz: "ve-charsheet__pip--failure"})}</div>
-			${successes >= 3 ? `<div class="ve-small text-success ve-bold">Stable</div>` : ""}
-			${btnDeceased}
 		</div>`;
 	}
 

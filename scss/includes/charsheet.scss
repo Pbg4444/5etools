@@ -333,19 +333,27 @@
 			gap: 8px;
 		}
 
+		// Heal, amount, and Damage share the box's height, from its top to the bottom of the hit point bar
 		&__hp-controls {
-			width: 84px;
-			gap: 3px;
+			width: 96px;
+			gap: 4px;
 			flex-shrink: 0;
+
+			> * {
+				flex: 1 1 0;
+				min-height: 30px;
+				font-size: 14px;
+			}
 		}
 
 		&__ipt-hp-amount {
-			height: 26px !important;
+			height: auto !important;
 		}
 
 		&__hp-row {
 			align-items: flex-end;
 			gap: 4px;
+			margin-bottom: 6px;
 		}
 
 		&__hp-val {
@@ -367,9 +375,10 @@
 			font-weight: bold;
 		}
 
+		// (At the bottom of the box, level with the Damage button)
 		&__hp-bar {
 			height: 6px;
-			margin-top: 6px;
+			margin-top: auto;
 			border-radius: 3px;
 			background-color: vars.$rgb-border-grey;
 			overflow: hidden;
