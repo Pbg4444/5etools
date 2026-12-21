@@ -914,6 +914,31 @@ export class CharBuilderUtil {
 		return Parser.alignmentListToFull(alignment.split("")).toTitleCase();
 	}
 
+	static _SPEED_TYPES_OTHER = ["burrow", "climb", "fly", "swim"];
+
+	/**
+	 * Speeds other than walking, e.g. a flying speed.
+	 * @param race The species.
+	 * @param speedWalk The walking speed, which e.g. "a swimming speed equal to your walking speed" uses.
+	 * @return {Array<{type: string, value: number}>}
+	 */
+	static getSpeedsOther (race, {speedWalk}) {
+		const speed = race?.speed;
+		if (!speed || typeof speed !== "object") return [];
+		return this._SPEED_TYPES_OTHER
+			.map(type => {
+				const raw = speed[type];
+				const value = raw === true ? speedWalk : typeof raw === "number" ? raw : typeof raw?.number === "number" ? raw.number : null;
+				return value ? {type, value} : null;
+			})
+			.filter(Boolean);
+	}
+
+	/** E.g. "30 ft., fly 50 ft." */
+	static getSpeedText ({speedWalk, speedsOther}) {
+		return [`${speedWalk} ft.`, ...speedsOther.map(({type, value}) => `${type} ${value} ft.`)].join(", ");
+	}
+
 	static getSpeedWalk (race) {
 		if (race?.speed == null) return 30;
 		if (typeof race.speed === "number") return race.speed;

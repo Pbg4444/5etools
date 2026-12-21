@@ -1277,6 +1277,7 @@ export class CharBuilderSummary {
 		const speedWalk = CharBuilderUtil.getSpeedWalk(race)
 			+ this._getSpeedBonusFromFeatures({metas, feats, race, acMeta, scores})
 			+ (st.speedBonus || 0);
+		const speedsOther = CharBuilderUtil.getSpeedsOther(race, {speedWalk});
 		// endregion
 
 		// The 2014 Observant feat
@@ -1327,6 +1328,8 @@ export class CharBuilderSummary {
 			ac: acMeta,
 			initiative: initiativeBonus,
 			speedWalk,
+			speedsOther,
+			speedText: CharBuilderUtil.getSpeedText({speedWalk, speedsOther}),
 			darkvision: race?.darkvision || null,
 			resist: this.constructor._getImmResDisplayable(race?.resist),
 			immune: this.constructor._getImmResDisplayable(race?.immune),
@@ -1381,6 +1384,7 @@ export class CharBuilderSummary {
 			armorClass: s.ac.ac,
 			initiative: s.initiative,
 			speed: s.speedWalk,
+			speedsOther: Object.fromEntries(s.speedsOther.map(({type, value}) => [type, value])),
 			darkvision: s.darkvision,
 			proficiencies: {
 				armor: s.proficiencies.armor.map(it => Renderer.stripTags(`${it}`)),

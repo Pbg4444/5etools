@@ -129,15 +129,16 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 			{lbl: "Hit Points", val: s.hp.max || "\u2014", title: "Average hit points per level"},
 			{lbl: "Hit Dice", val: s.hp.hitDice || "\u2014"},
 			{lbl: "Initiative", val: CharBuilderUtil.getSignedNumber(s.initiative)},
-			{lbl: "Speed", val: `${s.speedWalk} ft.`, title: s.race ? Parser.getSpeedString(s.race) : ""},
+			{lbl: "Speed", val: `${s.speedWalk} ft.`, title: s.speedText, sub: s.speedsOther.map(({type, value}) => `${type.toTitleCase()} ${value} ft.`).join(", ")},
 			{lbl: "Proficiency", val: CharBuilderUtil.getSignedNumber(s.pb)},
 			{lbl: "Passive Perception", val: s.passivePerception},
 		];
 
 		return veT`<div class="ve-flex ve-flex-wrap ve-charbuilder-sheet__top-stats ve-mb-2">
-			${stats.map(({lbl, val, title}) => `<div class="ve-flex-col ve-flex-vh-center ve-charbuilder-sheet__stat" ${title ? `title="${title.qq()}"` : ""}>
+			${stats.map(({lbl, val, title, sub}) => `<div class="ve-flex-col ve-flex-vh-center ve-charbuilder-sheet__stat" ${title ? `title="${title.qq()}"` : ""}>
 				<div class="ve-charbuilder-sheet__stat-val">${val}</div>
 				<div class="ve-charbuilder-sheet__stat-lbl">${lbl}</div>
+				${sub ? `<div class="ve-small ve-muted">${sub}</div>` : ""}
 			</div>`).join("")}
 		</div>`;
 	}

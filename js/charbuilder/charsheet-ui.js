@@ -432,10 +432,11 @@ export class CharSheetUi {
 				<div class="ve-charsheet__stat-val">${CharBuilderUtil.getSignedNumber(s.pb)}</div>
 				<div class="ve-charsheet__stat-lbl">Bonus</div>
 			</div>
-			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat" title="${s.race ? Parser.getSpeedString(s.race).qq() : ""}">
+			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat" title="${s.speedText.qq()}">
 				<div class="ve-charsheet__stat-lbl">Walking</div>
 				<div class="ve-charsheet__stat-val">${s.speedWalk}<span class="ve-small ve-ml-1">ft.</span></div>
 				<div class="ve-charsheet__stat-lbl">Speed</div>
+				${s.speedsOther.length ? `<div class="ve-charsheet__stat-sub">${s.speedsOther.map(({type, value}) => `${type.toTitleCase()} ${value}`).join(", ")}</div>` : ""}
 			</div>
 			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat" title="10 + your Wisdom (Perception) bonus">
 				<div class="ve-charsheet__stat-lbl">Passive</div>
