@@ -92,6 +92,7 @@ class CharBuilderPage {
 
 		const wrpToolbar = veT`<div class="ve-flex-v-center ve-flex-wrap ve-charbuilder__toolbar ve-print__hidden ve-mb-1"></div>`;
 		this._render_wizardToolbar(wrpToolbar);
+		this._wrpWizardToolbar = wrpToolbar;
 		const wrpUi = veT`<div class="ve-flex-col ve-w-100 ve-min-w-0 ve-charbuilder-grow"></div>`;
 		this._wrpWizard = veT`<div class="ve-flex-col ve-w-100 ve-min-w-0 ve-charbuilder-grow">${wrpToolbar}${wrpUi}</div>`;
 		this._wrpSheet = veT`<div class="ve-flex-col ve-w-100 ve-min-w-0 ve-charbuilder-grow ve-hidden"></div>`;
@@ -314,6 +315,8 @@ class CharBuilderPage {
 		this._setView(this.constructor._VIEW_WIZARD);
 		if (stepId) this._ui.setStepById(stepId);
 		this._ui.setIsStepOnly(isStepOnly && !!stepId);
+		// (A single step, e.g. preparing spells, has only "Done", which returns to the sheet)
+		this._wrpWizardToolbar?.classList.toggle("ve-hidden", this._ui.isStepOnly);
 		this._ui.doRenderActiveStep();
 		this._doUpdateWizardName();
 		this._setHashFromView();
