@@ -442,6 +442,11 @@ export class CharSheetUi {
 				${btnInspiration}
 				<div class="ve-charsheet__stat-lbl">Inspiration</div>
 			</div>
+			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat" title="10 + your Wisdom (Perception) bonus">
+				<div class="ve-charsheet__stat-lbl">Passive</div>
+				<div class="ve-charsheet__stat-val">${s.passivePerception}</div>
+				<div class="ve-charsheet__stat-lbl">Perception</div>
+			</div>
 		</div>`;
 	}
 
