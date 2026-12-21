@@ -330,6 +330,8 @@ export class CharBuilderUi extends BaseComponent {
 				? CHARBUILDER_STEPS_FORCE_EDIT_ONLY.filter(id => this.getStepStatus(id)?.status === CHARBUILDER_STATUS_INCOMPLETE)
 				: [],
 		);
+		// A character still being created (some step incomplete) keeps its Equipment step shown
+		this._isWipAtBaseline = !!saved && this.getFirstIncompleteStepId() != null;
 		this._doRefreshLocks();
 		this._doUpdateStepVisibility();
 	}
@@ -527,6 +529,7 @@ export class CharBuilderUi extends BaseComponent {
 	isStepVisible (stepId) {
 		if (!CHARBUILDER_STEPS_FORCE_EDIT_ONLY.includes(stepId)) return true;
 		if (this._stepIdsIncompleteAtBaseline?.has(stepId)) return true;
+		if (stepId === CHARBUILDER_STEP_EQUIPMENT && this._isWipAtBaseline) return true;
 		const fnIsSet = this.constructor._STEP_TO_FN_IS_SET[stepId];
 		return !fnIsSet || !this.isLocked(fnIsSet);
 	}
@@ -535,8 +538,10 @@ export class CharBuilderUi extends BaseComponent {
 	static _STEP_TO_FN_IS_SET = {
 		[CHARBUILDER_STEP_SPECIES]: ({statgen}) => statgen._pb_raceHash != null || (statgen.common_ixRace != null && !!~statgen.common_ixRace),
 		[CHARBUILDER_STEP_BACKGROUND]: ({statgen}) => statgen._pb_backgroundHash != null || (statgen.common_ixBackground != null && !!~statgen.common_ixBackground),
+		// (Starting equipment is the class' and background's default options, unless others were chosen)
 		[CHARBUILDER_STEP_EQUIPMENT]: ({builder}) => !!(
-			builder.isSkipStartingEquipment
+			(builder.classes || []).length
+			|| builder.isSkipStartingEquipment
 			|| builder.isClassStartingGold
 			|| Object.keys(builder.equipChoices || {}).length
 			|| Object.keys(builder.equipTypeChoices || {}).length
