@@ -7,6 +7,7 @@ import {CharBuilderHistory} from "./charbuilder/charbuilder-history.js";
 import {CharBuilderIcon} from "./charbuilder/charbuilder-icon.js";
 import {CharBuilderData} from "./charbuilder/charbuilder-data.js";
 import {CharBuilderStore} from "./charbuilder/charbuilder-store.js";
+import {CharBuilderUtil} from "./charbuilder/charbuilder-util.js";
 import {
 	CHARBUILDER_STEPS,
 	CHARBUILDER_STEP_ABILITIES,
@@ -28,12 +29,15 @@ class CharBuilderPage {
 		this._store = {activeId: null, characters: {}};
 
 		this._isLoadingCharacter = false;
-		this._isDirty = false;
+		/** Counts changes, so that a change made while saving is not taken as saved. */
+		this._changeId = 0;
+		this._savedChangeId = 0;
+		this._isStoragePersistent = true;
+		this._isAnySaved = false;
 		this._lastSavedAt = 0;
 
 		this._wrpHome = null;
 		this._wrpWizard = null;
-		this._dispSaveStatus = null;
 		this._dispWizardName = null;
 		this._wrpWizardAvatar = null;
 	}
@@ -85,10 +89,11 @@ class CharBuilderPage {
 			if (this._isLoadingCharacter) return;
 			if (!this._getActiveSlot()) return;
 			this._history.onChange();
-			this._isDirty = true;
-			this._setSaveStatus("saving");
+			this._changeId++;
 			pSaveThrottled();
 		});
+		this._isStoragePersistent = await CharBuilderUtil.pIsStoragePersistent();
+		CharBuilderUtil.bindLeaveGuard({fnIsUnsaved: () => this._isUnsaved(), pFnSave: () => this._pDoSaveActive()});
 		this._ui.addHookStep(() => this._setHashFromView());
 		this._ui.addHookBase("name", () => this._doUpdateWizardName());
 		this._ui.addHookBase("icon", () => this._doUpdateWizardAvatar());
@@ -126,13 +131,14 @@ class CharBuilderPage {
 	async _pDoSaveActive () {
 		const slot = this._getActiveSlot();
 		if (!slot) return;
-		this._isDirty = false;
+		const changeId = this._changeId;
 		slot.data = this._ui.getSaveableState();
 		slot.name = this._ui.getCharacterName() || "Unnamed Character";
 		slot.lastModified = Date.now();
 		this._lastSavedAt = slot.lastModified;
 		this._store = await CharBuilderStore.pSetCharacter(slot, {isActive: true});
-		this._setSaveStatus("saved");
+		this._savedChangeId = Math.max(this._savedChangeId, changeId);
+		this._isAnySaved = true;
 		if (this._isHomeView()) this._render_home();
 	}
 
@@ -179,21 +185,10 @@ class CharBuilderPage {
 		return true;
 	}
 
-	// endregion
-
-	/* -------------------------------------------- */
-
-	// region Save status
-
-	_setSaveStatus (status) {
-		if (!this._dispSaveStatus) return;
-		if (status === "saving") {
-			this._dispSaveStatus.vee.html(`<span class="fas fa-rotate"></span><span class="ve-charbuilder__save-status-lbl"> Saving\u2026</span>`);
-			this._dispSaveStatus.vee.attr("title", "Saving\u2026");
-			return;
-		}
-		this._dispSaveStatus.vee.html(`<span class="fas fa-check"></span><span class="ve-charbuilder__save-status-lbl"> Saved</span>`);
-		this._dispSaveStatus.vee.attr("title", `Changes are saved automatically in this browser${this._lastSavedAt ? ` (last saved ${new Date(this._lastSavedAt).toLocaleTimeString()})` : ""}.`);
+	/** If the browser can't keep characters, every one made or changed here is lost when the page is closed. */
+	_isUnsaved () {
+		if (!this._isStoragePersistent) return this._isAnySaved || this._changeId > 0;
+		return this._changeId !== this._savedChangeId;
 	}
 
 	// endregion
@@ -206,7 +201,7 @@ class CharBuilderPage {
 
 	async _pDoShowHome () {
 		// Save any pending change first, so that the list is up to date
-		if (this._isDirty) await this._pDoSaveActive();
+		if (this._isUnsaved()) await this._pDoSaveActive();
 		this._wrpWizard.classList.add("ve-hidden");
 		this._wrpHome.classList.remove("ve-hidden");
 		this._render_home();
@@ -296,7 +291,9 @@ class CharBuilderPage {
 		veT(wrp)`<div class="ve-flex-col ve-w-100 ve-px-2 ve-py-2">
 			<div class="ve-flex-v-center ve-flex-wrap ve-mb-2">
 				<h2 class="ve-m-0 ve-mr-auto">Your Characters</h2>
-				<div class="ve-muted ve-small"><span class="fas fa-check ve-mr-1"></span>Characters are saved automatically in this browser.</div>
+				${this._isStoragePersistent
+		? `<div class="ve-muted ve-small"><span class="fas fa-check ve-mr-1"></span>Characters are saved automatically in this browser.</div>`
+		: `<div class="ve-small ve-text-danger" title="This browser does not allow the site to store data (e.g. in a private window). Export your characters to keep them."><span class="fas fa-triangle-exclamation ve-mr-1"></span>This browser can't save characters; they are lost when the page is closed.</div>`}
 			</div>
 			${chars.length ? wrpCards : `<div class="ve-charbuilder-home__empty ve-muted ve-italic ve-text-center ve-p-4">You have no characters yet. Create one to get started!</div>`}
 			<div class="ve-flex ve-flex-wrap ve-flex-h-center ve-mt-3 ve-charbuilder-home__actions">
@@ -452,9 +449,6 @@ class CharBuilderPage {
 			.vee.onn("click", () => this._pDoToggleForceEdit());
 		this._doUpdateBtnForceEdit();
 
-		this._dispSaveStatus = veT`<div class="ve-small ve-muted ve-no-wrap ve-no-shrink ve-ml-auto ve-charbuilder__save-status"></div>`;
-		this._setSaveStatus("saved");
-
 		// A single row, in which the name gives way first
 		veT(wrp)`
 			${this._wrpWizardAvatar}
@@ -464,7 +458,6 @@ class CharBuilderPage {
 				${this._btnForceEdit}
 				${btnHome}
 				${this._history.getButtons()}
-				${this._dispSaveStatus}
 			</div>
 		`;
 	}

@@ -4,6 +4,7 @@ import {CharBuilderData} from "./charbuilder/charbuilder-data.js";
 import {CharBuilderStore} from "./charbuilder/charbuilder-store.js";
 import {CharSheetUi} from "./charbuilder/charsheet-ui.js";
 import {CharBuilderHistory} from "./charbuilder/charbuilder-history.js";
+import {CharBuilderUtil} from "./charbuilder/charbuilder-util.js";
 
 /**
  * The Character Sheet page: view and play a character made with the Character Builder. Changes are saved automatically.
@@ -19,6 +20,10 @@ class CharSheetPage {
 		this._slot = null;
 
 		this._isLoadingCharacter = false;
+		/** Counts changes, so that a change made while saving is not taken as saved. */
+		this._changeId = 0;
+		this._savedChangeId = 0;
+		this._isStoragePersistent = true;
 		this._lastSavedAt = 0;
 	}
 
@@ -70,15 +75,16 @@ class CharSheetPage {
 		veT(wrpMain)`${wrpSheet}`;
 
 		this._sheet.render(wrpSheet);
-		this._sheet.setSaveStatus("saved", {lastSavedAt: this._lastSavedAt});
 
 		const pSaveThrottled = MiscUtil.throttle(this._pDoSave.bind(this), 250);
 		this._ui.addHookAllCharacter(() => {
 			if (this._isLoadingCharacter) return;
 			this._history.onChange();
-			this._sheet.setSaveStatus("saving");
+			this._changeId++;
 			pSaveThrottled();
 		});
+		this._isStoragePersistent = await CharBuilderUtil.pIsStoragePersistent();
+		CharBuilderUtil.bindLeaveGuard({fnIsUnsaved: () => this._isUnsaved(), pFnSave: () => this._pDoSave()});
 		this._ui.addHookBase("name", () => this._doUpdateTitle());
 
 		// Pick up changes made in the builder, or in another tab
@@ -128,12 +134,20 @@ class CharSheetPage {
 
 	async _pDoSave () {
 		if (!this._slot) return;
+		const changeId = this._changeId;
 		this._slot.data = this._ui.getSaveableState();
 		this._slot.name = this._ui.getCharacterName() || "Unnamed Character";
 		this._slot.lastModified = Date.now();
 		this._lastSavedAt = this._slot.lastModified;
 		await CharBuilderStore.pSetCharacter(this._slot);
-		this._sheet.setSaveStatus("saved", {lastSavedAt: this._lastSavedAt});
+		this._savedChangeId = Math.max(this._savedChangeId, changeId);
+	}
+
+	/** If the browser can't keep characters, any change made here is lost when the page is closed. */
+	_isUnsaved () {
+		if (!this._slot) return false;
+		if (!this._isStoragePersistent) return this._changeId > 0;
+		return this._changeId !== this._savedChangeId;
 	}
 
 	async _pDoSyncFromStore () {

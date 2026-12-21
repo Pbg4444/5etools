@@ -56,7 +56,6 @@ export class CharSheetUi {
 
 		this._wrpScroll = null;
 		this._wrpSheet = null;
-		this._dispSaveStatus = null;
 
 		this._isSilent = false;
 		this._isRenderPending = false;
@@ -192,28 +191,6 @@ export class CharSheetUi {
 
 	/* -------------------------------------------- */
 
-	// region Save status
-
-	setSaveStatus (status, {lastSavedAt = null} = {}) {
-		this._saveStatus = {status, lastSavedAt};
-		this._doUpdateSaveStatus();
-	}
-
-	_doUpdateSaveStatus () {
-		if (!this._dispSaveStatus || !this._saveStatus) return;
-		const {status, lastSavedAt} = this._saveStatus;
-		if (status === "saving") {
-			this._dispSaveStatus.vee.html(`<span class="fas fa-rotate"></span><span class="ve-charsheet__save-status-lbl"> Saving\u2026</span>`);
-			return;
-		}
-		this._dispSaveStatus.vee.html(`<span class="fas fa-check"></span><span class="ve-charsheet__save-status-lbl"> Saved</span>`);
-		this._dispSaveStatus.vee.attr("title", `Changes are saved automatically in this browser${lastSavedAt ? ` (last saved ${new Date(lastSavedAt).toLocaleTimeString()})` : ""}.`);
-	}
-
-	// endregion
-
-	/* -------------------------------------------- */
-
 	// region Header
 
 	_getClassLineHtml (s) {
@@ -264,9 +241,6 @@ export class CharSheetUi {
 				ContextUtil.pOpenMenu(evt, menu);
 			});
 
-		this._dispSaveStatus = veT`<div class="ve-small ve-muted ve-no-wrap ve-charsheet__save-status"></div>`;
-		this._doUpdateSaveStatus();
-
 		const metaParts = [
 			s.race ? `<span title="Species">${Renderer.get().render(`{@race ${s.race.name}|${s.race.source}}`)}</span>` : null,
 			s.background ? `<span title="Background">${Renderer.get().render(`{@background ${s.background.name}|${s.background.source}}`)}</span>` : null,
@@ -296,7 +270,6 @@ export class CharSheetUi {
 					<div class="ve-btn-group">${btnEdit}${btnMore}</div>
 					${this._homeUrl ? `<a class="ve-btn ve-btn-default ve-btn-sm" href="${this._homeUrl}" title="All characters"><span class="fas fa-users"></span><span class="ve-charsheet__btn-lbl"> Characters</span></a>` : ""}
 					${this._history ? this._history.getButtons() : ""}
-					${this._dispSaveStatus}
 				</div>
 			</div>
 		</div>`;

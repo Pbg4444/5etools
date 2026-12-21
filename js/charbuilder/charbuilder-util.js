@@ -81,6 +81,28 @@ export class CharBuilderUtil {
 		return ele?.closest(".viewport-wrapper") || document.scrollingElement || document.documentElement;
 	}
 
+	/** Whether characters are kept after the page is closed; not so if the browser blocks IndexedDB (e.g. some private windows). */
+	static async pIsStoragePersistent () {
+		await StorageUtil._initAsyncStorage();
+		return !StorageUtil._fakeStorageAsync;
+	}
+
+	/**
+	 * Ask before the page is left while a change is not yet saved. Save when the page is hidden, too, since mobile
+	 * browsers may close it without asking.
+	 */
+	static bindLeaveGuard ({fnIsUnsaved, pFnSave}) {
+		window.addEventListener("beforeunload", evt => {
+			if (!fnIsUnsaved()) return;
+			pFnSave();
+			evt.preventDefault();
+			evt.returnValue = "";
+		});
+		document.addEventListener("visibilitychange", () => {
+			if (document.visibilityState === "hidden" && fnIsUnsaved()) pFnSave();
+		});
+	}
+
 	static getFeatures ({cls, sc, level}) {
 		const out = [];
 		if (!cls) return out;
