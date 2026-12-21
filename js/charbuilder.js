@@ -585,8 +585,7 @@ class CharBuilderPage {
 
 		const isConfirmed = await InputUiUtil.pGetUserBoolean({
 			title: "Force Edit",
-			htmlDescription: `<div class="ve-mb-2">Choices this character already had when you opened it (class, subclass, species, background, ability scores, proficiencies, spells, and so on) are locked, so that they aren't changed by accident.</div>
-				<div>Force Edit unlocks them. Changing earlier choices can leave the character inconsistent with how it was levelled up. Continue?</div>`,
+			htmlDescription: `<div>Choices this character already had when you opened it (class, subclass, species, background, ability scores, proficiencies, and so on) are locked, so that they aren't changed by accident. Force Edit unlocks them, but changing earlier choices can leave the character inconsistent with how it was levelled up. Continue?</div>`,
 			textYes: "Unlock Choices",
 			textNo: "Cancel",
 		});

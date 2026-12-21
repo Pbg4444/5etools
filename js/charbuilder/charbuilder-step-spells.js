@@ -188,7 +188,8 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 				source: sp.source,
 			})),
 			picks,
-			fnIsLocked: uid => this._parent.isLocked(({builder}) => (builder.grantedSpells?.[src.key]?.picks?.[grant.key] || []).includes(uid)),
+			// (As with class spells, picks can be swapped, e.g. a High Elf's cantrip after a Long Rest)
+			fnIsLocked: () => false,
 			fnSetPicks: uids => {
 				this._granted.doSetPicks(src.key, grant.key, uids);
 				this._parent.doRenderActiveStep();
@@ -259,12 +260,8 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		const rowMetas = allSpells.map(sp => {
 			const uid = this._parent.constructor.getUid(sp);
 			const cb = veT`<input type="checkbox" class="ve-mr-2">`;
+			// (Spells the character had when opened aren't locked: the rules allow them to be swapped, e.g. on levelling up)
 			cb.checked = selected.has(uid);
-			// Spells the character had when opened stay chosen
-			if (cb.checked && this._parent.isLocked(({builder}) => (builder.spells?.[key] || []).includes(uid))) {
-				cb.disabled = true;
-				cb.title = CharBuilderStepBase.LOCK_TITLE;
-			}
 			cb.vee.onn("change", () => {
 				const cur = new Set(this._state.spells?.[key] || []);
 				if (cb.checked && this._isAtMax({meta, target, sp})) {

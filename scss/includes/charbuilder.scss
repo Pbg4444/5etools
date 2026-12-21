@@ -493,8 +493,10 @@
 			gap: 6px;
 		}
 
+		// (Each row shares the full width)
 		&__stat,
 		&__ability {
+			flex: 1 1 0;
 			min-width: 96px;
 			padding: 4px 8px;
 			border: 1px solid vars.$rgb-border-grey;
