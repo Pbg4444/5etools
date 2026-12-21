@@ -464,7 +464,11 @@
 			padding: 0 2px !important;
 		}
 
-		&__death-saves,
+		// Only as wide as its pips; the conditions take the rest of the row
+		&__death-saves {
+			flex: 0 0 auto;
+		}
+
 		&__conditions {
 			flex: 1 1 200px;
 		}

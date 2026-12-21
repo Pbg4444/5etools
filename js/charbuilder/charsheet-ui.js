@@ -437,15 +437,15 @@ export class CharSheetUi {
 				<div class="ve-charsheet__stat-val">${s.speedWalk}<span class="ve-small ve-ml-1">ft.</span></div>
 				<div class="ve-charsheet__stat-lbl">Speed</div>
 			</div>
-			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat">
-				<div class="ve-charsheet__stat-lbl">Heroic</div>
-				${btnInspiration}
-				<div class="ve-charsheet__stat-lbl">Inspiration</div>
-			</div>
 			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat" title="10 + your Wisdom (Perception) bonus">
 				<div class="ve-charsheet__stat-lbl">Passive</div>
 				<div class="ve-charsheet__stat-val">${s.passivePerception}</div>
 				<div class="ve-charsheet__stat-lbl">Perception</div>
+			</div>
+			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat">
+				<div class="ve-charsheet__stat-lbl">Heroic</div>
+				${btnInspiration}
+				<div class="ve-charsheet__stat-lbl">Inspiration</div>
 			</div>
 		</div>`;
 	}
@@ -685,8 +685,9 @@ export class CharSheetUi {
 		</div>`;
 	}
 
+	/** Always shown (beside initiative), so that it can be used at once when the character drops to 0 hit points. */
 	_render_getDeathSaves (s) {
-		if (s.hp.current > 0 || !s.hp.max) return null;
+		if (!s.hp.max) return null;
 
 		const getPips = ({prop, cnt, clazz}) => [...new Array(3)].map((_, i) => {
 			return veT`<button class="ve-charsheet__pip ${clazz} ${i < cnt ? "ve-charsheet__pip--filled" : ""}" title="${i < cnt ? "Clear" : "Mark"}"></button>`
