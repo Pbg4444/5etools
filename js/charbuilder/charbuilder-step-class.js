@@ -317,6 +317,8 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 
 		// region Level: a class the character had when opened can only gain levels
 		const minLevel = metaRaw ? this._parent.getMinClassLevel(metaRaw.id) : 1;
+		// Levels the class had when the character was opened (0 for a class added since, or with "Force Edit")
+		const levelHad = metaRaw ? this._getHpLevelLocked(metaRaw) : 0;
 		const maxLevel = Math.max(minLevel, metaRaw ? CharBuilderUtil.MAX_LEVEL - (totalLevel - (metaRaw.level || 1)) : CharBuilderUtil.MAX_LEVEL);
 		const wrpLevels = cls
 			? this._render_getLevelTable({
@@ -324,6 +326,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 				sc,
 				level: metaRaw?.level || 1,
 				minLevel,
+				levelHad,
 				maxLevel,
 				fnSetLevel: level => {
 					if (!this._state.classes?.length || level === metaRaw?.level) return;
@@ -366,9 +369,10 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 
 	/**
 	 * One row per class level, with the features gained at it; the chosen level and those below it are highlighted.
-	 * Levels below `minLevel` (the class' level when the character was opened) and above `maxLevel` can't be chosen.
+	 * Levels the class had when the character was opened (up to `levelHad`) and above `maxLevel` can't be chosen;
+	 * `minLevel` is the lowest the class can go (1, or `levelHad`).
 	 */
-	_render_getLevelTable ({cls, sc, level, minLevel, maxLevel, fnSetLevel}) {
+	_render_getLevelTable ({cls, sc, level, minLevel, levelHad, maxLevel, fnSetLevel}) {
 		const byLevel = {};
 		CharBuilderUtil.getFeatures({cls, sc, level: CharBuilderUtil.MAX_LEVEL})
 			.forEach(({level: lvl, entity, isOptional}) => {
@@ -380,23 +384,23 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const nameRadio = `charbuilder-level-${CryptUtil.uid()}`;
 		const rows = [...new Array(CharBuilderUtil.MAX_LEVEL)].map((_, i) => {
 			const lvl = i + 1;
-			// The level the class starts from (1, or its level when the character was opened) and those below it are
-			//  always had, so can't be picked
-			const isDisabled = lvl <= minLevel || lvl > maxLevel;
-			const title = lvl <= minLevel
-				? minLevel > 1
-					? `This class was level ${minLevel} when you opened the character; levels can only be added. Use "Force Edit" (in the top bar) to lower it.`
-					: "Every class has at least one level."
+			// Levels the character already had can't be picked (level 1 of a newly added class can, as the lowest choice)
+			const isDisabled = lvl < minLevel || lvl <= levelHad || lvl > maxLevel;
+			const title = lvl <= levelHad
+				? `This class was level ${levelHad} when you opened the character; levels can only be added. Use "Force Edit" (in the top bar) to lower it.`
 				: lvl > maxLevel
 					? `A character can't go above level ${CharBuilderUtil.MAX_LEVEL}.`
-					: lvl === level ? "Click again to remove the levels added" : "";
+					: lvl === level
+						? lvl === minLevel ? "Every class has at least one level." : "Click again to remove the levels added"
+						: "";
 
 			const rad = veT`<input type="radio" name="${nameRadio}" class="ve-mr-2 ve-no-shrink">`;
 			// A level which can't be picked isn't shown as chosen either (browsers draw a disabled, checked radio lighter
 			//  than the others); the row highlight shows the levels the class has
 			rad.checked = lvl === level && !isDisabled;
 			rad.disabled = isDisabled;
-			// Clicking the chosen level again unselects it, going back to the starting level
+			// Clicking the chosen level again unselects it, going back to the starting level (which, if it is this one,
+			//  stays chosen)
 			rad.vee.onn("click", () => fnSetLevel(lvl === level ? minLevel : lvl));
 
 			return veT`<label class="ve-flex-v-center ve-mb-0 ve-charbuilder__level-row ${lvl <= level ? "ve-charbuilder__level-row--active" : ""} ${isDisabled ? "ve-charbuilder__level-row--disabled" : ""}" ${title ? `title="${title.qq()}"` : ""}>
@@ -578,26 +582,27 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 	_render_classDetails ({wrpDetails, meta}) {
 		const {cls, sc, level} = meta;
 
-		const wrp = veT`<div class="ve-flex-col ve-mt-3"></div>`;
-		CharBuilderStepBase.getSectionHeader(`${cls.name}${sc ? ` (${sc.name})` : ""} \u2014 Level ${level}`).vee.appendTo(wrp);
-
-		// region Proficiencies and expertise from the class (and its features, and any feats it grants)
+		// Proficiencies and expertise from the class (and its features, and any feats it grants)
 		const wrpProfs = CharBuilderProfUi.render({
 			ui: this._parent,
 			fnFilter: src => src.group === CharBuilderSummary.PROF_GROUP_CLASS && src.classIx === meta.ix,
 			fnRerender: () => this._parent.doRenderActiveStep(),
 		});
-		if (wrpProfs) wrpProfs.vee.appendTo(wrp);
-		// endregion
 
-		// region Choices (e.g. fighting styles); the features themselves are listed in the Overview
-		[
+		// Choices (e.g. fighting styles); the features themselves are listed in the Overview
+		const elesChoices = [
 			...this._render_getChoicesFeatureOptions(meta),
 			...this._render_getChoicesOptFeatures(meta),
 			...this._render_getChoicesFeats(meta),
-		].forEach(ele => ele.vee.appendTo(wrp));
-		// endregion
+		];
 
+		// Nothing to choose for this class (e.g. a multiclass, which gains fewer proficiencies); no section
+		if (!wrpProfs && !elesChoices.length) return;
+
+		const wrp = veT`<div class="ve-flex-col ve-mt-3"></div>`;
+		CharBuilderStepBase.getSectionHeader(`${cls.name}${sc ? ` (${sc.name})` : ""} \u2014 Level ${level}`).vee.appendTo(wrp);
+		if (wrpProfs) wrpProfs.vee.appendTo(wrp);
+		elesChoices.forEach(ele => ele.vee.appendTo(wrp));
 		wrp.vee.appendTo(wrpDetails);
 	}
 }
