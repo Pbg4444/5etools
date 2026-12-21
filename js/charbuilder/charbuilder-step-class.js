@@ -380,15 +380,22 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const nameRadio = `charbuilder-level-${CryptUtil.uid()}`;
 		const rows = [...new Array(CharBuilderUtil.MAX_LEVEL)].map((_, i) => {
 			const lvl = i + 1;
-			const isDisabled = lvl < minLevel || lvl > maxLevel;
-			const title = lvl < minLevel
-				? `This class was level ${minLevel} when you opened the character; levels can only be added. Use "Force Edit" (in the top bar) to lower it.`
-				: lvl > maxLevel ? `A character can't go above level ${CharBuilderUtil.MAX_LEVEL}.` : "";
+			// The level the class starts from (1, or its level when the character was opened) and those below it are
+			//  always had, so can't be picked
+			const isDisabled = lvl <= minLevel || lvl > maxLevel;
+			const title = lvl <= minLevel
+				? minLevel > 1
+					? `This class was level ${minLevel} when you opened the character; levels can only be added. Use "Force Edit" (in the top bar) to lower it.`
+					: "Every class has at least one level."
+				: lvl > maxLevel
+					? `A character can't go above level ${CharBuilderUtil.MAX_LEVEL}.`
+					: lvl === level ? "Click again to remove the levels added" : "";
 
 			const rad = veT`<input type="radio" name="${nameRadio}" class="ve-mr-2 ve-no-shrink">`;
 			rad.checked = lvl === level;
 			rad.disabled = isDisabled;
-			rad.vee.onn("change", () => { if (rad.checked) fnSetLevel(lvl); });
+			// Clicking the chosen level again unselects it, going back to the starting level
+			rad.vee.onn("click", () => fnSetLevel(lvl === level ? minLevel : lvl));
 
 			return veT`<label class="ve-flex-v-center ve-mb-0 ve-charbuilder__level-row ${lvl <= level ? "ve-charbuilder__level-row--active" : ""} ${isDisabled ? "ve-charbuilder__level-row--disabled" : ""}" ${title ? `title="${title.qq()}"` : ""}>
 				${rad}

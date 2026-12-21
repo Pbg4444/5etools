@@ -51,6 +51,8 @@ export class ModalFilterClasses extends ModalFilterBase {
 		this._ixPrevSelectedClass = null;
 		this._isClassDisabled = false;
 		this._isSubclassDisabled = false;
+		this._isForceShowSelectedClass = false;
+		this._ixPrevSelectedSubclass = null;
 	}
 
 	get pageFilter () { return this._pageFilter; }
@@ -88,7 +90,11 @@ export class ModalFilterClasses extends ModalFilterBase {
 		return out;
 	}
 
-	async pGetUserSelection ({filterExpression = null, selectedClass = null, selectedSubclass = null, isClassDisabled = false, isSubclassDisabled = false} = {}) {
+	/**
+	 * @param [opts.isForceShowSelectedClass] Show the selected class (and so its subclasses) even if the filters would
+	 *   hide it; its subclasses are still filtered.
+	 */
+	async pGetUserSelection ({filterExpression = null, selectedClass = null, selectedSubclass = null, isClassDisabled = false, isSubclassDisabled = false, isForceShowSelectedClass = false} = {}) {
 		// eslint-disable-next-line no-async-promise-executor
 		return new Promise(async resolve => {
 			const {eleModalInner, doClose} = await this._pGetShowModal(resolve);
@@ -118,6 +124,11 @@ export class ModalFilterClasses extends ModalFilterBase {
 				: null;
 			this._isClassDisabled = isClassDisabled;
 			this._isSubclassDisabled = isSubclassDisabled;
+			this._isForceShowSelectedClass = selectedClass != null && isForceShowSelectedClass;
+			this._ixPrevSelectedSubclass = this._isForceShowSelectedClass && ~this._ixPrevSelectedClass && selectedSubclass != null
+				? this._filterCache.allData[this._ixPrevSelectedClass].subclasses.findIndex(it => it.name === selectedSubclass.name && it.source === selectedSubclass.source)
+				: null;
+			this._handleFilterChange();
 			this._filterCache.list.items.forEach(li => {
 				const isScLi = li.data.ixSubclass != null;
 				if (isScLi) {
@@ -257,17 +268,25 @@ export class ModalFilterClasses extends ModalFilterBase {
 	}
 
 	// (Exposed for Plutonium use)
-	static handleFilterChange ({pageFilter, list, allData}) {
+	/**
+	 * @param [ixClassForced] The index of a class to show regardless of the filters. Its other subclasses are still
+	 *   filtered, except those from the class' own source and the one at `ixSubclassForced`.
+	 * @param [ixSubclassForced]
+	 */
+	static handleFilterChange ({pageFilter, list, allData, ixClassForced = null, ixSubclassForced = null}) {
 		const f = pageFilter.filterBox.getValues();
 
 		list.filter(li => {
 			const cls = allData[li.data.ixClass];
+			const isForced = ixClassForced != null && li.data.ixClass === ixClassForced;
 
 			if (li.data.ixSubclass != null) {
 				const sc = cls.subclasses[li.data.ixSubclass];
+				if (isForced && (li.data.ixSubclass === ixSubclassForced || sc.source === cls.source)) return true;
 				// Both the subclass and the class must be displayed
 				if (
-					!pageFilter.toDisplay(f, cls)
+					!isForced
+					&& !pageFilter.toDisplay(f, cls)
 				) return false;
 
 				return pageFilter.filterBox.toDisplayByFilters(
@@ -283,12 +302,18 @@ export class ModalFilterClasses extends ModalFilterBase {
 				);
 			}
 
-			return pageFilter.toDisplay(f, cls);
+			return isForced || pageFilter.toDisplay(f, cls);
 		});
 	}
 
 	_handleFilterChange () {
-		return this.constructor.handleFilterChange({pageFilter: this._pageFilter, list: this._list, allData: this._allData});
+		return this.constructor.handleFilterChange({
+			pageFilter: this._pageFilter,
+			list: this._list,
+			allData: this._allData,
+			ixClassForced: this._isForceShowSelectedClass && this._ixPrevSelectedClass != null && ~this._ixPrevSelectedClass ? this._ixPrevSelectedClass : null,
+			ixSubclassForced: this._isForceShowSelectedClass ? this._ixPrevSelectedSubclass : null,
+		});
 	}
 
 	static _doListDeselectAll (list, {isSubclassItemsOnly = false} = {}) {

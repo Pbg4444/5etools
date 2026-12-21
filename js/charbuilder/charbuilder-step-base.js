@@ -285,9 +285,11 @@ export class CharBuilderStepBase {
 			modalFilter,
 			title: "class",
 			pFnSelect: async () => {
-				// Show every class (passing the current class would hide all others, and the current class itself may be
-				//  hidden by the filter, leaving an empty list)
-				const res = await modalFilter.pGetUserSelection();
+				// With a class chosen, show only it and its subclasses (to change the class, use the class dropdown); the
+				//  class is shown even if the filters would hide it
+				const res = cls
+					? await modalFilter.pGetUserSelection({selectedClass: cls, selectedSubclass: sc, isForceShowSelectedClass: true})
+					: await modalFilter.pGetUserSelection();
 				if (!res?.class) return;
 				const nxtCls = classes.find(it => it.name === res.class.name && it.source === res.class.source);
 				if (!nxtCls) return JqueryUtil.doToast({type: "warning", content: `"${res.class.name}" is not an available option here.`});
@@ -307,7 +309,7 @@ export class CharBuilderStepBase {
 			title: (cls.subclassTitle || "subclass").toLowerCase(),
 			fnIsVisible: (f, v) => modalFilter.pageFilter.isSubclassVisible(f, cls, v),
 			pFnSelect: async () => {
-				const res = await modalFilter.pGetUserSelection({selectedClass: cls, selectedSubclass: sc, isClassDisabled: true});
+				const res = await modalFilter.pGetUserSelection({selectedClass: cls, selectedSubclass: sc, isClassDisabled: true, isForceShowSelectedClass: true});
 				if (!res?.subclass) return;
 				const nxt = subclasses.find(it => it.name === res.subclass.name && it.source === res.subclass.source);
 				if (nxt) fnSelect(nxt);

@@ -59,7 +59,7 @@
 
 		&__box-xp {
 			gap: 4px 12px;
-			border: 1px solid vars.$rgb-border-grey;
+			border: 1px solid transparent;
 			border-radius: 4px;
 		}
 
@@ -135,14 +135,15 @@
 			border-bottom: 1px solid vars.$rgb-border-grey;
 		}
 
+		// Panels are see-through, so that the page background (and its pattern, in night mode) shows through
 		&__class-row,
 		&__prof-source,
 		&__caster,
 		&__entity-summary,
 		&__warnings {
-			border: 1px solid vars.$rgb-border-grey;
+			border: 1px solid transparent;
 			border-radius: 4px;
-			background-color: vars.$rgb-bg--alt;
+			background-color: transparent;
 		}
 
 		&__sel-class,
@@ -243,11 +244,10 @@
 			padding-bottom: 2px;
 		}
 
-		// Rows alternate between the page background and a slightly darker stripe
+		// Rows alternate between the page background (see-through) and a faint stripe
 		&__choice-list {
 			max-height: 320px;
 			overflow-y: auto;
-			background-color: vars.$rgb-bg;
 		}
 
 		&__choice-row {
@@ -273,7 +273,7 @@
 		&__level-row {
 			padding: 2px 4px;
 			border-bottom: 1px solid vars.$rgb-border-grey--muted;
-			background-color: vars.$rgb-bg;
+			background-color: transparent;
 			font-weight: normal;
 			cursor: pointer;
 

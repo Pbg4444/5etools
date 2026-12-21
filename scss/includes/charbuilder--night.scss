@@ -2,36 +2,20 @@
 
 @layer vetools {
 	.ve-night-mode {
-		.ve-charbuilder__box-xp {
-			border-color: vars--night.$rgb-border-grey--night;
-		}
 
 		.ve-charbuilder {
-			&__class-row,
-			&__prof-source,
-			&__caster,
-			&__entity-summary,
-			&__warnings {
-				border-color: vars--night.$rgb-border-grey--night;
-				background-color: vars--night.$rgb-bg--alt-night;
-			}
-
-			&__level-row,
-			&__choice-list {
-				background-color: vars--night.$rgb-bg--night;
-			}
-
+			// See-through tints, so that the page's pattern shows through
 			&__level-row--active {
-				background-color: #4a4a4a;
+				background-color: rgb(255 255 255 / 13%);
 			}
 
 			&__choice-row:nth-child(even) {
-				background-color: rgb(255 255 255 / 5%);
+				background-color: rgb(255 255 255 / 4%);
 			}
 
 			&__level-row:hover,
 			&__choice-row:hover {
-				background-color: rgb(255 255 255 / 10%);
+				background-color: rgb(255 255 255 / 18%);
 			}
 
 			&__footer,
