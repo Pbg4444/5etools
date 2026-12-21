@@ -66,7 +66,7 @@ class CharSheetPage {
 		});
 
 		wrpMain.vee.empty();
-		const wrpSheet = veT`<div class="ve-flex-col ve-w-100 ve-h-100 ve-min-h-0 ve-min-w-0"></div>`;
+		const wrpSheet = veT`<div class="ve-flex-col ve-w-100 ve-min-w-0 ve-charbuilder-grow"></div>`;
 		veT(wrpMain)`${wrpSheet}`;
 
 		this._sheet.render(wrpSheet);

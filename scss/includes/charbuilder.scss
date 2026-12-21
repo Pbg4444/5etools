@@ -9,6 +9,13 @@
 		min-width: 0;
 	}
 
+	// The builder and sheet pages grow with their content, so that the page scrolls (with its scrollbar at the edge of
+	//  the window), rather than a box within it; each wrapper still fills at least the rest of the window
+	.ve-charbuilder-grow {
+		flex: 1 0 auto;
+		min-height: 0;
+	}
+
 	// Species and background are chosen in their own steps; hide the stat generator's own pickers
 	.ve-charbuilder__wrp-statgen .ve-statgen__sel-entity-lbl,
 	.ve-charbuilder__wrp-statgen .ve-statgen__sel-entity-row {
@@ -131,9 +138,14 @@
 			color: #fff;
 		}
 
+		// Kept in view at the bottom of the window while the page scrolls
 		&__footer {
+			position: sticky;
+			bottom: 0;
+			z-index: 2;
 			justify-content: space-between;
 			border-top: 1px solid vars.$rgb-border-grey;
+			background-color: vars.$rgb-bg;
 		}
 
 		&__step-title {

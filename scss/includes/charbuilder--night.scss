@@ -4,6 +4,10 @@
 	.ve-night-mode {
 
 		.ve-charbuilder {
+			&__footer {
+				background-color: vars--night.$rgb-bg--body-night;
+			}
+
 			// See-through tints, so that the page's pattern shows through
 			&__level-row--active {
 				background-color: rgb(255 255 255 / 13%);

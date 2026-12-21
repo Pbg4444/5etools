@@ -76,6 +76,11 @@ export class CharBuilderUtil {
 	 * Get class (and subclass) features gained up to and including the given level.
 	 * @return {Array<{level: number, entity: object, isSubclass: boolean, isOptional: boolean}>}
 	 */
+	/** The element which scrolls the page: the site's `.viewport-wrapper`, or else the document. */
+	static getScrollParent (ele) {
+		return ele?.closest(".viewport-wrapper") || document.scrollingElement || document.documentElement;
+	}
+
 	static getFeatures ({cls, sc, level}) {
 		const out = [];
 		if (!cls) return out;

@@ -102,7 +102,8 @@ export class CharSheetUi {
 
 	render (parent) {
 		this._wrpSheet = veT`<div class="ve-flex-col ve-w-100"></div>`;
-		this._wrpScroll = veT`<div class="ve-flex-col ve-w-100 ve-h-100 ve-min-h-0 ve-min-w-0 ve-overflow-y-auto ve-overflow-x-hidden ve-charsheet__wrp-scroll">${this._wrpSheet}</div>`;
+		// The page (not this) scrolls, so that the scrollbar is at the edge of the window
+		this._wrpScroll = veT`<div class="ve-flex-col ve-w-100 ve-min-w-0 ve-overflow-x-hidden ve-charbuilder-grow ve-charsheet__wrp-scroll">${this._wrpSheet}</div>`;
 		veT(parent)`${this._wrpScroll}`;
 
 		this._ui.addHookAllCharacter(() => {
@@ -143,7 +144,8 @@ export class CharSheetUi {
 		}
 		this._isRenderPending = false;
 
-		const scrollTop = this._wrpScroll.scrollTop;
+		const eleScroll = CharBuilderUtil.getScrollParent(this._wrpScroll);
+		const scrollTop = eleScroll.scrollTop;
 		const wrpTabsScroll = this._wrpSheet.querySelector(".ve-charsheet__tabs");
 		const tabsScrollLeft = wrpTabsScroll?.scrollLeft;
 
@@ -182,7 +184,7 @@ export class CharSheetUi {
 			</div>
 		</div>`;
 
-		this._wrpScroll.scrollTop = scrollTop;
+		eleScroll.scrollTop = scrollTop;
 		const wrpTabsScrollNxt = this._wrpSheet.querySelector(".ve-charsheet__tabs");
 		if (wrpTabsScrollNxt && tabsScrollLeft != null) wrpTabsScrollNxt.scrollLeft = tabsScrollLeft;
 	}

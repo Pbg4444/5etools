@@ -1,3 +1,4 @@
+import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderProfUi} from "./charbuilder-prof-ui.js";
 import {CHARBUILDER_STATUS_COMPLETE, CHARBUILDER_STATUS_INCOMPLETE} from "./charbuilder-consts.js";
@@ -27,7 +28,7 @@ export class CharBuilderStepAbilities extends CharBuilderStepBase {
 
 	_doRenderProfs () {
 		if (!this._wrpProfs) return;
-		const wrpScroll = this._wrpProfs.closest(".ve-charbuilder__wrp-content");
+		const wrpScroll = CharBuilderUtil.getScrollParent(this._wrpProfs);
 		const scrollTop = wrpScroll?.scrollTop;
 
 		this._wrpProfs.vee.empty();

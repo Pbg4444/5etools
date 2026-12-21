@@ -498,10 +498,11 @@ export class CharBuilderUi extends BaseComponent {
 		this._addHookBase("ixStep", hkStep);
 		this._hkStep = hkStep;
 
-		veT(parent)`<div class="ve-flex-col ve-w-100 ve-h-100 ve-charbuilder">
+		// The page (not this) scrolls, so that the scrollbar is at the edge of the window; the footer sticks to its bottom
+		veT(parent)`<div class="ve-flex-col ve-w-100 ve-charbuilder-grow ve-charbuilder">
 			${wrpNav}
 			<hr class="ve-hr-2 ve-print__hidden">
-			<div class="ve-flex-col ve-w-100 ve-h-100 ve-min-h-0 ve-overflow-y-auto ve-px-2 ve-charbuilder__wrp-content">
+			<div class="ve-flex-col ve-w-100 ve-px-2 ve-charbuilder-grow ve-charbuilder__wrp-content">
 				${wrpContent}
 			</div>
 			${wrpFooter}
@@ -577,7 +578,7 @@ export class CharBuilderUi extends BaseComponent {
 		const step = this._steps[stepMeta.id];
 		if (step.isPersistent || !this._stepWrps[stepMeta.id]) return;
 
-		const wrpScroll = this._stepWrps[stepMeta.id].closest(".ve-charbuilder__wrp-content");
+		const wrpScroll = CharBuilderUtil.getScrollParent(this._stepWrps[stepMeta.id]);
 		const scrollTop = wrpScroll?.scrollTop;
 		this._doRenderStep(stepMeta.id);
 		if (wrpScroll && scrollTop != null) wrpScroll.scrollTop = scrollTop;

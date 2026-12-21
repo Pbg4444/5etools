@@ -62,12 +62,12 @@ class CharBuilderPage {
 		const wrpMain = veEs(`#charbuilder-main`);
 		wrpMain.vee.empty();
 
-		this._wrpHome = veT`<div class="ve-flex-col ve-w-100 ve-h-100 ve-min-h-0 ve-overflow-y-auto ve-charbuilder-home"></div>`;
+		this._wrpHome = veT`<div class="ve-flex-col ve-w-100 ve-charbuilder-grow ve-charbuilder-home"></div>`;
 
 		const wrpToolbar = veT`<div class="ve-flex-v-center ve-flex-wrap ve-charbuilder__toolbar ve-print__hidden ve-mb-1"></div>`;
 		this._render_wizardToolbar(wrpToolbar);
-		const wrpUi = veT`<div class="ve-flex-col ve-w-100 ve-h-100 ve-min-h-0 ve-min-w-0"></div>`;
-		this._wrpWizard = veT`<div class="ve-flex-col ve-w-100 ve-h-100 ve-min-h-0 ve-min-w-0">${wrpToolbar}${wrpUi}</div>`;
+		const wrpUi = veT`<div class="ve-flex-col ve-w-100 ve-min-w-0 ve-charbuilder-grow"></div>`;
+		this._wrpWizard = veT`<div class="ve-flex-col ve-w-100 ve-min-w-0 ve-charbuilder-grow">${wrpToolbar}${wrpUi}</div>`;
 
 		veT(wrpMain)`${this._wrpHome}${this._wrpWizard}`;
 
