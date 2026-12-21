@@ -937,6 +937,38 @@ export class CharBuilderSummary {
 			.sum();
 	}
 
+	/** Speed from feats (e.g. Mobile), class features (e.g. a Monk's Unarmored Movement), and heavy armor. */
+	_getSpeedBonusFromFeatures ({metas, feats, race, acMeta, scores}) {
+		let out = feats.map(({feat}) => this.constructor._getFeatSpeedBonus(feat)).sum();
+
+		const isHeavyArmor = acMeta.armor && CharBuilderUtil.getItemTypeAbv(acMeta.armor) === Parser.ITM_TYP_ABV__HEAVY_ARMOR;
+
+		metas.forEach(({cls, sc, level}) => {
+			const features = CharBuilderUtil.getFeatures({cls, sc, level});
+			const hasFeature = nameLower => features.some(({entity}) => (entity.name || "").toLowerCase() === nameLower);
+			// Monks: +10 ft. at 2nd level, rising by 5 ft. at 6th, 10th, 14th, and 18th, without armor or a shield
+			if (cls.name === "Monk" && hasFeature("unarmored movement") && !acMeta.armor && !acMeta.shield) {
+				out += 10 + 5 * [6, 10, 14, 18].filter(lvl => level >= lvl).length;
+			}
+			// Barbarians: +10 ft. at 5th level, without heavy armor
+			if (cls.name === "Barbarian" && hasFeature("fast movement") && !isHeavyArmor) out += 10;
+		});
+
+		// Heavy armor without the STR it needs: -10 ft., except for e.g. dwarves
+		const strReq = Number(acMeta.armor?.strength) || 0;
+		if (isHeavyArmor && strReq && (scores.str || 0) < strReq) {
+			const isIgnored = /speed is not reduced by wearing heavy armor/i.test(CharBuilderUtil.getEntriesText(race?.entries));
+			if (!isIgnored) out -= 10;
+		}
+
+		return out;
+	}
+
+	static _getFeatSpeedBonus (feat) {
+		const m = /(?:^|\. |: )(?:your (?:walking )?speed increases by|increase your walking speed by) (\d+) feet/i.exec(CharBuilderUtil.getEntriesText(feat.entries));
+		return m ? Number(m[1]) : 0;
+	}
+
 	/** The Draconic Sorcerer feature, which is nested within the subclass's first feature. */
 	static _getDraconicResilience (features) {
 		return features
@@ -1058,6 +1090,15 @@ export class CharBuilderSummary {
 		const allFeatures = metas.flatMap(meta => CharBuilderUtil.getFeatures(meta).map(f => ({...f, cls: meta.cls, sc: meta.sc})));
 		const hasFeature = name => allFeatures.some(({entity}) => (entity.name || "").toLowerCase() === name);
 		const isJackOfAllTrades = hasFeature("jack of all trades");
+		// (The 2014 Champion's; the 2024 version gives advantage instead)
+		const isRemarkableAthlete = allFeatures.some(({entity, cls}) => cls.edition !== "one" && (entity.name || "").toLowerCase() === "remarkable athlete");
+		// (The 2024 version only applies to skill checks)
+		const isJackOfAllTradesAnyCheck = allFeatures.some(({entity, cls}) => cls.edition !== "one" && (entity.name || "").toLowerCase() === "jack of all trades");
+		/** The bonus to an ability check which the character isn't proficient in, e.g. from Jack of All Trades. */
+		const getNonProfCheckBonus = (ab, {isSkill = true} = {}) => Math.max(
+			(isSkill ? isJackOfAllTrades : isJackOfAllTradesAnyCheck) ? Math.floor(pb / 2) : 0,
+			isRemarkableAthlete && ["str", "dex", "con"].includes(ab) ? Math.ceil(pb / 2) : 0,
+		);
 
 		// region Abilities/saves/skills
 		const abilities = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: {score: scores[ab] || 0, mod: mods[ab]}}));
@@ -1071,7 +1112,7 @@ export class CharBuilderSummary {
 				const isProficient = profs.skills.has(skill);
 				const isExpertise = isProficient && profs.expertise.has(skill);
 				const profMult = isExpertise ? 2 : isProficient ? 1 : 0;
-				const profBonus = profMult ? pb * profMult : isJackOfAllTrades ? Math.floor(pb / 2) : 0;
+				const profBonus = profMult ? pb * profMult : getNonProfCheckBonus(ab);
 				return {[skill]: {ability: ab, isProficient, isExpertise, bonus: mods[ab] + profBonus}};
 			});
 		// endregion
@@ -1089,11 +1130,11 @@ export class CharBuilderSummary {
 		const inventory = this.getInventory();
 		const inventoryItems = inventory.entries.map(it => it.item).filter(Boolean);
 
-		let initiativeBonus = mods.dex + (st.initiativeBonus || 0);
+		// Initiative is a DEX check; the 2024 Alert feat adds proficiency to it, in place of e.g. Jack of All Trades
 		const alert = feats.find(({feat}) => feat.name.toLowerCase() === "alert");
-		if (alert) initiativeBonus += alert.feat.source === Parser.SRC_PHB ? 5 : pb;
-
-		const speedWalk = CharBuilderUtil.getSpeedWalk(race) + (st.speedBonus || 0);
+		const isAlertPb = alert && alert.feat.source !== Parser.SRC_PHB;
+		let initiativeBonus = mods.dex + (isAlertPb ? pb : getNonProfCheckBonus("dex", {isSkill: false})) + (st.initiativeBonus || 0);
+		if (alert && !isAlertPb) initiativeBonus += 5;
 
 		// endregion
 
@@ -1200,6 +1241,15 @@ export class CharBuilderSummary {
 		});
 		// endregion
 
+		// region Speed
+		const speedWalk = CharBuilderUtil.getSpeedWalk(race)
+			+ this._getSpeedBonusFromFeatures({metas, feats, race, acMeta, scores})
+			+ (st.speedBonus || 0);
+		// endregion
+
+		// The 2014 Observant feat
+		const bonusPassive = feats.some(({feat}) => feat.name.toLowerCase() === "observant" && feat.source === Parser.SRC_PHB) ? 5 : 0;
+
 		const size = st.size || race?.size?.[0] || null;
 
 		return {
@@ -1236,8 +1286,8 @@ export class CharBuilderSummary {
 			abilities,
 			saves,
 			skills,
-			passivePerception: 10 + skills.perception.bonus,
-			passiveInvestigation: 10 + skills.investigation.bonus,
+			passivePerception: 10 + skills.perception.bonus + bonusPassive,
+			passiveInvestigation: 10 + skills.investigation.bonus + bonusPassive,
 			passiveInsight: 10 + skills.insight.bonus,
 			isJackOfAllTrades,
 
