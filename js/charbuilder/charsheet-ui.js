@@ -849,6 +849,7 @@ export class CharSheetUi {
 				attack: sc.attack,
 				dc: sc.dc,
 				spells: sc.spells.map(sp => ({sp, usage: null})),
+				caster: sc,
 			})),
 			...s.grantedSpells.map(gs => ({
 				name: gs.name,
@@ -870,13 +871,14 @@ export class CharSheetUi {
 			</div>`;
 		}
 
-		const casters = groups.filter(grp => grp.ability).map(grp => `<div class="ve-flex-col ve-flex-vh-center ve-charsheet__caster">
+		const casters = groups.filter(grp => grp.ability).map(grp => veT`<div class="ve-flex-col ve-flex-vh-center ve-charsheet__caster">
 			<div class="ve-bold">${grp.htmlTitle}</div>
 			<div class="ve-flex ve-flex-wrap ve-flex-h-center ve-charsheet__caster-stats">
 				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${CharBuilderUtil.getSignedNumber(s.abilities[grp.ability].mod)}</div><div class="ve-charsheet__stat-lbl">${grp.ability.toUpperCase()} Mod</div></div>
 				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${Renderer.get().render(`{@hit ${grp.attack}||${grp.name} Spell Attack}`)}</div><div class="ve-charsheet__stat-lbl">Spell Attack</div></div>
 				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${grp.dc}</div><div class="ve-charsheet__stat-lbl">Save DC</div></div>
 			</div>
+			${this._render_getPrepared(grp.caster)}
 		</div>`);
 
 		const wrpSlots = this._render_getSpellSlots(s);
@@ -903,9 +905,9 @@ export class CharSheetUi {
 		}
 
 		return veT`<div class="ve-flex-col">
-			${casters.length ? `<div class="ve-flex-col ve-charsheet__box">
-				<div class="ve-flex ve-flex-wrap ve-flex-h-center ve-charsheet__casters">${casters.join("")}</div>
-			</div>` : ""}
+			${casters.length ? veT`<div class="ve-flex-col ve-charsheet__box">
+				<div class="ve-flex ve-flex-wrap ve-flex-h-center ve-charsheet__casters">${casters}</div>
+			</div>` : null}
 			${wrpSlots}
 			<div class="ve-flex-col ve-charsheet__box">
 				<div class="ve-flex-v-center ve-charsheet__box-title">Spells</div>
@@ -962,6 +964,135 @@ export class CharSheetUi {
 		</div>`;
 	}
 
+	/* -------------------------------------------- */
+
+	// region Prepared spells
+
+	/** For a class which prepares spells after a Long Rest: how many are prepared, and a button to change them. */
+	_render_getPrepared (caster) {
+		if (!caster?.prepareMode || !caster.uidsPrepared || !(caster.maxSpellLevel > 0)) return null;
+
+		const cnt = caster.uidsPrepared.size;
+		const max = caster.cntPrepared;
+		const clsCnt = max == null ? "" : cnt === max ? "text-success" : cnt > max ? "text-danger" : "text-warning";
+
+		const btn = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-ml-2 ve-print__hidden" title="Change your prepared spells, e.g. after a Long Rest"><span class="fas fa-book-open ve-mr-1"></span>Prepare</button>`
+			.vee.onn("click", () => this._pDoPrepareSpells(caster));
+
+		return veT`<div class="ve-flex-v-center ve-mt-1 ve-small">
+			<span><b>Prepared:</b> <span class="${clsCnt}">${cnt}${max != null ? `/${max}` : ""}</span></span>
+			${btn}
+		</div>`;
+	}
+
+	/** Toggle whether a spell from a spellbook is prepared. */
+	_doTogglePrepared ({caster, sp}) {
+		const uid = this._ui.constructor.getUid(sp);
+		const uids = new Set(caster.uidsPrepared);
+		if (uids.has(uid)) uids.delete(uid);
+		else {
+			if (caster.cntPrepared != null && uids.size >= caster.cntPrepared) {
+				JqueryUtil.doToast({type: "warning", content: `You can prepare ${caster.cntPrepared} spell${caster.cntPrepared === 1 ? "" : "s"}; unprepare one first.`});
+				return;
+			}
+			uids.add(uid);
+		}
+		this._ui.summary.doSetPreparedSpellUids(caster.cls, caster.prepareMode, uids);
+	}
+
+	/** Choose prepared spells: from a Wizard's spellbook, or from the whole class spell list (e.g. a Cleric). */
+	async _pDoPrepareSpells (caster) {
+		const isSpellbook = caster.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK;
+		const max = caster.cntPrepared;
+
+		const pool = (isSpellbook ? caster.spells : this._ui.summary.getClassSpellList(caster.cls, caster.sc))
+			.filter(sp => sp.level > 0 && sp.level <= caster.maxSpellLevel)
+			.sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSortLower(a.name, b.name) || SortUtil.ascSortLower(a.source, b.source));
+
+		const uids = new Set(caster.uidsPrepared);
+
+		const {eleModalInner, doClose} = UiUtil.getShowModal({
+			title: `Prepare Spells: ${caster.cls.name}`,
+			isHeaderBorder: true,
+			isMinHeight0: true,
+		});
+
+		const dispCount = veT`<div class="ve-bold"></div>`;
+		const iptSearch = veT`<input class="ve-form-control ve-input-xs ve-ml-auto ve-charsheet__ipt-prepare-search" type="search" placeholder="Search spells\u2026">`;
+
+		const rowMetas = pool.map(sp => {
+			const uid = this._ui.constructor.getUid(sp);
+			const cb = veT`<input type="checkbox" class="ve-mr-2 ve-no-shrink">`;
+			cb.checked = uids.has(uid);
+			cb.vee.onn("change", () => {
+				if (cb.checked) uids.add(uid);
+				else uids.delete(uid);
+				this._ui.summary.doSetPreparedSpellUids(caster.cls, caster.prepareMode, uids);
+				doUpdate();
+			});
+			const row = veT`<label class="ve-flex-v-center ve-mb-0 ve-charbuilder__choice-row">
+				${cb}
+				<span class="ve-mr-auto ve-min-w-0">${Renderer.get().render(`{@spell ${sp.name}|${sp.source}}`)}${sp.meta?.ritual ? ` <span class="ve-muted ve-small" title="Ritual">(R)</span>` : ""}${sp.duration?.some(d => d.concentration) ? ` <span class="ve-muted ve-small" title="Concentration">(C)</span>` : ""}</span>
+				<span class="ve-small ve-muted ve-ml-2 ve-no-shrink">${Parser.sourceJsonToAbv(sp.source)}</span>
+			</label>`;
+			row.querySelectorAll("a[href]").forEach(a => {
+				a.target = "_blank";
+				a.rel = "noopener noreferrer";
+			});
+			return {sp, cb, row, searchName: sp.name.toLowerCase()};
+		});
+
+		const byLevel = {};
+		rowMetas.forEach(rm => (byLevel[rm.sp.level] ||= []).push(rm));
+		const levelMetas = Object.entries(byLevel).map(([lvl, rms]) => ({
+			rms,
+			wrp: veT`<div class="ve-flex-col">
+				<div class="ve-charsheet__spell-level-head">${Parser.getOrdinalForm(Number(lvl))} Level</div>
+				${rms.map(rm => rm.row)}
+			</div>`,
+		}));
+
+		const doUpdate = () => {
+			const isFull = max != null && uids.size >= max;
+			const clsCnt = max == null ? "" : uids.size === max ? "text-success" : uids.size > max ? "text-danger" : "text-warning";
+			dispCount.vee.html(`Prepared: <span class="${clsCnt}">${uids.size}${max != null ? `/${max}` : ""}</span>`);
+			rowMetas.forEach(({cb, row}) => {
+				const isDisabled = !cb.checked && isFull;
+				cb.disabled = isDisabled;
+				row.classList.toggle("ve-charbuilder__choice-row--disabled", isDisabled);
+				row.title = isDisabled ? "Maximum reached. Untick a spell to prepare a different one." : "";
+			});
+		};
+
+		iptSearch.vee.onn("input", () => {
+			const search = iptSearch.vee.val().trim().toLowerCase();
+			levelMetas.forEach(({rms, wrp}) => {
+				let cntVisible = 0;
+				rms.forEach(rm => {
+					const isVisible = !search || rm.searchName.includes(search);
+					rm.row.vee.toggle(isVisible);
+					if (isVisible) cntVisible++;
+				});
+				wrp.vee.toggle(!!cntVisible);
+			});
+		});
+
+		doUpdate();
+
+		const btnDone = veT`<button class="ve-btn ve-btn-primary ve-btn-sm">Done</button>`.vee.onn("click", () => doClose());
+
+		veT(eleModalInner)`<div class="ve-flex-col ve-pb-2">
+			<div class="ve-small ve-muted ve-italic ve-mb-2">${isSpellbook ? "Choose which spells from your spellbook you have prepared." : `Choose your prepared spells from the ${caster.cls.name.qq()} spell list.`} You can change them after a Long Rest. Cantrips are always prepared.</div>
+			<div class="ve-flex-v-center ve-mb-2">${dispCount}${iptSearch}</div>
+			<div class="ve-flex-col">
+				${pool.length ? levelMetas.map(it => it.wrp) : `<div class="ve-italic ve-muted">${isSpellbook ? "Your spellbook has no spells to prepare yet." : "No spells to prepare."}</div>`}
+			</div>
+			<div class="ve-flex-h-right ve-mt-2">${btnDone}</div>
+		</div>`;
+	}
+
+	// endregion
+
 	_render_getSpellRow ({sp, grp, usage = null, isMulti}) {
 		const flags = [
 			sp.duration?.some(d => d.concentration) ? `<span class="ve-charsheet__spell-flag" title="Concentration">C</span>` : "",
@@ -991,7 +1122,7 @@ export class CharSheetUi {
 			ptHit,
 		].filter(Boolean);
 
-		return CharBuilderStepBase.getCollapsible({
+		const ele = CharBuilderStepBase.getCollapsible({
 			title: `${Renderer.get().render(`{@spell ${sp.name}|${sp.source}}`)}${flags}`,
 			htmlMeta: metaParts.join(" \u2022 "),
 			fnGetEntries: () => [
@@ -1001,6 +1132,21 @@ export class CharSheetUi {
 				...(sp.entriesHigherLevel || []),
 			],
 		});
+
+		// A Wizard's spellbook spells: prepared or not (click to change)
+		const caster = grp.caster;
+		if (caster?.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK && caster.uidsPrepared && sp.level > 0) {
+			const isPrepared = caster.uidsPrepared.has(this._ui.constructor.getUid(sp));
+			const btn = veT`<button class="ve-charsheet__pip ve-charsheet__pip--prepared ${isPrepared ? "ve-charsheet__pip--filled" : ""} ve-mr-2 ve-no-shrink" title="${isPrepared ? "Prepared (click to unprepare)" : "Not prepared (click to prepare)"}"></button>`
+				.vee.onn("click", evt => {
+					evt.stopPropagation();
+					this._doTogglePrepared({caster, sp});
+				});
+			ele.querySelector(".ve-charbuilder__collapsible-head")?.prepend(btn);
+			ele.classList.toggle("ve-charsheet__spell--unprepared", !isPrepared);
+		}
+
+		return ele;
 	}
 
 	// endregion

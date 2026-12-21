@@ -532,7 +532,25 @@ export class CharBuilderUtil {
 			cntPrepared: cntPrepared ?? null,
 			cntSpellbook,
 			maxSpellLevel: this.getMaxSpellLevel({cls, sc, level}),
+			prepareMode: this.getPrepareMode(src),
 		};
+	}
+
+	static PREPARE_MODE_SPELLBOOK = "spellbook";
+	static PREPARE_MODE_LIST = "list";
+
+	/**
+	 * How a class prepares spells anew after a Long Rest: from its spellbook (a Wizard), or from its whole spell list
+	 * (e.g. a Cleric, whose chosen spells are its prepared spells); or `null` (e.g. a Sorcerer, which changes its
+	 * spells only on levelling up).
+	 */
+	static getPrepareMode (src) {
+		if (!src) return null;
+		if (src.spellsKnownProgressionFixed) return this.PREPARE_MODE_SPELLBOOK;
+		if (src.preparedSpellsChange === "restLong") return this.PREPARE_MODE_LIST;
+		// (2014 classes don't say when prepared spells change; those which prepare from their list know no fixed number)
+		if (src.preparedSpellsChange == null && src.preparedSpells && !src.spellsKnownProgression) return this.PREPARE_MODE_LIST;
+		return null;
 	}
 
 	static getSpellSaveDc ({pb, abilityMod}) { return 8 + pb + abilityMod; }

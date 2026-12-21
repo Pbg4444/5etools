@@ -836,6 +836,26 @@ export class CharBuilderSummary {
 		return uids.map(uid => this._parent.getSpellByUid(uid)).filter(Boolean);
 	}
 
+	/**
+	 * The UIDs of a class's prepared spells (not cantrips): those prepared from its spellbook, or else its chosen spells.
+	 * @return {?Set<string>} `null` for a class which doesn't prepare spells after a Long Rest.
+	 */
+	getPreparedSpellUids (cls, prepareMode) {
+		if (!prepareMode) return null;
+		const uidsChosen = this.getChosenSpells(cls).filter(sp => sp.level > 0).map(sp => this._parent.constructor.getUid(sp));
+		if (prepareMode !== CharBuilderUtil.PREPARE_MODE_SPELLBOOK) return new Set(uidsChosen);
+		const uidsBook = new Set(uidsChosen);
+		return new Set((this._parent.state.spellsPrepared?.[this.getSpellClassKey(cls)] || []).filter(uid => uidsBook.has(uid)));
+	}
+
+	/** Prepare spells (or for a Cleric etc., choose them) from a spellbook or spell list; cantrips are kept. */
+	doSetPreparedSpellUids (cls, prepareMode, uids) {
+		const key = this.getSpellClassKey(cls);
+		if (prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK) return this._parent.setStateObjKey("spellsPrepared", key, [...uids]);
+		const uidsCantrips = this.getChosenSpells(cls).filter(sp => sp.level === 0).map(sp => this._parent.constructor.getUid(sp));
+		this._parent.setStateObjKey("spells", key, [...uidsCantrips, ...uids]);
+	}
+
 	// endregion
 
 	/* -------------------------------------------- */
@@ -1002,6 +1022,7 @@ export class CharBuilderSummary {
 					dc: CharBuilderUtil.getSpellSaveDc({pb, abilityMod}),
 					attack: CharBuilderUtil.getSpellAttackBonus({pb, abilityMod}),
 					spells: this.getChosenSpells(meta.cls).sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSortLower(a.name, b.name)),
+					uidsPrepared: this.getPreparedSpellUids(meta.cls, spellMeta.prepareMode),
 				};
 			})
 			.filter(Boolean);
@@ -1165,7 +1186,11 @@ export class CharBuilderSummary {
 				ability: sc.ability,
 				saveDc: sc.dc,
 				attackBonus: sc.attack,
-				spells: sc.spells.map(sp => ({...getRef(sp), level: sp.level})),
+				spells: sc.spells.map(sp => ({
+					...getRef(sp),
+					level: sp.level,
+					...(sc.uidsPrepared && sp.level > 0 ? {prepared: sc.uidsPrepared.has(this._parent.constructor.getUid(sp))} : {}),
+				})),
 			})),
 			grantedSpells: s.grantedSpells.map(gs => ({
 				source: gs.label,

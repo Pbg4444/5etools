@@ -66,7 +66,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			${icnStatus}
 			${htmlMeta}
 		</div>`;
-		const wrpBody = veT`<div class="ve-flex-col ve-mt-1">${body}</div>`;
+		const wrpBody = veT`<div class="ve-flex-col ve-mt-1">${body.filter(Boolean)}</div>`;
 
 		const doToggle = isOpen => {
 			this._sectionOpenStates[key] = isOpen;
@@ -275,6 +275,8 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			.sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSortLower(a.name, b.name) || SortUtil.ascSortLower(a.source, b.source));
 
 		const selected = new Set(this._state.spells?.[key] || []);
+		const isSpellbook = spellMeta.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK;
+		const getUidsPrepared = () => this._parent.summary.getPreparedSpellUids(cls, spellMeta.prepareMode);
 
 		const dispCounts = veT`<div class="ve-flex-v-center ve-flex-wrap"></div>`;
 		const hkCounts = () => {
@@ -283,11 +285,26 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			dispCounts.vee.html([
 				spellMeta.cntCantrips ? `<span class="ve-mr-3"><b>Cantrips:</b> <span class="${getCls(cntCantrips, spellMeta.cntCantrips)}">${cntCantrips}/${spellMeta.cntCantrips}</span></span>` : "",
 				spellMeta.maxSpellLevel > 0 ? `<span class="ve-mr-3"><b>${target.label}:</b> <span class="${getCls(cntSpells, target.cnt)}">${cntSpells}${target.cnt != null ? `/${target.cnt}` : ""}</span></span>` : "",
-				spellMeta.cntSpellbook != null && spellMeta.cntPrepared != null ? `<span class="ve-mr-3 ve-muted"><b>Prepared each day:</b> ${spellMeta.cntPrepared}</span>` : "",
+				isSpellbook && spellMeta.maxSpellLevel > 0 && spellMeta.cntPrepared != null ? `<span class="ve-mr-3" title="Spells from your spellbook which you have prepared; you can change them after a Long Rest"><b>Prepared:</b> <span class="${getCls(getUidsPrepared().size, spellMeta.cntPrepared)}">${getUidsPrepared().size}/${spellMeta.cntPrepared}</span></span>` : "",
 				spellMeta.maxSpellLevel > 0 ? `<span class="ve-mr-3 ve-muted"><b>Max spell level:</b> ${Parser.getOrdinalForm(spellMeta.maxSpellLevel)}</span>` : `<span class="ve-mr-3 ve-muted ve-italic">No spell slots at this level</span>`,
 			].join(""));
 			doApplyLimits();
+			doUpdatePrepareButtons();
 			fnSetIsComplete?.(!this._isCasterIncomplete(meta));
+		};
+
+		// A Wizard prepares spells from their spellbook
+		const doUpdatePrepareButtons = () => {
+			if (!isSpellbook) return;
+			const uidsPrepared = getUidsPrepared();
+			rowMetas.forEach(({sp, uid, cb, btnPrepare}) => {
+				if (!btnPrepare) return;
+				const isPrepared = uidsPrepared.has(uid);
+				btnPrepare.vee.toggle(cb.checked && sp.level > 0);
+				btnPrepare.vee.toggleClass("ve-btn-primary", isPrepared).vee.toggleClass("ve-btn-default", !isPrepared);
+				btnPrepare.vee.txt(isPrepared ? "Prepared" : "Prepare");
+				btnPrepare.title = isPrepared ? "Prepared; click to unprepare" : "Not prepared; click to prepare";
+			});
 		};
 		let fnSetIsComplete = null;
 
@@ -322,8 +339,31 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 				if (cb.checked) cur.add(uid);
 				else cur.delete(uid);
 				this._parent.setStateObjKey("spells", key, [...cur]);
+				// A spell removed from a spellbook is no longer prepared
+				if (!cb.checked && isSpellbook && (this._state.spellsPrepared?.[key] || []).includes(uid)) {
+					this._parent.setStateObjKey("spellsPrepared", key, this._state.spellsPrepared[key].filter(it => it !== uid));
+				}
 				hkCounts();
 			});
+
+			const btnPrepare = isSpellbook && sp.level > 0
+				? veT`<button type="button" class="ve-btn ve-btn-default ve-btn-xxs ve-charbuilder__btn-prepare">Prepare</button>`
+					.vee.onn("click", evt => {
+						evt.preventDefault();
+						evt.stopPropagation();
+						const uidsPrepared = getUidsPrepared();
+						if (uidsPrepared.has(uid)) uidsPrepared.delete(uid);
+						else {
+							if (spellMeta.cntPrepared != null && uidsPrepared.size >= spellMeta.cntPrepared) {
+								JqueryUtil.doToast({type: "warning", content: `You can prepare ${spellMeta.cntPrepared} spell${spellMeta.cntPrepared === 1 ? "" : "s"}; unprepare one first.`});
+								return;
+							}
+							uidsPrepared.add(uid);
+						}
+						this._parent.summary.doSetPreparedSpellUids(cls, spellMeta.prepareMode, uidsPrepared);
+						hkCounts();
+					})
+				: null;
 
 			const markers = [
 				sp.meta?.ritual ? `<span class="ve-muted ve-small" title="Ritual">(R)</span>` : "",
@@ -334,10 +374,11 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 				${cb}
 				<div class="ve-col-5">${Renderer.get().render(`{@spell ${sp.name}|${sp.source}}`)} ${markers}</div>
 				<div class="ve-col-3 ve-small ${Parser.spSchoolAbvToStyleClass(sp.school)}">${Parser.spSchoolAbvToFull(sp.school)}</div>
-				<div class="ve-col-3 ve-small ve-muted ve-text-right">${Parser.sourceJsonToAbv(sp.source)}</div>
+				${isSpellbook ? veT`<div class="ve-col-2 ve-flex-v-center">${btnPrepare}</div>` : null}
+				<div class="${isSpellbook ? "ve-col-1" : "ve-col-3"} ve-small ve-muted ve-text-right">${Parser.sourceJsonToAbv(sp.source)}</div>
 			</label>`;
 
-			return {sp, row, cb, searchName: sp.name.toLowerCase()};
+			return {sp, uid, row, cb, btnPrepare, searchName: sp.name.toLowerCase()};
 		});
 
 		const byLevel = {};
@@ -376,6 +417,9 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			isOpenDefault: true,
 			body: [
 				dispCounts,
+				spellMeta.prepareMode && spellMeta.maxSpellLevel > 0
+					? veT`<div class="ve-small ve-muted ve-italic">${isSpellbook ? "Choose the spells in your spellbook, and which of them you have prepared." : "These are your prepared spells."} You can change your prepared spells after a Long Rest, here or with <b>Prepare</b> on the character sheet's Spells tab.</div>`
+					: null,
 				veT`<div class="ve-flex-v-center ve-my-2">
 					${iptSearch}
 					<label class="ve-flex-v-center ve-ml-3 ve-no-wrap ve-small">${cbSelectedOnly}<span class="ve-ml-1">Selected only</span></label>

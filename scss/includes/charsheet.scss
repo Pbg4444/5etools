@@ -525,6 +525,24 @@
 			&--slot-spent {
 				border-color: #c62828;
 			}
+
+			// A spell from a Wizard's spellbook: filled when prepared
+			&--prepared {
+				border-color: #337ab7;
+			}
+
+			&--prepared#{&}--filled {
+				background-color: #337ab7;
+			}
+		}
+
+		// A spellbook spell which isn't prepared
+		&__spell--unprepared .ve-charbuilder__collapsible-head > :not(.ve-charsheet__pip) {
+			opacity: 0.55;
+		}
+
+		&__ipt-prepare-search {
+			max-width: 220px;
 		}
 
 		&__chips {

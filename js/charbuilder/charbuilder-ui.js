@@ -752,6 +752,8 @@ export class CharBuilderUi extends BaseComponent {
 
 			// region Spells
 			spells: {},
+			/** Spells prepared from a spellbook (a Wizard's): class key → spell UIDs. Other classes' chosen spells are their prepared spells. */
+			spellsPrepared: {},
 			/** Choices for the spells a species, background, or feat grants: source key → `{ixBlock, ability, picks}`. See `CharBuilderGrantedSpells`. */
 			grantedSpells: {},
 			// endregion
