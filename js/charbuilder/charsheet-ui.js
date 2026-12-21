@@ -125,6 +125,16 @@ export class CharSheetUi {
 			}, 0);
 		});
 
+		// Fit the rows' labels to the new width
+		let widthLast = null;
+		const doLayoutDebounced = MiscUtil.debounce(() => this._doLayoutCollapsibleHeads(), 50);
+		new ResizeObserver(entries => {
+			const width = entries[0]?.contentRect?.width;
+			if (width == null || width === widthLast) return;
+			widthLast = width;
+			doLayoutDebounced();
+		}).observe(this._wrpScroll);
+
 		this._mediaMobile.addEventListener("change", () => {
 			if (!this._mediaMobile.matches && this._tab === this.constructor.TAB_SKILLS) this._tab = this.constructor.TAB_ACTIONS;
 			this.doRender();
@@ -192,9 +202,52 @@ export class CharSheetUi {
 			</div>
 		</div>`;
 
+		this._doLayoutCollapsibleHeads();
+
 		eleScroll.scrollTop = scrollTop;
 		const wrpTabsScrollNxt = this._wrpSheet.querySelector(".ve-charsheet__tabs");
 		if (wrpTabsScrollNxt && tabsScrollLeft != null) wrpTabsScrollNxt.scrollLeft = tabsScrollLeft;
+	}
+
+	/**
+	 * Line up the rows of features, actions, and spells: titles share a column, then labels, then pips on the right.
+	 *  Every row shows the same number of labels, as many as fit in all of them (all are shown on hover).
+	 */
+	_doLayoutCollapsibleHeads () {
+		const wrp = this._wrpSheet?.querySelector(".ve-charsheet");
+		if (!wrp) return;
+
+		const heads = [...wrp.querySelectorAll(".ve-charbuilder__collapsible-head")]
+			.filter(head => head.querySelector(".ve-charbuilder__collapsible-meta") && head.offsetParent != null);
+		if (!heads.length) return;
+
+		const metas = heads.map(head => head.querySelector(".ve-charbuilder__collapsible-meta"));
+		metas.forEach(meta => [...meta.children].forEach(part => part.classList.remove("ve-charsheet__meta-part--hidden")));
+
+		// Titles get a shared width (up to a part of the row), as do the pips etc. on the right
+		const widthHead = Math.min(...heads.map(head => head.clientWidth));
+		const widthTitle = Math.max(...heads.map(head => head.querySelector(".ve-charbuilder__collapsible-title").scrollWidth));
+		const widthEnd = Math.max(...heads.map(head => head.querySelector(".ve-charbuilder__collapsible-end").scrollWidth));
+		wrp.style.setProperty("--ve-charsheet-head-title-w", `${Math.min(widthTitle, Math.round(widthHead * 0.4))}px`);
+		wrp.style.setProperty("--ve-charsheet-head-end-w", `${widthEnd}px`);
+
+		let cnt = Infinity;
+		metas.forEach(meta => {
+			const parts = [...meta.children];
+			if (!parts.length) return;
+			const widthAvailable = meta.clientWidth;
+			let widthUsed = 0;
+			let cntFit = 0;
+			for (const part of parts) {
+				widthUsed += part.getBoundingClientRect().width;
+				if (widthUsed > widthAvailable + 0.5) break;
+				cntFit++;
+			}
+			if (cntFit < parts.length) cnt = Math.min(cnt, cntFit);
+		});
+		if (cnt === Infinity) return;
+
+		metas.forEach(meta => [...meta.children].forEach((part, ix) => part.classList.toggle("ve-charsheet__meta-part--hidden", ix >= cnt)));
 	}
 
 	// endregion
@@ -432,16 +485,14 @@ export class CharSheetUi {
 	}
 
 	/** Pips for a resource (e.g. Rage), with its name; or just the pips. */
-	/** Pips for a collapsible's uses (e.g. Rage's), placed before its label (its origin or level) on the right. */
+	/** Pips for a collapsible's uses (e.g. Rage's), on its right. */
 	_doAddResourcePipsToHead (ele, resources) {
 		if (!resources.length) return;
-		const head = ele.querySelector(".ve-charbuilder__collapsible-head");
-		const eleMeta = head.lastElementChild;
+		const eleEnd = ele.querySelector(".ve-charbuilder__collapsible-end");
 		resources.forEach(res => {
 			const pips = this._render_getResourcePips(res);
-			pips.classList.add("ve-ml-2");
 			pips.title = `${res.name}${res.die ? ` (${res.die})` : ""}: regained on a ${CharBuilderResources.getRechargeText(res.recharge)}`;
-			head.insertBefore(pips, eleMeta);
+			eleEnd.append(pips);
 		});
 	}
 
@@ -587,6 +638,11 @@ export class CharSheetUi {
 			: veT`<div class="ve-charsheet__hp-val" title="Hit point maximum">${hp.max}</div>`;
 
 		const pct = hp.max ? Math.round((hp.current / hp.max) * 100) : 0;
+		// Temporary hit points: a "shield" over the green, going back from its end (or from the start, at 0 hit points)
+		const pctTemp = hp.max && hp.temp ? Math.min(100, Math.max(2, Math.round((hp.temp / hp.max) * 100))) : 0;
+		const styleTemp = pct > 0
+			? `right: ${100 - pct}%; width: ${Math.min(pctTemp, pct)}%;`
+			: `left: 0; right: auto; width: ${pctTemp}%;`;
 
 		return veT`<div class="ve-flex ve-charsheet__hp ve-charsheet__box">
 			<div class="ve-flex-col ve-charsheet__hp-controls ve-print__hidden">
@@ -611,7 +667,10 @@ export class CharSheetUi {
 						${iptTemp}
 					</div>
 				</div>
-				<div class="ve-charsheet__hp-bar" title="${hp.current}/${hp.max}"><div class="ve-charsheet__hp-bar-fill ${pct <= 25 ? "ve-charsheet__hp-bar-fill--low" : pct <= 50 ? "ve-charsheet__hp-bar-fill--mid" : ""}" style="width: ${pct}%"></div></div>
+				<div class="ve-charsheet__hp-bar" title="${hp.current}/${hp.max}${hp.temp ? ` (+${hp.temp} temporary)` : ""}">
+					<div class="ve-charsheet__hp-bar-fill ${pct <= 25 ? "ve-charsheet__hp-bar-fill--low" : pct <= 50 ? "ve-charsheet__hp-bar-fill--mid" : ""}" style="width: ${pct}%"></div>
+					${pctTemp ? `<div class="ve-charsheet__hp-bar-temp" style="${styleTemp}"></div>` : ""}
+				</div>
 			</div>
 		</div>`;
 	}
@@ -951,7 +1010,7 @@ export class CharSheetUi {
 				.map(act => {
 					const ele = CharBuilderStepBase.getCollapsible({
 						title: act.name.qq(),
-						htmlMeta: act.origin.qq(),
+						metaParts: [act.origin.qq()],
 						fnGetEntries: () => act.entry.entries || [],
 					});
 					this._doAddResourcePipsToHead(ele, act.resources);
@@ -985,7 +1044,7 @@ export class CharSheetUi {
 					: s.features.find(f => f.origin.startsWith(res.origin) && res.rxFeature?.test(f.name));
 				const ele = CharBuilderStepBase.getCollapsible({
 					title: res.name.qq(),
-					htmlMeta: res.origin.qq(),
+					metaParts: [res.origin.qq()],
 					fnGetEntries: () => (res.entry || feature?.entity)?.entries || [],
 				});
 				this._doAddResourcePipsToHead(ele, [res]);
@@ -1259,7 +1318,7 @@ export class CharSheetUi {
 
 		const ele = CharBuilderStepBase.getCollapsible({
 			title: `${Renderer.get().render(`{@spell ${sp.name}|${sp.source}}`)}${flags}`,
-			htmlMeta: metaParts.join(" \u2022 "),
+			metaParts,
 			fnGetEntries: () => [
 				`{@i ${Parser.spLevelSchoolMetaToFull(sp.level, sp.school, sp.meta, sp.subschools)}}`,
 				`{@b Casting Time:} ${ptTime || "\u2014"}; {@b Range:} ${ptRange || "\u2014"}; {@b Components:} ${sp.components ? Parser.spComponentsToFull(sp.components, sp.level, {isPlainText: true}) : "\u2014"}; {@b Duration:} ${sp.duration ? Parser.spDurationToFull(sp.duration, {isPlainText: true}) : "\u2014"}`,
@@ -1274,10 +1333,7 @@ export class CharSheetUi {
 		if (useKey && usesMax) {
 			const spent = Math.max(0, Math.min(usesMax, Number(this._state.usesSpent?.[useKey]) || 0));
 			const pips = this._render_getUsePips({total: usesMax, spent, title: `${sp.name} (${usage})`, fnSet: nxt => this._setUsesSpent(useKey, nxt)});
-			pips.classList.add("ve-ml-2");
-			// Before the label, as for features
-			const head = ele.querySelector(".ve-charbuilder__collapsible-head");
-			head.insertBefore(pips, head.lastElementChild);
+			ele.querySelector(".ve-charbuilder__collapsible-end").append(pips);
 		}
 
 		// (Spells which a class feature grants, which have a usage, are always prepared)
@@ -1484,7 +1540,7 @@ export class CharSheetUi {
 			const eles = features.map(f => {
 				const ele = CharBuilderStepBase.getCollapsible({
 					title: f.name,
-					htmlMeta: f.level ? `Level ${f.level}` : f.isCustom ? `<span title="Added on the character sheet">Added</span>` : "",
+					metaParts: [f.level ? `Level ${f.level}` : f.isCustom ? `<span title="Added on the character sheet">Added</span>` : null].filter(Boolean),
 					fnGetEntries: () => f.entity.entries || [],
 				});
 
@@ -1503,7 +1559,7 @@ export class CharSheetUi {
 						evt.stopPropagation();
 						this._doRemoveFeature(f);
 					});
-				ele.querySelector(".ve-charbuilder__collapsible-head").append(btnRemove);
+				ele.querySelector(".ve-charbuilder__collapsible-end").append(btnRemove);
 				return ele;
 			});
 

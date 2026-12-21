@@ -111,16 +111,27 @@ export class CharBuilderStepBase {
 	 * @param fnGetEntries Function returning the entity/entries to render on expansion.
 	 * @param [htmlMeta] Additional HTML to show on the right of the title.
 	 */
-	static getCollapsible ({title, fnGetEntries, htmlMeta = "", isOpen = false}) {
+	/**
+	 * @param opts
+	 * @param [opts.htmlMeta] A label shown on the right.
+	 * @param [opts.metaParts] Instead, labels (HTML) shown between the title and an (initially empty) area on the right
+	 *  (`.ve-charbuilder__collapsible-end`, e.g. for pips); some may be hidden to fit (see the character sheet).
+	 */
+	static getCollapsible ({title, fnGetEntries, htmlMeta = "", metaParts = null, isOpen = false}) {
 		const wrpBody = veT`<div class="ve-charbuilder__collapsible-body ve-px-2 ve-pb-1"></div>`.vee.hide();
 		let isRendered = false;
 		let isExpanded = false;
 
+		const htmlMetaFull = metaParts
+			? `<div class="ve-small ve-muted ve-charbuilder__collapsible-meta" title="${metaParts.map(it => Renderer.stripTags(it.replace(/<[^>]+>/g, ""))).join(" \u2022 ").qq()}">${metaParts.map(it => `<span class="ve-charbuilder__collapsible-meta-part">${it}</span>`).join("")}</div>
+				<div class="ve-charbuilder__collapsible-end"></div>`
+			: `<div class="ve-small ve-muted ve-ml-2">${htmlMeta}</div>`;
+
 		const icn = veT`<span class="glyphicon glyphicon-chevron-right ve-charbuilder__collapsible-icn ve-mr-1"></span>`;
 		const head = veT`<div class="ve-flex-v-center ve-clickable ve-charbuilder__collapsible-head ve-py-1 ve-px-1">
 			${icn}
-			<div class="ve-bold ve-mr-auto">${title}</div>
-			<div class="ve-small ve-muted ve-ml-2">${htmlMeta}</div>
+			<div class="ve-bold ve-charbuilder__collapsible-title ${metaParts ? "" : "ve-mr-auto"}">${title}</div>
+			${htmlMetaFull}
 		</div>`;
 
 		const doToggle = (nxt) => {

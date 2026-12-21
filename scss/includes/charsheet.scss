@@ -251,7 +251,7 @@
 		// Narrow, fixed-width ability boxes; the stat and hit point boxes take the rest of the row
 		&__abilities {
 			display: grid;
-			grid-template-columns: repeat(6, 64px);
+			grid-template-columns: repeat(6, 70px);
 			gap: 8px;
 			flex: 0 0 auto;
 		}
@@ -355,13 +355,15 @@
 		// Heal, amount, and Damage share the box's height, from its top to the bottom of the hit point bar
 		&__hp-controls {
 			width: 96px;
-			gap: 4px;
+			gap: 3px;
 			flex-shrink: 0;
 
 			> * {
 				flex: 1 1 0;
-				min-height: 30px;
+				min-height: 24px;
 				font-size: 14px;
+				padding-top: 0;
+				padding-bottom: 0;
 			}
 		}
 
@@ -396,11 +398,22 @@
 
 		// (At the bottom of the box, level with the Damage button)
 		&__hp-bar {
+			position: relative;
 			height: 6px;
 			margin-top: auto;
 			border-radius: 3px;
 			background-color: vars.$rgb-border-grey;
 			overflow: hidden;
+		}
+
+		// Temporary hit points, over the green from its end (placed by the sheet)
+		&__hp-bar-temp {
+			position: absolute;
+			top: 0;
+			height: 100%;
+			background-color: #4fc3f7;
+			box-shadow: inset 0 1px 0 rgb(255 255 255 / 50%);
+			border-radius: 3px;
 		}
 
 		&__hp-bar-fill {
@@ -449,6 +462,39 @@
 			margin-bottom: 4px;
 			gap: 4px;
 		}
+
+		// region Rows of features, actions, and spells: title, labels, then pips on the right
+		.ve-charbuilder__collapsible-title {
+			flex: 0 1 auto;
+			min-width: var(--ve-charsheet-head-title-w, 0);
+		}
+
+		.ve-charbuilder__collapsible-meta {
+			flex: 1 1 0;
+			min-width: 0;
+			margin: 0 16px;
+			overflow: hidden;
+			white-space: nowrap;
+		}
+
+		.ve-charbuilder__collapsible-meta-part + .ve-charbuilder__collapsible-meta-part::before {
+			content: "\2022";
+			margin: 0 0.4em;
+		}
+
+		.ve-charbuilder__collapsible-end {
+			flex: 0 0 auto;
+			min-width: var(--ve-charsheet-head-end-w, 0);
+			display: flex;
+			align-items: center;
+			justify-content: flex-end;
+			gap: 8px;
+		}
+
+		&__meta-part--hidden {
+			display: none;
+		}
+		// endregion
 
 		// region Actions, effects, and limited uses
 		&__actions-head {
