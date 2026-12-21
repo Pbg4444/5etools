@@ -1309,8 +1309,8 @@ export class CharSheetUi {
 
 		const metaParts = [
 			isMulti ? grp.name.qq() : null,
-			// ("Known" says nothing on the sheet; every spell listed is known)
-			usage === "Known" ? null : usage,
+			// ("Known" says nothing on the sheet, as every spell listed is known; nor "1/day" etc., shown by the pips)
+			usage === "Known" || (useKey && usesMax) ? null : usage,
 			ptTimeShort,
 			ptRange,
 			ptHit,
