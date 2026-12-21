@@ -2,6 +2,15 @@
 
 @layer vetools {
 	.ve-night-mode {
+		.ve-charsheet__pip--slot-available {
+			border-color: #43a047;
+			background-color: #43a047;
+		}
+
+		.ve-charsheet__pip--slot-spent {
+			border-color: #e53935;
+		}
+
 		.ve-charbuilder-home {
 			&__card,
 			&__empty {

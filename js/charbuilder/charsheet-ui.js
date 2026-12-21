@@ -925,10 +925,11 @@ export class CharSheetUi {
 		const {slots, pact} = s.slots;
 		const rows = [];
 
+		// Available slots (filled green) come first, then spent ones (empty red); a click uses or restores one slot
 		const getPips = ({total, spent, fnSet, title}) => [...new Array(total)].map((_, i) => {
-			const isSpent = i < spent;
-			return veT`<button class="ve-charsheet__pip ${isSpent ? "ve-charsheet__pip--filled" : ""}" title="${title}: ${isSpent ? "used (click to restore)" : "available (click to use)"}"></button>`
-				.vee.onn("click", () => fnSet(isSpent ? i : i + 1));
+			const isSpent = i >= total - spent;
+			return veT`<button class="ve-charsheet__pip ${isSpent ? "ve-charsheet__pip--slot-spent" : "ve-charsheet__pip--slot-available"}" title="${title}: ${isSpent ? "spent (click to restore)" : "available (click to use)"}"></button>`
+				.vee.onn("click", () => fnSet(Math.max(0, Math.min(total, spent + (isSpent ? -1 : 1)))));
 		});
 
 		slots.forEach((total, ix) => {

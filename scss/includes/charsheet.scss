@@ -467,6 +467,16 @@
 			&--failure#{&}--filled {
 				background-color: #c62828;
 			}
+
+			// Spell slots: available ones are full green circles, spent ones empty red rings
+			&--slot-available {
+				border-color: #2e7d32;
+				background-color: #2e7d32;
+			}
+
+			&--slot-spent {
+				border-color: #c62828;
+			}
 		}
 
 		&__chips {
