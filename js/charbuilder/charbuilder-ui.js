@@ -444,12 +444,13 @@ export class CharBuilderUi extends BaseComponent {
 			.vee.onn("click", async () => {
 				// On the last step (Overview), "Finish" opens the character sheet
 				if (this._state.ixStep >= CHARBUILDER_STEPS.length - 1) {
-					if (this._pFnOnFinish) await this._pFnOnFinish();
+					if (this._pFnOnFinish && !this._getFinishBlockedMessage()) await this._pFnOnFinish();
 					return;
 				}
 				const ixNext = this._getVisibleStepIxs().find(ix => ix > this._state.ixStep);
 				if (ixNext != null) this._state.ixStep = ixNext;
 			});
+		this._btnNext = btnNext;
 		const dispStepTitle = veT`<div class="ve-bold ve-mx-3 ve-text-center ve-charbuilder__footer-title"></div>`;
 
 		const wrpFooter = veT`<div class="ve-flex-v-center ve-charbuilder__footer ve-py-2 ve-print__hidden">
@@ -486,8 +487,7 @@ export class CharBuilderUi extends BaseComponent {
 
 			btnPrev.vee.attr("disabled", ixStep <= ixsVisible[0]);
 			const isLastStep = ixStep === CHARBUILDER_STEPS.length - 1;
-			btnNext.vee.attr("disabled", isLastStep && !this._pFnOnFinish);
-			btnNext.vee.attr("title", isLastStep ? "Finish, and open the character sheet" : "");
+			this._doUpdateBtnFinish();
 			btnNext.vee.toggleClass("ve-btn-primary", !isLastStep);
 			btnNext.vee.toggleClass("ve-btn-success", isLastStep);
 			btnNext.vee.html(isLastStep ? `<span class="fas fa-scroll"></span> Finish` : `Next <span class="glyphicon glyphicon-chevron-right"></span>`);
@@ -584,7 +584,30 @@ export class CharBuilderUi extends BaseComponent {
 		if (wrpScroll && scrollTop != null) wrpScroll.scrollTop = scrollTop;
 	}
 
+	/** Why "Finish" can't be used yet (some steps are incomplete), or `null`. */
+	_getFinishBlockedMessage () {
+		const status = this._steps[CHARBUILDER_STEP_OVERVIEW]?.getStatus?.();
+		if (status?.status !== CHARBUILDER_STATUS_INCOMPLETE) return null;
+		return `Complete every step to finish. ${status.message || ""}`.trim();
+	}
+
+	/** On the last step (Overview), the "Next" button is "Finish", which is only enabled once every step is complete. */
+	_doUpdateBtnFinish () {
+		const btnNext = this._btnNext;
+		if (!btnNext) return;
+		const isLastStep = (this._state.ixStep || 0) >= CHARBUILDER_STEPS.length - 1;
+		if (!isLastStep) {
+			btnNext.vee.attr("disabled", false);
+			btnNext.vee.attr("title", "");
+			return;
+		}
+		const msgBlocked = this._getFinishBlockedMessage();
+		btnNext.vee.attr("disabled", !this._pFnOnFinish || !!msgBlocked);
+		btnNext.vee.attr("title", msgBlocked || "Finish, and open the character sheet");
+	}
+
 	_doUpdateNavStatuses () {
+		this._doUpdateBtnFinish();
 		if (!Object.keys(this._stepNavMetas).length) return;
 		CHARBUILDER_STEPS.forEach(({id}) => {
 			const {dispStatus, btn} = this._stepNavMetas[id] || {};
