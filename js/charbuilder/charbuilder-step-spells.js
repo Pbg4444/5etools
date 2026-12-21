@@ -38,6 +38,56 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		};
 	}
 
+	_isCasterIncomplete (meta) {
+		const {cntCantrips, cntSpells} = this._getCounts(meta);
+		const target = this.constructor._getSpellTarget(meta.spellMeta);
+		if (cntCantrips < (meta.spellMeta.cntCantrips || 0)) return true;
+		return meta.spellMeta.maxSpellLevel > 0 && target.cnt != null && cntSpells < target.cnt;
+	}
+
+	/** Which sections are open (by key), kept while the character is edited; once toggled, a section stays as it was left. */
+	_sectionOpenStates = {};
+
+	/**
+	 * A section (one class's spells, or those a species/background/feat grants) which can be collapsed by its header.
+	 * @param key
+	 * @param htmlTitle
+	 * @param [htmlMeta] E.g. the spellcasting ability, save DC and attack bonus.
+	 * @param isOpenDefault Whether it starts open.
+	 * @param body The section's content.
+	 * @return {{wrp: HTMLElement, setIsComplete: function(boolean): void}}
+	 */
+	_getSection ({key, htmlTitle, htmlMeta = "", isOpenDefault, body}) {
+		const icnStatus = veT`<span class="fas ve-mr-2"></span>`;
+		const icnToggle = veT`<span class="glyphicon ve-charbuilder__collapsible-icn ve-mr-2"></span>`;
+		const head = veT`<div class="ve-flex-v-center ve-flex-wrap ve-clickable ve-charbuilder__caster-head" title="Show or hide">
+			${icnToggle}
+			<h4 class="ve-my-0 ve-mr-2">${htmlTitle}</h4>
+			${icnStatus}
+			${htmlMeta}
+		</div>`;
+		const wrpBody = veT`<div class="ve-flex-col ve-mt-1">${body}</div>`;
+
+		const doToggle = isOpen => {
+			this._sectionOpenStates[key] = isOpen;
+			wrpBody.vee.toggle(isOpen);
+			icnToggle.vee.toggleClass("glyphicon-chevron-right", !isOpen).vee.toggleClass("glyphicon-chevron-down", isOpen);
+		};
+		head.vee.onn("click", evt => {
+			// Allow links within the title to be clicked
+			if (evt.target.closest("a")) return;
+			doToggle(!this._sectionOpenStates[key]);
+		});
+		doToggle(this._sectionOpenStates[key] ?? isOpenDefault);
+
+		const setIsComplete = isComplete => {
+			icnStatus.className = `fas ve-mr-2 ${isComplete ? "fa-circle-check ve-charbuilder__icn-complete" : "fa-circle-exclamation ve-charbuilder__icn-incomplete"}`;
+			icnStatus.title = isComplete ? "Complete" : "Choices to make";
+		};
+
+		return {wrp: veT`<div class="ve-flex-col ve-mt-2 ve-p-2 ve-charbuilder__caster">${head}${wrpBody}</div>`, setIsComplete};
+	}
+
 	get _granted () { return this._parent.summary.grantedSpells; }
 
 	getStatus () {
@@ -51,14 +101,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			return {status: CHARBUILDER_STATUS_COMPLETE, message: "No spellcasting classes."};
 		}
 
-		const isIncomplete = casters.some(meta => {
-			const {cntCantrips, cntSpells} = this._getCounts(meta);
-			const target = this.constructor._getSpellTarget(meta.spellMeta);
-			if (cntCantrips < (meta.spellMeta.cntCantrips || 0)) return true;
-			if (meta.spellMeta.maxSpellLevel > 0 && target.cnt != null && cntSpells < target.cnt) return true;
-			return false;
-		});
-		if (isIncomplete) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: "Choose your spells."};
+		if (casters.some(meta => this._isCasterIncomplete(meta))) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: "Choose your spells."};
 		return {status: CHARBUILDER_STATUS_COMPLETE};
 	}
 
@@ -145,14 +188,20 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 
 			const rowsGrants = resolved.grants.map(grant => this._render_granted_getGrant({src, grant, pb}));
 
-			veT`<div class="ve-flex-col ve-mt-2 ve-p-2 ve-charbuilder__caster">
-				<div class="ve-flex-v-center ve-flex-wrap ve-mb-1">
-					<h4 class="ve-my-0 ve-mr-3">${src.prefix}: ${src.tag ? Renderer.get().render(`{@${src.tag} ${src.ent.name}|${src.ent.source}|${src.name}}`) : src.name}</h4>
-					${htmlCasting}
-				</div>
-				${rowsTop}
-				${resolved.block ? rowsGrants : `<div class="ve-italic ve-muted ve-small">Choose which spells to gain.</div>`}
-			</div>`.vee.appendTo(wrp);
+			// Closed unless there's something to choose
+			const isComplete = !this._granted.getSourceMissingMessage(src, {level, resolved});
+			const {wrp: wrpSection, setIsComplete} = this._getSection({
+				key: `granted__${src.key}`,
+				htmlTitle: `${src.prefix}: ${src.tag ? Renderer.get().render(`{@${src.tag} ${src.ent.name}|${src.ent.source}|${src.name}}`) : src.name}`,
+				htmlMeta: htmlCasting,
+				isOpenDefault: !isComplete,
+				body: [
+					...rowsTop,
+					...(resolved.block ? rowsGrants : [veT`<div class="ve-italic ve-muted ve-small">Choose which spells to gain.</div>`]),
+				],
+			});
+			setIsComplete(isComplete);
+			wrpSection.vee.appendTo(wrp);
 		});
 	}
 
@@ -238,7 +287,9 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 				spellMeta.maxSpellLevel > 0 ? `<span class="ve-mr-3 ve-muted"><b>Max spell level:</b> ${Parser.getOrdinalForm(spellMeta.maxSpellLevel)}</span>` : `<span class="ve-mr-3 ve-muted ve-italic">No spell slots at this level</span>`,
 			].join(""));
 			doApplyLimits();
+			fnSetIsComplete?.(!this._isCasterIncomplete(meta));
 		};
+		let fnSetIsComplete = null;
 
 		// Once a count is full, the other spells of that kind can't be ticked
 		const doApplyLimits = () => {
@@ -314,25 +365,30 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		iptSearch.vee.onn("input", () => doFilter());
 		cbSelectedOnly.vee.onn("change", () => doFilter());
 
+		const {wrp: wrpSection, setIsComplete} = this._getSection({
+			key: `class__${key}`,
+			htmlTitle: `${cls.name}${sc ? ` (${sc.shortName || sc.name})` : ""}`,
+			htmlMeta: `<div class="ve-small">
+				<b>Ability:</b> ${Parser.attAbvToFull(spellMeta.ability)}
+				<span class="ve-muted">|</span> <b>Save DC:</b> ${castingSumm?.dc ?? "\u2014"}
+				<span class="ve-muted">|</span> <b>Attack:</b> ${castingSumm ? CharBuilderUtil.getSignedNumber(castingSumm.attack) : "\u2014"}
+			</div>`,
+			isOpenDefault: true,
+			body: [
+				dispCounts,
+				veT`<div class="ve-flex-v-center ve-my-2">
+					${iptSearch}
+					<label class="ve-flex-v-center ve-ml-3 ve-no-wrap ve-small">${cbSelectedOnly}<span class="ve-ml-1">Selected only</span></label>
+				</div>`,
+				veT`<div class="ve-flex-col ve-charbuilder__spell-list">
+					${allSpells.length ? levelWrps.map(it => it.wrpLvl) : `<div class="ve-italic ve-muted">No spells found for this class.</div>`}
+				</div>`,
+			],
+		});
+		fnSetIsComplete = setIsComplete;
+
 		hkCounts();
 
-		veT`<div class="ve-flex-col ve-mt-2 ve-p-2 ve-charbuilder__caster">
-			<div class="ve-flex-v-center ve-flex-wrap ve-mb-1">
-				<h4 class="ve-my-0 ve-mr-3">${cls.name}${sc ? ` (${sc.shortName || sc.name})` : ""}</h4>
-				<div class="ve-small">
-					<b>Ability:</b> ${Parser.attAbvToFull(spellMeta.ability)}
-					<span class="ve-muted">|</span> <b>Save DC:</b> ${castingSumm?.dc ?? "\u2014"}
-					<span class="ve-muted">|</span> <b>Attack:</b> ${castingSumm ? CharBuilderUtil.getSignedNumber(castingSumm.attack) : "\u2014"}
-				</div>
-			</div>
-			${dispCounts}
-			<div class="ve-flex-v-center ve-my-2">
-				${iptSearch}
-				<label class="ve-flex-v-center ve-ml-3 ve-no-wrap ve-small">${cbSelectedOnly}<span class="ve-ml-1">Selected only</span></label>
-			</div>
-			<div class="ve-flex-col ve-charbuilder__spell-list">
-				${allSpells.length ? levelWrps.map(it => it.wrpLvl) : `<div class="ve-italic ve-muted">No spells found for this class.</div>`}
-			</div>
-		</div>`.vee.appendTo(wrp);
+		wrpSection.vee.appendTo(wrp);
 	}
 }

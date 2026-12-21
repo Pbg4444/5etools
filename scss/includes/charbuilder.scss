@@ -344,6 +344,12 @@
 			border-bottom: 1px solid vars.$rgb-border-grey--muted;
 		}
 
+		// A section of the Spells step, e.g. one class's spells; its header shows or hides it
+		&__caster-head {
+			row-gap: 2px;
+			user-select: none;
+		}
+
 		&__collapsible-head:hover {
 			background-color: vars.$rgb-stripe-grey;
 		}

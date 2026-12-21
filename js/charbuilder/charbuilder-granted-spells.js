@@ -215,12 +215,19 @@ export class CharBuilderGrantedSpells {
 	/** Why the spell choices aren't complete, or `null`. */
 	getMissingMessage ({level}) {
 		for (const src of this.getSources()) {
-			const resolved = this.getResolved(src, {level});
-			if (resolved.isBlockChoice && resolved.ixBlock == null) return `Choose which spells ${src.label} grants.`;
-			if (resolved.abilityOptions && !resolved.ability) return `Choose the spellcasting ability for ${src.label}.`;
-			const isMissing = resolved.grants.some(grant => grant.isAvailable && grant.choice && grant.choice.picks.length < Math.min(grant.choice.count, grant.choice.options.length));
-			if (isMissing) return `Choose the spells ${src.label} grants.`;
+			const msg = this.getSourceMissingMessage(src, {level});
+			if (msg) return msg;
 		}
+		return null;
+	}
+
+	/** Why one source's spell choices aren't complete, or `null`. */
+	getSourceMissingMessage (src, {level, resolved = null}) {
+		resolved ||= this.getResolved(src, {level});
+		if (resolved.isBlockChoice && resolved.ixBlock == null) return `Choose which spells ${src.label} grants.`;
+		if (resolved.abilityOptions && !resolved.ability) return `Choose the spellcasting ability for ${src.label}.`;
+		const isMissing = resolved.grants.some(grant => grant.isAvailable && grant.choice && grant.choice.picks.length < Math.min(grant.choice.count, grant.choice.options.length));
+		if (isMissing) return `Choose the spells ${src.label} grants.`;
 		return null;
 	}
 }
