@@ -77,12 +77,11 @@ export class CharSheetLevelUp {
 			.filter(({count, countBefore}) => count > countBefore);
 	}
 
-	/** Whether this level up is when the class's subclass is chosen (whether or not one has been picked yet). */
+	/** Whether a subclass can be picked in this level up: the class has none yet (it may be picked ahead of its level). */
 	_isSubclassChoice (target) {
 		if (!target.cls.subclasses?.length) return false;
 		if (!target.isNewClass && this._getMetasBefore()[Number(this._choice)]?.sc) return false;
-		const lvlSubclass = CharBuilderUtil.getSubclassLevel(target.cls);
-		return lvlSubclass != null && target.levelAfter >= lvlSubclass;
+		return CharBuilderUtil.getSubclassLevel(target.cls) != null;
 	}
 
 	_isSubclassNeeded (target) {
@@ -242,7 +241,7 @@ export class CharSheetLevelUp {
 					${btnFilter}
 				</div>
 			</div>
-			${selSubclass ? `<div class="ve-small ve-muted ve-ml-4">${target.cls.name}s choose their ${(target.cls.subclassTitle || "subclass").toLowerCase()} at level ${CharBuilderUtil.getSubclassLevel(target.cls)}.</div>` : ""}
+			${selSubclass && target.levelAfter < CharBuilderUtil.getSubclassLevel(target.cls) ? `<div class="ve-small ve-muted ve-ml-4">${target.cls.subclassTitle || "Subclass"} features start at ${target.cls.name} level ${CharBuilderUtil.getSubclassLevel(target.cls)}. You can pick it now, or later.</div>` : ""}
 			${htmlPrereqs}
 		</div>`;
 	}

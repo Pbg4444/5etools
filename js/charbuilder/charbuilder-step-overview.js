@@ -305,13 +305,12 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 			["Faith", d.faith],
 		].filter(([, v]) => v?.trim());
 
-		if (!fields.length && !physical.length && !d.notes?.trim()) return null;
+		if (!fields.length && !physical.length) return null;
 
 		return veT`<div class="ve-flex-col ve-charbuilder-sheet__box ve-mb-2">
 			<div class="ve-charbuilder-sheet__box-title">Character Details</div>
 			${physical.length ? `<div class="ve-flex ve-flex-wrap ve-mb-1 ve-small">${physical.map(([k, v]) => `<div class="ve-mr-3"><span class="ve-muted">${k}:</span> ${v.qq()}</div>`).join("")}</div>` : ""}
 			${fields.map(([k, v]) => `<div class="ve-mb-1"><b>${k}</b><div class="ve-charbuilder-sheet__prewrap">${v.qq()}</div></div>`).join("")}
-			${d.notes?.trim() ? `<div class="ve-mb-1"><b>Notes</b><div class="ve-charbuilder-sheet__prewrap">${Renderer.get().render(d.notes)}</div></div>` : ""}
 		</div>`;
 	}
 }

@@ -70,6 +70,7 @@ export class CharBuilderStepProficiencies extends CharBuilderStepBase {
 		let selSet = null;
 		if (src.blocks.length > 1) {
 			selSet = CharBuilderStepBase.getSelect({
+				isLocked: this._parent.isLocked(({builder}) => builder.profSetIxs?.[src.key] != null),
 				values: src.blocks.map((_, i) => i),
 				value: ixSet,
 				isAllowNull: false,
@@ -91,6 +92,7 @@ export class CharBuilderStepProficiencies extends CharBuilderStepBase {
 			const key = summary.getProfChoiceKey(src, ixSet, ixChoice);
 			const sels = picks[ixChoice].map((cur, ixPick) => {
 				return CharBuilderStepBase.getSelect({
+					isLocked: this._parent.isLocked(({builder}) => builder.profChoices?.[key]?.[ixPick] != null),
 					values: options,
 					value: cur,
 					fnDisplay: it => `${it.toTitleCase()}${it !== cur && grantCounts[it] ? " (already proficient)" : ""}`,
@@ -140,10 +142,12 @@ export class CharBuilderStepProficiencies extends CharBuilderStepBase {
 			const isFixed = expertiseFixed.includes(skill);
 			const cbExpertise = veT`<input type="checkbox" title="Expertise (double proficiency bonus)">`;
 			cbExpertise.checked = meta.isExpertise;
-			cbExpertise.disabled = !meta.isProficient || isFixed || (!meta.isExpertise && isAtMax);
+			const isLocked = this._parent.isLocked(({builder}) => (builder.expertise || []).includes(skill));
+			cbExpertise.disabled = isLocked || !meta.isProficient || isFixed || (!meta.isExpertise && isAtMax);
 			if (isFixed) cbExpertise.title = "Expertise granted by a feature";
 			else if (!meta.isProficient) cbExpertise.title = "Expertise requires proficiency in the skill";
 			else if (!meta.isExpertise && isAtMax) cbExpertise.title = expertiseMeta.cntChoosable ? "You have chosen all your expertise; untick another skill first" : "None of your features grant expertise";
+			if (isLocked) cbExpertise.title = CharBuilderStepBase.LOCK_TITLE;
 			cbExpertise.vee.onn("change", () => {
 				// Start from the currently-effective picks, dropping any stale picks beyond the limit
 				const cur = new Set(expertiseChosen);

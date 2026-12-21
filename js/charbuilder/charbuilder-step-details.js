@@ -114,7 +114,6 @@ export class CharBuilderStepDetails extends CharBuilderStepBase {
 			<div class="ve-bold ve-mb-1">Appearance</div>${this._getTextArea("appearance")}
 			<div class="ve-bold ve-mt-2 ve-mb-1">Backstory</div>${this._getTextArea("backstory", {rows: 6})}
 			<div class="ve-bold ve-mt-2 ve-mb-1">Allies &amp; Organizations</div>${this._getTextArea("allies")}
-			<div class="ve-bold ve-mt-2 ve-mb-1">Notes</div>${this._getTextArea("notes", {placeholder: "Supports 5etools tags, e.g. {@spell fireball}"})}
 
 			${CharBuilderStepBase.getSectionHeader("Adjustments")}
 			<div class="ve-small ve-muted ve-italic ve-mb-2">Apply bonuses from features, items, or house rules that the builder does not calculate automatically. The Tough and Alert feats are already accounted for.</div>

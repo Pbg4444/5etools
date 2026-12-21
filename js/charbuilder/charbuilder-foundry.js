@@ -934,7 +934,7 @@ export class CharBuilderFoundry {
 				if (!item) return unmatchedItems.push(`${doc.name}${quantity > 1 ? ` (${quantity})` : ""}`);
 				customItems.push({id: CryptUtil.uid(), uid: ui.constructor.getUid(item), quantity});
 			});
-		if (unmatchedItems.length) warnings.push(`Some items were not found, and have been added to your notes: ${unmatchedItems.join(", ")}.`);
+		if (unmatchedItems.length) warnings.push(`Some items were not found, and have been added to the end of your backstory: ${unmatchedItems.join(", ")}.`);
 		// endregion
 
 		const cur = sys.currency || {};
@@ -963,8 +963,9 @@ export class CharBuilderFoundry {
 			hair: getStr(details.hair),
 			skin: getStr(details.skin),
 			faith: getStr(details.faith),
-			backstory: htmlToText(details.biography?.value || ""),
-			notes,
+			// Notes are kept at the end of the backstory
+			backstory: [htmlToText(details.biography?.value || ""), notes ? `Notes:\n${notes}` : ""].filter(Boolean).join("\n\n"),
+			notes: "",
 			isDeceased: (Number(sys.attributes?.death?.failure) || 0) >= 3,
 			isSkipStartingEquipment: true,
 			customItems,

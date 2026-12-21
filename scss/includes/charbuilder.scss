@@ -15,6 +15,13 @@
 		display: none !important;
 	}
 
+	// Choices made before the character was opened (see "Force Edit")
+	.ve-charbuilder--locked,
+	.ve-statgen--locked {
+		opacity: 0.6;
+		filter: grayscale(0.5);
+	}
+
 	// After an option is picked, keep the options hidden (despite any lingering hover) until the dropdown is next used
 	.ve-ui-sel2__wrp--closed > .ve-ui-sel2__wrp-options {
 		display: none !important;

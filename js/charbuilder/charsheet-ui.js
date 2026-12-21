@@ -2,13 +2,7 @@ import {CharBuilderTransfer} from "./charbuilder-transfer.js";
 import {CharBuilderIcon} from "./charbuilder-icon.js";
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
-import {
-	CHARBUILDER_STEP_ABILITIES,
-	CHARBUILDER_STEP_CLASS,
-	CHARBUILDER_STEP_EQUIPMENT,
-	CHARBUILDER_STEP_PROFICIENCIES,
-	CHARBUILDER_STEP_SPELLS,
-} from "./charbuilder-consts.js";
+import {CHARBUILDER_STEP_CLASS} from "./charbuilder-consts.js";
 import {CharSheetLevelUp} from "./charsheet-levelup.js";
 
 /**
@@ -23,7 +17,6 @@ export class CharSheetUi {
 	static TAB_INVENTORY = "inventory";
 	static TAB_FEATURES = "features";
 	static TAB_BACKGROUND = "background";
-	static TAB_NOTES = "notes";
 
 	static _TABS = [
 		// Shown on small screens only, where the side columns are hidden
@@ -33,7 +26,6 @@ export class CharSheetUi {
 		{id: CharSheetUi.TAB_INVENTORY, name: "Inventory", icon: "fa-sack"},
 		{id: CharSheetUi.TAB_FEATURES, name: "Features & Traits", icon: "fa-star"},
 		{id: CharSheetUi.TAB_BACKGROUND, name: "Background", icon: "fa-feather"},
-		{id: CharSheetUi.TAB_NOTES, name: "Notes", icon: "fa-note-sticky"},
 	];
 
 	static _MEDIA_MOBILE = "(max-width: 768px)";
@@ -275,7 +267,7 @@ export class CharSheetUi {
 		const metaParts = [
 			s.race ? `<span title="Species">${Renderer.get().render(`{@race ${s.race.name}|${s.race.source}}`)}</span>` : null,
 			s.background ? `<span title="Background">${Renderer.get().render(`{@background ${s.background.name}|${s.background.source}}`)}</span>` : null,
-			s.alignment ? `<span title="Alignment">${CharBuilderUtil.getAlignmentDisplay(s.alignment)}</span>` : null,
+			s.alignment && !this._isEdit ? `<span title="Alignment">${CharBuilderUtil.getAlignmentDisplay(s.alignment)}</span>` : null,
 		].filter(Boolean);
 
 		const wrpEditEntities = this._isEdit ? this._render_getEditEntities(s) : null;
@@ -289,7 +281,8 @@ export class CharSheetUi {
 						${s.isDeceased ? `<span class="ve-charbuilder-sheet__deceased ve-small ve-ml-2 ve-no-shrink"><span class="fas fa-skull ve-mr-1"></span>Deceased</span>` : ""}
 					</div>
 					<div class="ve-small">Level ${s.totalLevel || 0} \u2014 ${this._getClassLineHtml(s)}</div>
-					${wrpEditEntities || (metaParts.length ? `<div class="ve-small ve-muted">${metaParts.join(" \u00B7 ")}</div>` : "")}
+					${metaParts.length ? `<div class="ve-small ve-muted">${metaParts.join(" \u00B7 ")}</div>` : ""}
+					${wrpEditEntities || ""}
 					${xpMeta ? this._render_getXp(s, xpMeta) : ""}
 				</div>
 			</div>
@@ -306,7 +299,7 @@ export class CharSheetUi {
 	}
 
 	_render_getXp (s, xpMeta) {
-		const ipt = this._getIptNumber({value: xpMeta.xp, min: 0, clazz: "ve-charsheet__ipt-xp", title: "Experience points", fnChange: nxt => this._state.xp = nxt});
+		const ipt = this._getIptNumber({value: xpMeta.xp, min: 0, step: 100, clazz: "ve-charsheet__ipt-xp", title: "Experience points", fnChange: nxt => this._state.xp = nxt});
 
 		const btnAdd = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-print__hidden" title="Add experience points"><span class="fas fa-plus"></span></button>`
 			.vee.onn("click", async () => {
@@ -331,43 +324,13 @@ export class CharSheetUi {
 	}
 
 	_render_getEditBanner () {
-		const btnBuilder = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-ml-2">Open in Builder</button>`
-			.vee.onn("click", () => this._pFnOpenBuilder(CHARBUILDER_STEP_CLASS));
 		return veT`<div class="ve-flex-v-center ve-flex-wrap ve-charsheet__edit-banner ve-print__hidden">
 			<span class="fas fa-pen ve-mr-2"></span>
-			<span>Editing: change scores, proficiencies, and bonuses directly on the sheet. Use <b>Level Up</b> to add levels, or the builder for bigger changes.</span>
-			${btnBuilder}
+			<span>Editing: change scores, proficiencies, bonuses and features directly on the sheet. Use <b>Level Up</b> to add levels.</span>
 		</div>`;
 	}
 
 	_render_getEditEntities (s) {
-		const sortEntities = CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase);
-
-		const getEntitySelect = ({arr, prop, label, modalFilter}) => {
-			const sorted = arr.map((ent, ix) => ({ent, ix})).sort((a, b) => sortEntities(a.ent, b.ent));
-			const ixCur = this._ui.statGenUi.state[prop];
-			const cur = sorted.find(it => it.ix === ixCur) || null;
-			return CharBuilderStepBase.getSelSearchable({
-				values: sorted,
-				value: cur,
-				fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it.ent),
-				nullDisplay: `(No ${label})`,
-				clazz: "ve-charsheet__sel-entity",
-				fnChange: it => this._ui.statGenUi.state[prop] = it ? it.ix : null,
-				filter: {
-					modalFilter,
-					title: label,
-					fnIsVisible: (f, it) => modalFilter.pageFilter.toDisplay(f, it.ent),
-					pFnSelect: async () => {
-						const [selected] = await modalFilter.pGetUserSelection() || [];
-						if (!selected) return;
-						const ix = arr.findIndex(ent => ent.name === selected.name && ent.source === selected.values.sourceJson);
-						if (~ix) this._ui.statGenUi.state[prop] = ix;
-					},
-				},
-			});
-		};
-
 		const selAlignment = CharBuilderStepBase.getSelSearchable({
 			values: ["L G", "N G", "C G", "L N", "N", "C N", "L E", "N E", "C E", "U"].map(it => it.replace(/ /g, "")),
 			value: s.alignment,
@@ -384,13 +347,20 @@ export class CharSheetUi {
 			this._state.isXpLeveling = cbXpInput.checked;
 			if (cbXpInput.checked && s.totalLevel && (this._state.xp || 0) < CharBuilderUtil.getXpForLevel(s.totalLevel)) this._state.xp = CharBuilderUtil.getXpForLevel(s.totalLevel);
 		});
+		const cbDeceasedInput = veT`<input type="checkbox" class="ve-mr-1">`;
+		cbDeceasedInput.checked = !!s.isDeceased;
+		cbDeceasedInput.vee.onn("change", () => {
+			this._isRenderPending = true;
+			this._state.isDeceased = cbDeceasedInput.checked;
+		});
+		const cbDeceased = veT`<label class="ve-flex-v-center ve-mb-0 ve-clickable ve-charsheet__cb-xp">${cbDeceasedInput}<span>Deceased</span></label>`;
+
 		const cbXp = veT`<label class="ve-flex-v-center ve-mb-0 ve-clickable ve-charsheet__cb-xp" title="Track experience points, and level up once you have enough of them. When off, you level up whenever your group does (milestones).">${cbXpInput}<span>Use XP</span></label>`;
 
 		return veT`<div class="ve-flex ve-flex-wrap ve-charsheet__edit-entities ve-mt-1">
-			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Species</span>${getEntitySelect({arr: this._ui.races, prop: "common_ixRace", label: "species", modalFilter: this._ui.modalFilterRaces})}</div>
-			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Background</span>${getEntitySelect({arr: this._ui.backgrounds, prop: "common_ixBackground", label: "background", modalFilter: this._ui.modalFilterBackgrounds})}</div>
 			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Alignment</span>${selAlignment}</div>
 			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Leveling</span>${cbXp}</div>
+			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Status</span>${cbDeceased}</div>
 		</div>`;
 	}
 
@@ -420,8 +390,8 @@ export class CharSheetUi {
 	}
 
 	/** A number input, which calls `fnChange` with the new value when the user commits it. */
-	_getIptNumber ({value, fnChange, min = null, max = null, clazz = "", title = ""}) {
-		const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-center ve-charsheet__ipt-num ${clazz}" type="number" inputmode="numeric" ${min != null ? `min="${min}"` : ""} ${max != null ? `max="${max}"` : ""} ${title ? `title="${title.qq()}"` : ""}>`;
+	_getIptNumber ({value, fnChange, min = null, max = null, step = null, clazz = "", title = ""}) {
+		const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-center ve-charsheet__ipt-num ${clazz}" type="number" inputmode="numeric" ${min != null ? `min="${min}"` : ""} ${max != null ? `max="${max}"` : ""} ${step != null ? `step="${step}"` : ""} ${title ? `title="${title.qq()}"` : ""}>`;
 		ipt.value = `${value ?? 0}`;
 		ipt.vee.onn("change", () => {
 			let nxt = Math.round(Number(ipt.value));
@@ -619,13 +589,8 @@ export class CharSheetUi {
 			</div>`;
 		});
 
-		const btnReset = this._isEdit && Object.keys(this._state.saveOverrides || {}).length
-			? veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-ml-auto" title="Undo changes to saving throw proficiencies">Reset</button>`
-				.vee.onn("click", () => this._state.saveOverrides = {})
-			: null;
-
 		return veT`<div class="ve-flex-col ve-charsheet__box">
-			<div class="ve-flex-v-center ve-charsheet__box-title">Saving Throws${btnReset}</div>
+			<div class="ve-flex-v-center ve-charsheet__box-title">Saving Throws</div>
 			${rows}
 		</div>`;
 	}
@@ -688,18 +653,8 @@ export class CharSheetUi {
 			</div>`;
 		});
 
-		const btnReset = this._isEdit && Object.keys(this._state.skillOverrides || {}).length
-			? veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-ml-auto" title="Undo changes to skill proficiencies made on the sheet">Reset</button>`
-				.vee.onn("click", () => this._state.skillOverrides = {})
-			: null;
-
-		const btnChoose = this._isEdit
-			? veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-ml-1" title="Choose skill proficiencies and expertise in the builder">Builder</button>`
-				.vee.onn("click", () => this._pFnOpenBuilder(CHARBUILDER_STEP_PROFICIENCIES))
-			: null;
-
 		return veT`<div class="ve-flex-col ve-charsheet__box">
-			<div class="ve-flex-v-center ve-charsheet__box-title">Skills${btnReset ? "" : `<span class="ve-ml-auto"></span>`}${btnReset}${btnChoose}</div>
+			<div class="ve-flex-v-center ve-charsheet__box-title">Skills</div>
 			${rows}
 			${s.isJackOfAllTrades ? `<div class="ve-small ve-muted ve-mt-1">Includes Jack of All Trades.</div>` : ""}
 		</div>`;
@@ -824,7 +779,6 @@ export class CharSheetUi {
 			case this.constructor.TAB_INVENTORY: eleContent = this._render_tabInventory(s); break;
 			case this.constructor.TAB_FEATURES: eleContent = this._render_tabFeatures(s); break;
 			case this.constructor.TAB_BACKGROUND: eleContent = this._render_tabBackground(s); break;
-			case this.constructor.TAB_NOTES: eleContent = this._render_tabNotes(s); break;
 			default: eleContent = this._render_tabActions(s);
 		}
 
@@ -920,9 +874,6 @@ export class CharSheetUi {
 			</div>`;
 		}
 
-		const btnManage = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-print__hidden" title="Choose spells in the builder"><span class="fas fa-book-sparkles ve-mr-1"></span>Manage Spells</button>`
-			.vee.onn("click", () => this._pFnOpenBuilder(CHARBUILDER_STEP_SPELLS));
-
 		const casters = s.spellcasting.map(sc => `<div class="ve-flex-col ve-flex-vh-center ve-charsheet__caster">
 			<div class="ve-bold">${sc.cls.name}${sc.sc ? ` <span class="ve-small ve-muted">(${(sc.sc.shortName || sc.sc.name).qq()})</span>` : ""}</div>
 			<div class="ve-flex ve-flex-wrap ve-flex-h-center ve-charsheet__caster-stats">
@@ -961,7 +912,7 @@ export class CharSheetUi {
 			</div>
 			${wrpSlots}
 			<div class="ve-flex-col ve-charsheet__box">
-				<div class="ve-flex-v-center ve-charsheet__box-title">Spells <span class="ve-ml-auto">${btnManage}</span></div>
+				<div class="ve-flex-v-center ve-charsheet__box-title">Spells</div>
 				${wrpLevels}
 			</div>
 		</div>`;
@@ -1125,28 +1076,12 @@ export class CharSheetUi {
 				this._state.customItems = [...(this._state.customItems || []), ...toAdd];
 			});
 
-		const cntRemoved = Object.values(this._state.itemState || {}).filter(it => it?.isRemoved).length;
-		const btnRestore = cntRemoved
-			? veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-ml-2 ve-print__hidden" title="Restore starting equipment you removed">Restore ${cntRemoved} removed</button>`
-				.vee.onn("click", () => {
-					const nxt = {};
-					Object.entries(this._state.itemState || {}).forEach(([k, v]) => {
-						const {isRemoved, ...rest} = v || {};
-						if (Object.keys(rest).length) nxt[k] = rest;
-					});
-					this._state.itemState = nxt;
-				})
-			: null;
-
-		const btnStarting = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-ml-2 ve-print__hidden" title="Choose starting equipment in the builder">Starting Equipment</button>`
-			.vee.onn("click", () => this._pFnOpenBuilder(CHARBUILDER_STEP_EQUIPMENT));
-
 		return veT`<div class="ve-flex-col">
 			${this._render_getCurrency(s)}
 			<div class="ve-flex-col ve-charsheet__box">
 				<div class="ve-flex-v-center ve-flex-wrap ve-charsheet__box-title">
 					<span class="ve-mr-auto">Equipment</span>
-					${btnAdd}${btnRestore}${btnStarting}
+					${btnAdd}
 				</div>
 				${entries.length ? veT`<div class="ve-overflow-x-auto"><table class="ve-w-100 ve-charsheet__table ve-charsheet__table--inventory">
 					<thead><tr><th title="Equipped">Eq.</th><th class="ve-text-left">Item</th><th>Qty</th><th>Weight</th><th class="ve-print__hidden"></th></tr></thead>
@@ -1183,20 +1118,38 @@ export class CharSheetUi {
 	_render_tabFeatures (s) {
 		const wrp = veT`<div class="ve-flex-col"></div>`;
 
+		const btnAdd = this._isEdit ? this._render_getBtnAddFeature() : null;
+
 		if (!s.features.length) {
-			veT`<div class="ve-flex-col ve-charsheet__box"><div class="ve-muted ve-italic">No features yet.</div></div>`.vee.appendTo(wrp);
+			veT`<div class="ve-flex-col ve-charsheet__box">
+				<div class="ve-muted ve-italic">No features yet.</div>
+				${btnAdd ? veT`<div class="ve-mt-2">${btnAdd}</div>` : ""}
+			</div>`.vee.appendTo(wrp);
 			return wrp;
 		}
+
+		if (btnAdd) veT`<div class="ve-flex-v-center ve-mb-2 ve-print__hidden">${btnAdd}<span class="ve-small ve-muted ve-ml-2">Remove a feature with its <span class="fas fa-trash-can"></span> button.</span></div>`.vee.appendTo(wrp);
 
 		const byOrigin = {};
 		s.features.forEach(f => (byOrigin[f.origin] ||= []).push(f));
 
 		Object.entries(byOrigin).forEach(([origin, features]) => {
-			const eles = features.map(f => CharBuilderStepBase.getCollapsible({
-				title: f.name,
-				htmlMeta: f.level ? `Level ${f.level}` : "",
-				fnGetEntries: () => f.entity.entries || [],
-			}));
+			const eles = features.map(f => {
+				const ele = CharBuilderStepBase.getCollapsible({
+					title: f.name,
+					htmlMeta: f.level ? `Level ${f.level}` : "",
+					fnGetEntries: () => f.entity.entries || [],
+				});
+				if (!this._isEdit) return ele;
+
+				const btnRemove = veT`<button class="ve-btn ve-btn-danger ve-btn-xxs ve-ml-2 ve-charsheet__btn-feature-remove" title="Remove this feature"><span class="fas fa-trash-can"></span></button>`
+					.vee.onn("click", evt => {
+						evt.stopPropagation();
+						this._doRemoveFeature(f);
+					});
+				ele.querySelector(".ve-charbuilder__collapsible-head").append(btnRemove);
+				return ele;
+			});
 
 			veT`<div class="ve-flex-col ve-charsheet__box">
 				<div class="ve-charsheet__box-title">${origin.qq()}</div>
@@ -1204,16 +1157,55 @@ export class CharSheetUi {
 			</div>`.vee.appendTo(wrp);
 		});
 
-		const btnClass = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-mr-2">Class Options</button>`
-			.vee.onn("click", () => this._pFnOpenBuilder(CHARBUILDER_STEP_CLASS));
-		const btnFeats = veT`<button class="ve-btn ve-btn-default ve-btn-xs">Feats &amp; Ability Scores</button>`
-			.vee.onn("click", () => this._pFnOpenBuilder(CHARBUILDER_STEP_ABILITIES));
-
-		veT`<div class="ve-flex-v-center ve-flex-wrap ve-small ve-muted ve-print__hidden ve-mt-1">
-			<span class="ve-mr-2">Change in the builder:</span>${btnClass}${btnFeats}
-		</div>`.vee.appendTo(wrp);
-
 		return wrp;
+	}
+
+	_doRemoveFeature (f) {
+		this._isRenderPending = true;
+		if (f.customId) {
+			this._state.featuresCustom = (this._state.featuresCustom || []).filter(it => it.id !== f.customId);
+			return;
+		}
+		this._state.featuresRemoved = {...(this._state.featuresRemoved || {}), [f.key]: true};
+	}
+
+	_doAddCustomFeature (custom) {
+		this._isRenderPending = true;
+		this._state.featuresCustom = [...(this._state.featuresCustom || []), {id: CryptUtil.uid(), ...custom}];
+	}
+
+	_render_getBtnAddFeature () {
+		const pAddFromModal = async ({modalFilter, entities, fnGetCustom}) => {
+			const selected = await modalFilter.pGetUserSelection();
+			if (!selected?.length) return;
+			selected
+				.map(li => entities.find(it => it.name === li.name && it.source === li.values.sourceJson))
+				.filter(Boolean)
+				.forEach(ent => this._doAddCustomFeature(fnGetCustom(ent)));
+		};
+
+		const menu = this._menuAddFeature ||= ContextUtil.getMenu([
+			new ContextUtil.Action("Feat\u2026", () => pAddFromModal({
+				modalFilter: this._ui.modalFilterFeats,
+				entities: this._ui.feats,
+				fnGetCustom: feat => ({featUid: this._ui.constructor.getUid(feat)}),
+			})),
+			new ContextUtil.Action("Class Option (e.g. Invocation, Fighting Style)\u2026", () => pAddFromModal({
+				modalFilter: this._ui.modalFilterOptionalFeatures,
+				entities: this._ui.optionalfeatures,
+				fnGetCustom: of => ({optFeatureUid: this._ui.constructor.getUid(of)}),
+			})),
+			null,
+			new ContextUtil.Action("Custom Feature\u2026", async () => {
+				const name = await InputUiUtil.pGetUserString({title: "Feature Name"});
+				if (!name?.trim()) return;
+				const text = await InputUiUtil.pGetUserText({title: `${name.trim()}: Description (optional; 5etools tags such as {@spell fireball} work)`});
+				this._doAddCustomFeature({name: name.trim(), text: text || ""});
+			}),
+		]);
+
+		return veT`<button class="ve-btn ve-btn-primary ve-btn-xs ve-print__hidden"><span class="glyphicon glyphicon-plus ve-mr-1"></span>Add Feature <span class="caret"></span></button>`
+			.vee.onn("click", evt => ContextUtil.pOpenMenu(evt, menu));
 	}
 
 	// endregion
@@ -1264,24 +1256,6 @@ export class CharSheetUi {
 				<div class="ve-charsheet__box-title">Personality</div>
 				${texts.map(([prop, lbl]) => veT`<label class="ve-flex-col ve-mb-2"><span class="ve-bold ve-small">${lbl}</span>${this._getIptText({prop, isTextarea: true, rows: prop === "backstory" ? 6 : 2})}</label>`)}
 			</div>
-		</div>`;
-	}
-
-	// endregion
-
-	// region Notes
-
-	_render_tabNotes (s) {
-		const cbDeceased = veT`<input type="checkbox">`;
-		cbDeceased.checked = !!s.isDeceased;
-		cbDeceased.vee.onn("change", () => this._state.isDeceased = cbDeceased.checked);
-
-		return veT`<div class="ve-flex-col">
-			<div class="ve-flex-col ve-charsheet__box">
-				<div class="ve-charsheet__box-title">Notes</div>
-				${this._getIptText({prop: "notes", isTextarea: true, rows: 8, placeholder: "Session notes, quests, contacts\u2026"})}
-				<div class="ve-small ve-muted ve-mt-1">You can use 5etools tags, e.g. <code>{@spell fireball}</code>, which are shown as links in the builder's overview.</div>
-			</div>
 			<div class="ve-flex-col ve-charsheet__box">
 				<div class="ve-charsheet__box-title">Allies &amp; Organizations</div>
 				${this._getIptText({prop: "allies", isTextarea: true, rows: 4})}
@@ -1290,7 +1264,6 @@ export class CharSheetUi {
 				<div class="ve-charsheet__box-title">Other Proficiencies &amp; Languages</div>
 				${this._getIptText({prop: "otherProficiencies", isTextarea: true, rows: 2, isRenderOnChange: true})}
 			</div>
-			<label class="ve-flex-v-center ve-charsheet__box"><span class="ve-mr-2">Deceased</span>${cbDeceased}</label>
 		</div>`;
 	}
 

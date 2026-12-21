@@ -166,16 +166,21 @@
 			max-width: 360px;
 		}
 
-		&__edit-entities {
-			gap: 6px;
-		}
-
 		&__sel-entity {
 			max-width: 220px;
 		}
 
+		&__edit-entities {
+			gap: 6px 12px;
+		}
+
 		&__edit-entity {
 			width: 200px;
+
+			// Checkboxes only need their own width
+			&:has(.ve-charsheet__cb-xp) {
+				width: auto;
+			}
 		}
 
 		&__edit-banner {

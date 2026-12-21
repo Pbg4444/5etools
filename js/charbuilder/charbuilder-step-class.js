@@ -88,7 +88,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		if (!this._state.isXpLeveling) return veT`<div class="ve-flex-col ve-mt-2 ve-p-2 ve-charbuilder__box-xp">${lbl}</div>`;
 
 		const dispInfo = veT`<div class="ve-small ve-w-100 ve-mt-1"></div>`;
-		const ipt = veT`<input class="ve-form-control ve-input-sm ve-text-right ve-charbuilder__ipt-xp" type="number" min="0" inputmode="numeric">`;
+		const ipt = veT`<input class="ve-form-control ve-input-sm ve-text-right ve-charbuilder__ipt-xp" type="number" min="0" step="100" inputmode="numeric">`;
 		ipt.value = `${this._state.xp || 0}`;
 
 		const doUpdateInfo = () => {
@@ -122,23 +122,19 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const doSetClass = ({cls: nxtCls, sc: nxtSc}) => {
 			const classHash = nxtCls ? this._parent.constructor.getClassHash(nxtCls) : null;
 			const scKey = nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null;
-
-			// Picking a subclass (from the filter) before the level which grants it raises the class's level
-			let level = meta?.level || 1;
-			const lvlSubclass = nxtSc ? CharBuilderUtil.getSubclassLevel(nxtCls) : null;
-			if (lvlSubclass != null && level < lvlSubclass) {
-				const levelMax = CharBuilderUtil.MAX_LEVEL - (totalLevel - (meta?.level || 0));
-				if (lvlSubclass <= levelMax) {
-					level = lvlSubclass;
-					JqueryUtil.doToast(`${nxtCls.name} level raised to ${level}, so that it has a ${(nxtCls.subclassTitle || "subclass").toLowerCase()}.`);
-				}
-			}
+			const level = meta?.level || 1;
 
 			if (!this._state.classes?.length) return this._setClasses([{id: CryptUtil.uid(), classHash, scKey, level}]);
 			this._updateClassMeta(ix, {classHash, scKey, level});
 		};
 
 		const sc = cls ? this._parent.getSubclassByKey(cls, meta.scKey) : null;
+
+		// A class (and its level) or subclass which the character had when opened can only be changed with "Force Edit"
+		const isRowLocked = !!meta && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === meta.id && it.classHash));
+		const isScLocked = !!meta && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === meta.id && it.scKey));
+		const subclassesForFilter = cls ? [...(cls.subclasses || [])] : [];
+
 		const filterClass = CharBuilderStepBase.getClassFilter({
 			ui: this._parent,
 			classes,
@@ -146,10 +142,24 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 			sc,
 			fnSelect: ({cls, sc}) => doSetClass({cls, sc}),
 		});
-		const btnFilter = CharBuilderStepBase.getBtnFilter({
-			title: `Filter for a class${cls?.subclassTitle ? ` and ${cls.subclassTitle.toLowerCase()}` : " and subclass"}`,
-			pFnSelect: filterClass.pFnSelect,
-		});
+		const btnFilter = isRowLocked
+			// With the class locked, only its subclass can be picked
+			? CharBuilderStepBase.getBtnFilter({
+				title: `Filter for a ${(cls?.subclassTitle || "subclass").toLowerCase()}`,
+				pFnSelect: CharBuilderStepBase.getSubclassFilter({
+					ui: this._parent,
+					cls,
+					subclasses: subclassesForFilter,
+					sc,
+					fnSelect: nxtSc => this._updateClassMeta(ix, {scKey: this._parent.constructor.getSubclassKey(nxtSc)}),
+				}).pFnSelect,
+				isDisabled: isScLocked || !subclassesForFilter.length,
+			})
+			: CharBuilderStepBase.getBtnFilter({
+				title: `Filter for a class${cls?.subclassTitle ? ` and ${cls.subclassTitle.toLowerCase()}` : " and subclass"}`,
+				pFnSelect: filterClass.pFnSelect,
+			});
+		if (isRowLocked && isScLocked) CharBuilderStepBase.doApplyLock(btnFilter, true);
 
 		const selClass = CharBuilderStepBase.getSelSearchable({
 			values: classes,
@@ -159,6 +169,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 			clazz: "ve-charbuilder__sel-class",
 			fnChange: nxtCls => doSetClass({cls: nxtCls, sc: null}),
 			filter: {...filterClass, isHideButton: true},
+			isLocked: isRowLocked,
 		});
 
 		const maxLevel = meta ? CharBuilderUtil.MAX_LEVEL - (totalLevel - (meta.level || 1)) : CharBuilderUtil.MAX_LEVEL;
@@ -173,16 +184,16 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 				this._updateClassMeta(ix, {level});
 			},
 			isDisabled: !meta,
+			isLocked: isRowLocked,
 		});
 
 		let selSubclass = null;
-		let dispSubclassNote = null;
 		if (cls) {
 			const lvlSubclass = CharBuilderUtil.getSubclassLevel(cls);
 			const subclasses = [...(cls.subclasses || [])].sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase));
 
+			// A subclass may be picked ahead of the level which grants it; its features apply from that level
 			if (subclasses.length && lvlSubclass != null) {
-				const isSubclassLocked = meta.level < lvlSubclass;
 				selSubclass = CharBuilderStepBase.getSelSearchable({
 					values: subclasses,
 					value: sc,
@@ -190,20 +201,16 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 					nullDisplay: `Select ${cls.subclassTitle || "subclass"}\u2026`,
 					clazz: "ve-charbuilder__sel-subclass",
 					fnChange: nxtSc => this._updateClassMeta(ix, {scKey: nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null}),
-					isDisabled: isSubclassLocked,
+					isLocked: isScLocked,
 					filter: {
 						...CharBuilderStepBase.getSubclassFilter({ui: this._parent, cls, subclasses, sc, fnSelect: () => {}}),
 						isHideButton: true,
 					},
 				});
-
-				if (isSubclassLocked) {
-					dispSubclassNote = `<div class="ve-small ve-muted ve-italic ve-ml-2">${cls.subclassTitle || "Subclass"} available at level ${lvlSubclass}</div>`;
-				}
 			}
 		}
 
-		const btnRemove = ix === 0 ? null : veT`<button class="ve-btn ve-btn-danger ve-btn-xs ve-ml-2" title="Remove Class"><span class="glyphicon glyphicon-trash"></span></button>`
+		const btnRemove = ix === 0 || isRowLocked ? null : veT`<button class="ve-btn ve-btn-danger ve-btn-xs ve-ml-2" title="Remove Class"><span class="glyphicon glyphicon-trash"></span></button>`
 			.vee.onn("click", () => {
 				const nxt = MiscUtil.copyFast(this._state.classes);
 				nxt.splice(ix, 1);
@@ -220,7 +227,6 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 				${selSubclass ? selClass : ""}
 				<div class="ve-flex-v-center ve-ml-2 ve-charbuilder__sel-filter-wrp ve-charbuilder__sel-filter-wrp--class">${selSubclass || selClass}${btnFilter}</div>
 				<div class="ve-ml-2">${selLevel}</div>
-				${dispSubclassNote || ""}
 				${btnView}
 				${btnRemove}
 			</div>
@@ -279,7 +285,9 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 
 			const sels = [...new Array(count)].map((_, ixSel) => {
 				const cur = this._parent.getOptionalfeatureByUid(uids[ixSel]);
+				const isLocked = this._parent.isLocked(({builder}) => builder.optFeatures?.[key]?.[ixSel] != null);
 				return CharBuilderStepBase.getSelSearchable({
+					isLocked,
 					values: options,
 					value: cur,
 					fnDisplay: it => {

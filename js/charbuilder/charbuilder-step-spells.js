@@ -106,6 +106,11 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			const uid = this._parent.constructor.getUid(sp);
 			const cb = veT`<input type="checkbox" class="ve-mr-2">`;
 			cb.checked = selected.has(uid);
+			// Spells the character had when opened stay chosen
+			if (cb.checked && this._parent.isLocked(({builder}) => (builder.spells?.[key] || []).includes(uid))) {
+				cb.disabled = true;
+				cb.title = CharBuilderStepBase.LOCK_TITLE;
+			}
 			cb.vee.onn("change", () => {
 				const cur = new Set(this._state.spells?.[key] || []);
 				if (cb.checked) cur.add(uid);

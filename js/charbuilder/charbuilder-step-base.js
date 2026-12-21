@@ -116,8 +116,9 @@ export class CharBuilderStepBase {
 	 * @param [filter.filterExpression] Filter expression applied when the modal is opened.
 	 * @param [filter.pFnSelect] Custom handler for the "Filter" button, replacing the default.
 	 */
-	static getSelSearchable ({values, value = null, fnDisplay, isAllowNull = true, nullDisplay = "\u2014", fnChange, clazz = "", isDisabled = false, filter = null}) {
+	static getSelSearchable ({values, value = null, fnDisplay, isAllowNull = true, nullDisplay = "\u2014", fnChange, clazz = "", isDisabled = false, isLocked = false, filter = null}) {
 		this.doInitSelCloseOnSelect();
+		if (isLocked) isDisabled = true;
 
 		const ixCur = values.indexOf(value);
 		const comp = BaseComponent.fromObject({ix: ~ixCur ? ixCur : (isAllowNull ? null : 0)}, "*");
@@ -131,6 +132,7 @@ export class CharBuilderStepBase {
 			asMeta: true,
 		});
 		wrp.classList.add("ve-charbuilder__sel-searchable", ...clazz.split(/\s+/).filter(Boolean));
+		if (isLocked) this.doApplyLock(wrp, true);
 
 		comp._addHookBase("ix", () => fnChange(comp._state.ix == null ? null : values[comp._state.ix]));
 
@@ -195,6 +197,18 @@ export class CharBuilderStepBase {
 
 		wrpOuter = veT`<div class="ve-flex-v-center ve-charbuilder__sel-filter-wrp">${wrp}${btnFilter}</div>`;
 		return wrpOuter;
+	}
+
+	static LOCK_TITLE = "Chosen before. Use \"Force Edit\" (in the top bar) to change it.";
+
+	/** Mark an element as locked (a choice made before the character was opened in the builder), or unlock it. */
+	static doApplyLock (ele, isLocked) {
+		if (!ele) return ele;
+		ele.inert = !!isLocked;
+		ele.classList.toggle("ve-charbuilder--locked", !!isLocked);
+		if (isLocked) ele.title = this.LOCK_TITLE;
+		else if (ele.title === this.LOCK_TITLE) ele.removeAttribute("title");
+		return ele;
 	}
 
 	/** A standalone "Filter" button, e.g. one shared by a class and a subclass dropdown. */

@@ -48,6 +48,16 @@
 				background-color: vars--night.$rgb-border-grey--night;
 			}
 
+			// The day-mode red fill clashes with the night-mode gold accents; use a raised, gold-outlined tab instead
+			&__tab.ve-active,
+			&__tab.ve-active:hover,
+			&__tab.ve-active:focus {
+				color: vars--night.$rgb-name-red--night;
+				background-color: vars--night.$rgb-bg--alt-night;
+				border-color: vars--night.$rgb-name-red--night;
+				box-shadow: none;
+			}
+
 			&__edit-banner {
 				border-color: #806a1f;
 				background-color: #3a3214;

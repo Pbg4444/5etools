@@ -402,7 +402,7 @@ export class CharBuilderPdf {
 			"Hair": s.details.hair || "",
 			"Allies": s.details.allies || "",
 			"Backstory": [s.details.appearance, s.details.backstory].filter(Boolean).join("\n\n"),
-			"Treasure": s.details.notes || "",
+			"Treasure": "",
 		});
 
 		Parser.COIN_ABVS.forEach(abv => text[abv.toUpperCase()] = `${s.inventory.currency[abv] || 0}`);
@@ -1030,8 +1030,8 @@ export class CharBuilderPdf {
 		if (is2014) {
 			toAssign.playerName = text["PlayerName"] || "";
 			toAssign.allies = text["Allies"] || "";
-			const notes = [ui.state.notes, text["Treasure"] ? `Treasure: ${text["Treasure"]}` : ""].filter(Boolean).join("\n\n");
-			if (notes) toAssign.notes = notes;
+			// Kept at the end of the backstory, which also holds any other imported notes
+			if (text["Treasure"]) toAssign.backstory = [ui.state.backstory?.trim(), `Treasure: ${text["Treasure"]}`].filter(Boolean).join("\n\n");
 		}
 
 		const hp = actor.system.attributes.hp;

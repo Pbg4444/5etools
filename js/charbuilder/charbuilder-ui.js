@@ -30,7 +30,8 @@ import {CharBuilderSummary} from "./charbuilder-summary.js";
 
 export class CharBuilderUi extends BaseComponent {
 	/** Default to point buy, the most common method of generating ability scores. */
-	static _IX_STATGEN_TAB_DEFAULT = 2;
+	// The stat generator shows a "Mode" dropdown (as in Plutonium), whose first option is "Select..."
+	static _IX_STATGEN_TAB_DEFAULT = 0;
 
 	/**
 	 * @param opts
@@ -67,12 +68,31 @@ export class CharBuilderUi extends BaseComponent {
 			backgrounds: this._backgrounds,
 			feats: this._feats,
 			isCharacterMode: true,
+			isFvttMode: true,
 			modalFilterRaces: this._modalFilterRaces,
 			modalFilterBackgrounds: this._modalFilterBackgrounds,
 			modalFilterFeats: this._modalFilterFeats,
 		});
 
 		this._summary = new CharBuilderSummary({parent: this});
+
+		this._lockBaseline = null;
+		this._isForceEdit = false;
+		this._statGenUi.setFnIsLocked(({kind, namespace, ix}) => this.isLocked(({builder, statgen}) => {
+			switch (kind) {
+				// The ability score method and the base scores (and species/background bonuses)
+				case "base": return !!builder.statgenIxTab;
+				case "asi": {
+					const props = this._statGenUi.getPropsAsi(ix, namespace);
+					return [props.propIxAsiPointOne, props.propIxFeat, props.propSaveLoadFeatHash].some(prop => statgen[prop] != null);
+				}
+				case "additionalFeats": {
+					const {propPrefix} = this._statGenUi.getPropsAdditionalFeats_(namespace);
+					return Object.entries(statgen).some(([k, v]) => k.startsWith(propPrefix) && k.endsWith("_ixFeat") && v != null);
+				}
+				default: return false;
+			}
+		}));
 
 		this._steps = {
 			[CHARBUILDER_STEP_CLASS]: new CharBuilderStepClass({parent: this}),
@@ -118,6 +138,7 @@ export class CharBuilderUi extends BaseComponent {
 	get modalFilterBackgrounds () { return this._modalFilterBackgrounds; }
 	get modalFilterItems () { return this._modalFilterItems; }
 	get modalFilterClasses () { return this._modalFilterClasses; }
+	get modalFilterFeats () { return this._modalFilterFeats; }
 	get modalFilterOptionalFeatures () { return this._modalFilterOptionalFeatures; }
 
 	get race () { return this._statGenUi.race || null; }
@@ -257,7 +278,7 @@ export class CharBuilderUi extends BaseComponent {
 		return totals.totals[totals.mode] || Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: 0}));
 	}
 
-	static _IX_STATGEN_TAB_MANUAL = 3;
+	static _IX_STATGEN_TAB_MANUAL = 4;
 
 	/**
 	 * Set the character's final ability scores. This switches the stat generator to "manual" entry, and accounts for any
@@ -287,6 +308,53 @@ export class CharBuilderUi extends BaseComponent {
 	/* -------------------------------------------- */
 
 	// region Lifecycle
+
+	// region Locking
+	/**
+	 * Choices which a character already had when it was opened in the builder are locked, unless "Force Edit" is on.
+	 * Choices made since (e.g. for new levels) stay editable.
+	 * @param saved The character as opened (output of `getSaveableState`), or `null` for a new character.
+	 */
+	setLockBaseline (saved) {
+		this._lockBaseline = saved ? MiscUtil.copyFast(saved) : null;
+		this._isForceEdit = false;
+		this._doRefreshLocks();
+	}
+
+	get isForceEdit () { return !!this._isForceEdit; }
+
+	setIsForceEdit (val) {
+		this._isForceEdit = !!val;
+		this._doRefreshLocks();
+		this.doRenderActiveStep();
+	}
+
+	/** Lock (or unlock) an element of a step which is not re-rendered (e.g. species), now and when locks change. */
+	registerLock (ele, fnIsSetInBaseline) {
+		(this._lockTargets ||= new Map()).set(ele, fnIsSetInBaseline);
+		CharBuilderStepBase.doApplyLock(ele, this.isLocked(fnIsSetInBaseline));
+		return ele;
+	}
+
+	_doRefreshLocks () {
+		(this._lockTargets || new Map()).forEach((fn, ele) => CharBuilderStepBase.doApplyLock(ele, this.isLocked(fn)));
+		this._statGenUi.doRefreshLocks();
+	}
+
+	/** Whether anything at all can be locked, i.e. this character had choices when it was opened. */
+	get isLockable () { return !!this._lockBaseline; }
+
+	/**
+	 * @param fnIsSetInBaseline `({builder, statgen}) => boolean`, given the states the character was opened with.
+	 */
+	isLocked (fnIsSetInBaseline) {
+		if (this._isForceEdit || !this._lockBaseline) return false;
+		return !!fnIsSetInBaseline({
+			builder: this._lockBaseline.builder?.state || {},
+			statgen: this._lockBaseline.statgen?.state || {},
+		});
+	}
+	// endregion
 
 	/** Set the handler for importing a character (from the Overview step's "Import" menu). */
 	setPFnImport (pFn) { this._pFnImport = pFn; }
@@ -481,6 +549,8 @@ export class CharBuilderUi extends BaseComponent {
 		// Support legacy "statgen" saves, which contain only the stat generator state
 		if (saved.state && !saved.builder) {
 			this._setStatGenStateFrom(saved, isOverwrite);
+			// These were point buy (the mode the builder used to start in)
+			this._state.statgenIxTab = 3;
 			return;
 		}
 
@@ -489,8 +559,18 @@ export class CharBuilderUi extends BaseComponent {
 			const cpy = MiscUtil.copyFast(saved.builder);
 			const validKeys = new Set(Object.keys(this._getDefaultState()));
 			Object.keys(cpy.state || {}).filter(k => !validKeys.has(k)).forEach(k => delete cpy.state[k]);
+			// Saved before the stat generator gained its "Select..." mode, which shifted the other modes up by one
+			if (cpy.state && cpy.state.isStatgenModeSelect == null) {
+				cpy.state.statgenIxTab = (cpy.state.statgenIxTab ?? 2) + 1;
+				cpy.state.isStatgenModeSelect = true;
+			}
 			// Characters saved before XP leveling was opt-in keep using XP if they had any
 			if (cpy.state && cpy.state.isXpLeveling == null && cpy.state.xp > 0) cpy.state.isXpLeveling = true;
+			// Notes are no longer a separate field; keep any existing notes at the end of the backstory
+			if (cpy.state?.notes?.trim()) {
+				cpy.state.backstory = [cpy.state.backstory?.trim(), `Notes:\n${cpy.state.notes.trim()}`].filter(Boolean).join("\n\n");
+				cpy.state.notes = "";
+			}
 			super.setStateFrom(cpy, isOverwrite);
 		}
 	}
@@ -531,6 +611,7 @@ export class CharBuilderUi extends BaseComponent {
 		return {
 			ixStep: 0,
 			statgenIxTab: CharBuilderUi._IX_STATGEN_TAB_DEFAULT,
+			isStatgenModeSelect: true,
 
 			// region Class
 			classes: [],
@@ -611,6 +692,8 @@ export class CharBuilderUi extends BaseComponent {
 			skillOverrides: {},
 			saveOverrides: {},
 			otherProficiencies: "",
+			featuresRemoved: {},
+			featuresCustom: [],
 			// endregion
 		};
 	}

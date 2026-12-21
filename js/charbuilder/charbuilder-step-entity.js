@@ -8,6 +8,8 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 	_title;
 	_description;
 	_propIx;
+	/** The stat generator's saved form of `_propIx`. */
+	_propHash;
 	_page;
 	_propData;
 	_propModalFilter;
@@ -90,10 +92,13 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 		statGenUi.addHookBase(this._propIx, hkEntity);
 		hkEntity();
 
+		const wrpSel = veT`<div class="ve-flex-v-center ve-charbuilder__sel-filter-wrp ve-charbuilder__sel-filter-wrp--entity">${selEntity}${btnFilter}</div>`;
+		this._parent.registerLock(wrpSel, ({statgen}) => statgen[this._propHash] != null || statgen[this._propIx] != null);
+
 		veT(wrp)`
 			${CharBuilderStepBase.getHeader(this._title, this._description)}
 			<div class="ve-flex-v-center ve-flex-wrap ve-charbuilder__row-controls">
-				<div class="ve-flex-v-center ve-charbuilder__sel-filter-wrp ve-charbuilder__sel-filter-wrp--entity">${selEntity}${btnFilter}</div>
+				${wrpSel}
 			</div>
 			${dispSummary}
 			${dispPreview}
@@ -138,6 +143,7 @@ export class CharBuilderStepSpecies extends CharBuilderStepEntityBase {
 	_title = "Species";
 	_description = "Choose your character's species (race). Your species grants traits such as size, speed, senses, and special abilities.";
 	_propIx = "common_ixRace";
+	_propHash = "_pb_raceHash";
 	_page = UrlUtil.PG_RACES;
 	_propData = "races";
 	_propModalFilter = "modalFilterRaces";
@@ -159,6 +165,7 @@ export class CharBuilderStepBackground extends CharBuilderStepEntityBase {
 	_title = "Background";
 	_description = "Choose your character's background, which represents where they came from and what they did before adventuring.";
 	_propIx = "common_ixBackground";
+	_propHash = "_pb_backgroundHash";
 	_page = UrlUtil.PG_BACKGROUNDS;
 	_propData = "backgrounds";
 	_propModalFilter = "modalFilterBackgrounds";

@@ -30,6 +30,11 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 			else srcs.forEach(src => this._render_source({wrpSources, src}));
 		}
 
+		// Starting equipment is chosen once; lock it if it had been chosen when the character was opened
+		const isStartingLocked = this._parent.isLocked(({builder}) => builder.isSkipStartingEquipment || builder.isClassStartingGold || Object.keys(builder.equipChoices || {}).length || Object.keys(builder.equipTypeChoices || {}).length);
+		CharBuilderStepBase.doApplyLock(stgSkipStarting, isStartingLocked);
+		CharBuilderStepBase.doApplyLock(wrpSources, isStartingLocked);
+
 		veT(wrp)`
 			${CharBuilderStepBase.getHeader("Equipment", "Choose your starting equipment, add any other items, and record your coins.")}
 			${stgSkipStarting}

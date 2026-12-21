@@ -675,6 +675,24 @@ export class CharBuilderSummary {
 		return [...out];
 	}
 
+	static getFeatureKey ({name, origin}) { return `${origin}__${name}`.toLowerCase(); }
+
+	/** A feature added on the character sheet: a feat, a class option (e.g. an invocation), or free text. */
+	_getCustomFeature (custom) {
+		if (!custom) return null;
+		const base = {key: `custom__${custom.id}`, customId: custom.id, level: null, origin: "Added"};
+		if (custom.featUid) {
+			const feat = this._parent.getFeatByUid(custom.featUid);
+			return feat ? {...base, name: feat.name, origin: "Added Feat", entity: feat} : null;
+		}
+		if (custom.optFeatureUid) {
+			const of = this._parent.getOptionalfeatureByUid(custom.optFeatureUid);
+			return of ? {...base, name: of.name, origin: "Added Option", entity: of} : null;
+		}
+		const name = custom.name?.trim() || "Custom Feature";
+		return {...base, name, entity: {name, entries: custom.text?.trim() ? custom.text.trim().split(/\n+/) : []}};
+	}
+
 	getChosenSpells (cls) {
 		const uids = this._parent.state.spells?.[this.getSpellClassKey(cls)] || [];
 		return uids.map(uid => this._parent.getSpellByUid(uid)).filter(Boolean);
@@ -823,7 +841,7 @@ export class CharBuilderSummary {
 		// endregion
 
 		// region Features
-		const features = [
+		const featuresBase = [
 			...allFeatures
 				.filter(({entity, sc}) => !entity.gainSubclassFeature || !sc)
 				.map(({level, entity, isSubclass, cls, sc}) => ({
@@ -845,6 +863,15 @@ export class CharBuilderSummary {
 			...this._getRaceTraits(race).map(({name, entity}) => ({name, origin: "Species", level: null, entity})),
 			...this._getBackgroundFeatures(background).map(({name, entity}) => ({name, origin: "Background", level: null, entity})),
 			...feats.map(({feat}) => ({name: feat.name, origin: "Feat", level: null, entity: feat})),
+		];
+		const featuresRemoved = st.featuresRemoved || {};
+		const features = [
+			...featuresBase
+				.map(f => ({...f, key: this.constructor.getFeatureKey(f)}))
+				.filter(f => !featuresRemoved[f.key]),
+			...(st.featuresCustom || [])
+				.map(custom => this._getCustomFeature(custom))
+				.filter(Boolean),
 		];
 		// endregion
 

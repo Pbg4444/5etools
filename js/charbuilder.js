@@ -111,6 +111,9 @@ class CharBuilderPage {
 		} finally {
 			this._isLoadingCharacter = false;
 		}
+		// Choices the character already has are locked, until "Force Edit" is turned on. New characters have none.
+		this._ui.setLockBaseline(data ? this._ui.getSaveableState() : null);
+		this._doUpdateBtnForceEdit();
 		// A different (or reloaded) character; its changes so far can't be undone from here
 		this._history?.reset();
 	}
@@ -284,12 +287,6 @@ class CharBuilderPage {
 				this._doShowWizard(CHARBUILDER_STEP_CLASS);
 			});
 
-		const btnEmpty = veT`<button class="ve-btn ve-btn-default ve-charbuilder-home__btn-create" title="Create a blank character, and fill it in on the character sheet"><span class="fas fa-file ve-mr-2"></span>Create Empty</button>`
-			.vee.onn("click", async () => {
-				const slot = await this._pDoCreateCharacter({name: "New Character"});
-				window.location.href = `${CharBuilderStore.getSheetUrl(slot.id)}${HASH_PART_SEP}edit`;
-			});
-
 		const btnImport = veT`<button class="ve-btn ve-btn-default ve-charbuilder-home__btn-create" title="Load a Character Builder save, a Stat Generator save, a Foundry VTT (dnd5e) actor export, or a filled-in official character sheet PDF (2014 or 2024)"><span class="fas fa-file-import ve-mr-2"></span>Import <span class="caret"></span></button>`
 			.vee.onn("click", evt => CharBuilderTransfer.pShowImportMenu(evt, {pFnImport: ({file, kind}) => this._pDoImportFile({file, kind, isOpenWizard: false})}));
 
@@ -301,7 +298,6 @@ class CharBuilderPage {
 			${chars.length ? wrpCards : `<div class="ve-charbuilder-home__empty ve-muted ve-italic ve-text-center ve-p-4">You have no characters yet. Create one to get started!</div>`}
 			<div class="ve-flex ve-flex-wrap ve-flex-h-center ve-mt-3 ve-charbuilder-home__actions">
 				${btnWizard}
-				${btnEmpty}
 				${btnImport}
 			</div>
 		</div>`;
@@ -314,15 +310,14 @@ class CharBuilderPage {
 
 		const btnSheet = veT`<a class="ve-btn ve-btn-primary ve-btn-sm" href="${urlSheet}" title="Open the character sheet"><span class="fas fa-scroll ve-mr-1"></span>Sheet</a>`;
 
-		const btnEdit = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="Edit in the builder wizard"><span class="fas fa-hat-wizard ve-mr-1"></span>Builder</button>`
-			.vee.onn("click", async () => {
-				await this._pDoActivateCharacter(slot.id);
-				this._doShowWizard(CHARBUILDER_STEP_CLASS);
-			});
-
 		const btnMore = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="More actions"><span class="fas fa-ellipsis-vertical"></span></button>`
 			.vee.onn("click", evt => {
 				const menu = ContextUtil.getMenu([
+					new ContextUtil.Action("Open in Builder", async () => {
+						await this._pDoActivateCharacter(slot.id);
+						this._doShowWizard(CHARBUILDER_STEP_CLASS);
+					}),
+					null,
 					new ContextUtil.Action("Duplicate", async () => {
 						await this._pDoCreateCharacter({data: MiscUtil.copyFast(slot.data), name: `${name} (Copy)`});
 						this._render_home();
@@ -361,7 +356,7 @@ class CharBuilderPage {
 			</div>
 			<div class="ve-flex-v-center ve-mt-2">
 				${meta.isDeceased ? `<span class="ve-charbuilder-sheet__deceased ve-small ve-mr-auto">Deceased</span>` : `<span class="ve-muted ve-small ve-mr-auto" title="Last edited">${slot.lastModified ? new Date(slot.lastModified).toLocaleDateString() : ""}</span>`}
-				<div class="ve-btn-group">${btnSheet}${btnEdit}${btnMore}</div>
+				<div class="ve-btn-group">${btnSheet}${btnMore}</div>
 			</div>
 		</div>`.vee.appendTo(wrpCards);
 	}
@@ -389,6 +384,37 @@ class CharBuilderPage {
 		window.location.href = CharBuilderStore.getSheetUrl(this._store.activeId);
 	}
 
+	async _pDoToggleForceEdit () {
+		if (this._ui.isForceEdit) {
+			this._ui.setIsForceEdit(false);
+			return this._doUpdateBtnForceEdit();
+		}
+
+		const isConfirmed = await InputUiUtil.pGetUserBoolean({
+			title: "Force Edit",
+			htmlDescription: `<div class="ve-mb-2">Choices this character already had when you opened it (class, subclass, species, background, ability scores, proficiencies, spells, and so on) are locked, so that they aren't changed by accident.</div>
+				<div>Force Edit unlocks them. Changing earlier choices can leave the character inconsistent with how it was levelled up. Continue?</div>`,
+			textYes: "Unlock Choices",
+			textNo: "Cancel",
+		});
+		if (!isConfirmed) return;
+		this._ui.setIsForceEdit(true);
+		this._doUpdateBtnForceEdit();
+	}
+
+	_doUpdateBtnForceEdit () {
+		const btn = this._btnForceEdit;
+		if (!btn) return;
+		const isOn = this._ui.isForceEdit;
+		btn.vee.toggle(this._ui.isLockable);
+		btn.classList.toggle("ve-btn-danger", isOn);
+		btn.classList.toggle("ve-btn-default", !isOn);
+		btn.title = isOn
+			? "Force Edit is on: earlier choices can be changed. Click to lock them again."
+			: "Earlier choices are locked. Click to unlock them (Force Edit).";
+		btn.innerHTML = `<span class="fas ${isOn ? "fa-lock-open" : "fa-lock"}"></span><span class="ve-charbuilder__toolbar-lbl"> ${isOn ? "Force Editing" : "Force Edit"}</span>`;
+	}
+
 	_render_wizardToolbar (wrp) {
 		const btnHome = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="All Characters"><span class="fas fa-users"></span><span class="ve-charbuilder__toolbar-lbl"> Characters</span></button>`
 			.vee.onn("click", async () => {
@@ -401,6 +427,10 @@ class CharBuilderPage {
 		const btnSheet = veT`<button class="ve-btn ve-btn-primary ve-btn-sm" title="Open the character sheet"><span class="fas fa-scroll"></span><span class="ve-charbuilder__toolbar-lbl"> Sheet</span></button>`
 			.vee.onn("click", () => this._pDoOpenSheet());
 
+		this._btnForceEdit = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-charbuilder__btn-force-edit"></button>`
+			.vee.onn("click", () => this._pDoToggleForceEdit());
+		this._doUpdateBtnForceEdit();
+
 		this._dispSaveStatus = veT`<div class="ve-small ve-muted ve-no-wrap ve-no-shrink ve-ml-auto ve-charbuilder__save-status"></div>`;
 		this._setSaveStatus("saved");
 
@@ -410,6 +440,7 @@ class CharBuilderPage {
 			${this._dispWizardName}
 			<div class="ve-flex-v-center ve-no-shrink ve-charbuilder__toolbar-btns">
 				${btnSheet}
+				${this._btnForceEdit}
 				${this._history.getButtons()}
 				${this._dispSaveStatus}
 			</div>

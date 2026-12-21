@@ -95,6 +95,32 @@ export class StatGenUi extends BaseComponent {
 
 	get MODES () { return this._MODES; }
 
+	// region Locking (e.g. choices made before, in the Character Builder)
+	/** @param fn `({kind: "base"|"asi"|"additionalFeats", namespace?, ix?}) => boolean` */
+	setFnIsLocked (fn) { this._fnIsLocked = fn; }
+	isLocked (meta) { return !!this._fnIsLocked?.(meta); }
+
+	static _LOCK_TITLE = "Chosen before. Use \"Force Edit\" (in the top bar) to change it.";
+
+	static _doApplyLock (ele, isLocked) {
+		if (!ele) return;
+		ele.inert = !!isLocked;
+		ele.classList.toggle("ve-statgen--locked", !!isLocked);
+		if (isLocked) ele.title = StatGenUi._LOCK_TITLE;
+		else if (ele.title === StatGenUi._LOCK_TITLE) ele.removeAttribute("title");
+	}
+
+	/** Lock (or unlock) an element now, and whenever `doRefreshLocks` is called. */
+	_registerLock (ele, meta) {
+		(this._lockTargets ||= new Map()).set(ele, meta);
+		StatGenUi._doApplyLock(ele, this.isLocked(meta));
+	}
+
+	doRefreshLocks () {
+		(this._lockTargets || new Map()).forEach((meta, ele) => StatGenUi._doApplyLock(ele, this.isLocked(meta)));
+	}
+	// endregion
+
 	get ixActiveTab () { return this._getIxActiveTab(); }
 	set ixActiveTab (ix) { this._setIxActiveTab({ixActiveTab: ix}); }
 
@@ -285,11 +311,12 @@ export class StatGenUi extends BaseComponent {
 					},
 				)
 					.vee.addClass("ve-max-w-200p");
-				veT`<div class="ve-flex-v-center ve-statgen-shared__wrp-header">
+				const wrpMode = veT`<div class="ve-flex-v-center ve-statgen-shared__wrp-header">
 					<div class="ve-mr-2"><b>Mode</b></div>
 					${selMode}
 				</div>`
 					.vee.appendTo(parent);
+				this._registerLock(wrpMode, {kind: "base"});
 				veT`<hr class="ve-hr-2">`
 					.vee.appendTo(parent);
 			}
@@ -909,12 +936,7 @@ export class StatGenUi extends BaseComponent {
 			<div class="ve-flex-v-center"><i>Please select a mode.</i></div>
 		</div>`;
 
-		stgMain = veT`<div class="ve-flex-col ve-w-100 ve-h-100">
-			${stgRolledHeader}
-			${stgArrayHeader}
-			${stgManualHeader}
-
-			<div class="ve-flex ve-mobile-lg__flex-col ve-w-100 ve-px-3">
+		const wrpBaseTable = veT`<div class="ve-flex ve-mobile-lg__flex-col ve-w-100 ve-px-3">
 				<div class="ve-flex-col">
 					${stgPbHeader}
 
@@ -962,7 +984,14 @@ export class StatGenUi extends BaseComponent {
 				${hrPbCustom}
 
 				${stgPbCustom}
-			</div>
+			</div>`;
+
+		stgMain = veT`<div class="ve-flex-col ve-w-100 ve-h-100">
+			${stgRolledHeader}
+			${stgArrayHeader}
+			${stgManualHeader}
+
+			${wrpBaseTable}
 
 			<hr class="ve-hr-3">
 
@@ -978,6 +1007,8 @@ export class StatGenUi extends BaseComponent {
 		</div>`;
 
 		hkElesMode();
+
+		[stgRolledHeader, stgArrayHeader, stgManualHeader, wrpBaseTable].forEach(ele => this._registerLock(ele, {kind: "base"}));
 
 		wrpTab
 			.vee.appends(stgMain)

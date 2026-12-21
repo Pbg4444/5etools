@@ -154,6 +154,7 @@ export class StatGenUiCompAsi extends BaseComponent {
 				}
 
 				this._metasAsi[namespace][ix_].row.vee.show().vee.addClass("ve-statgen-asi__row");
+				this._parent._registerLock(this._metasAsi[namespace][ix_].row, {kind: "asi", namespace, ix: ix_});
 			}
 
 			// Remove border styling from the last visible row
@@ -282,6 +283,7 @@ export class StatGenUiCompAsi extends BaseComponent {
 		};
 		this._parent.addHookBase(propEntity, hkEnt);
 		hkEnt();
+		this._parent._registerLock(wrpRows, {kind: "additionalFeats", namespace});
 	}
 
 	/**
