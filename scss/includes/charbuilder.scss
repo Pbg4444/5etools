@@ -272,12 +272,8 @@
 			padding-bottom: 2px;
 		}
 
-		// Rows alternate between the page background (see-through) and a faint stripe
-		&__choice-list {
-			max-height: 320px;
-			overflow-y: auto;
-		}
-
+		// Rows alternate between the page background (see-through) and a faint stripe. (Choice lists show all their
+		//  options, rather than scrolling within the page.)
 		&__choice-row {
 			padding: 4px 6px;
 			font-weight: normal;
