@@ -8,6 +8,10 @@ import {UtilsEntityRace} from "../utils/utils-entity-race.js";
 export class CharBuilderData {
 	/** @return {Promise<{races, backgrounds, feats, classes, spells, items, languages, optionalfeatures}>} */
 	static async pLoadAll () {
+		// The site's own data needs no prerelease or homebrew content, so start loading it straight away. The loads
+		//  below then pick it up from the loader's cache.
+		this._pPreloadSite();
+
 		await Promise.all([
 			PrereleaseUtil.pInit(),
 			BrewUtil2.pInit(),
@@ -26,6 +30,16 @@ export class CharBuilderData {
 		]);
 
 		return {races, backgrounds, feats, classes, spells, items, languages, optionalfeatures};
+	}
+
+	static _pPreloadSite () {
+		return Promise.all([
+			...[UrlUtil.PG_RACES, UrlUtil.PG_BACKGROUNDS, UrlUtil.PG_FEATS, UrlUtil.PG_SPELLS, UrlUtil.PG_ITEMS, UrlUtil.PG_LANGUAGES, UrlUtil.PG_OPT_FEATURES]
+				.map(page => DataLoader.pCacheAndGetAllSite(page)),
+			DataUtil.class.loadJSON(),
+		])
+			// Any error is met again, and reported, by the full load
+			.catch(() => {});
 	}
 
 	static _getFilteredNonExcluded (arr, prop, page) {

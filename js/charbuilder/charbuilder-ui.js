@@ -384,7 +384,7 @@ export class CharBuilderUi extends BaseComponent {
 	async pInit () {
 		CharBuilderStepBase.doInitSelCloseOnSelect();
 		await this._statGenUi.pInit();
-		await this._modalFilterItems.pPopulateHiddenWrapper();
+		// (The item filter is only used when its search is opened, which sets it up then; that is a sizable job.)
 		await this._modalFilterClasses.pPopulateHiddenWrapper();
 		await this._modalFilterOptionalFeatures.pPopulateHiddenWrapper();
 
