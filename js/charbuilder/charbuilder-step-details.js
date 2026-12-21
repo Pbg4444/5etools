@@ -72,11 +72,6 @@ export class CharBuilderStepDetails extends CharBuilderStepBase {
 
 		const cbDeceased = ComponentUiUtil.getCbBool(this._parent, "isDeceased");
 
-		const getIptAdjust = (prop, title) => this._getRow(
-			title,
-			ComponentUiUtil.getIptInt(this._parent, prop, 0, {html: `<input class="ve-form-control ve-input-sm ve-text-right ve-charbuilder__ipt-num" type="text">`}),
-		);
-
 		veT(wrp)`
 			${CharBuilderStepBase.getHeader("Details", "Describe your character. All fields are optional, but a name is recommended.")}
 
@@ -87,6 +82,10 @@ export class CharBuilderStepDetails extends CharBuilderStepBase {
 					${this._getRow("Alignment", selAlignment)}
 					${this._getRow("Size", selSize)}
 					${this._getRow("Faith/Deity", this._getIptStr("faith"))}
+					<label class="ve-flex-v-center ve-mb-2 ve-charbuilder__detail-row">
+						<div class="ve-bold ve-charbuilder__detail-lbl ve-no-shrink">Deceased</div>
+						<div class="ve-flex-v-center">${cbDeceased}<span class="ve-ml-2 ve-small ve-muted">Marks the character sheet as deceased</span></div>
+					</label>
 				</div>
 				<div class="ve-flex-col ve-w-50 ve-mobile-lg__w-100">
 					${this._getRow("Age", this._getIptStr("age"))}
@@ -114,24 +113,6 @@ export class CharBuilderStepDetails extends CharBuilderStepBase {
 			<div class="ve-bold ve-mb-1">Appearance</div>${this._getTextArea("appearance")}
 			<div class="ve-bold ve-mt-2 ve-mb-1">Backstory</div>${this._getTextArea("backstory", {rows: 6})}
 			<div class="ve-bold ve-mt-2 ve-mb-1">Allies &amp; Organizations</div>${this._getTextArea("allies")}
-
-			${CharBuilderStepBase.getSectionHeader("Adjustments")}
-			<div class="ve-small ve-muted ve-italic ve-mb-2">Apply bonuses from features, items, or house rules that the builder does not calculate automatically. The Tough and Alert feats are already accounted for.</div>
-			<div class="ve-flex ve-mobile-lg__flex-col">
-				<div class="ve-flex-col ve-w-50 ve-mobile-lg__w-100 ve-pr-3 ve-mobile-lg__pr-0">
-					${getIptAdjust("hpBonus", "Max HP Bonus")}
-					${getIptAdjust("hpPerLevelBonus", "HP Bonus per Level")}
-					${getIptAdjust("acBonus", "AC Bonus")}
-				</div>
-				<div class="ve-flex-col ve-w-50 ve-mobile-lg__w-100">
-					${getIptAdjust("initiativeBonus", "Initiative Bonus")}
-					${getIptAdjust("speedBonus", "Speed Bonus (ft.)")}
-					<label class="ve-flex-v-center ve-mb-2 ve-charbuilder__detail-row">
-						<div class="ve-bold ve-charbuilder__detail-lbl ve-no-shrink">Deceased</div>
-						<div class="ve-flex-v-center">${cbDeceased}<span class="ve-ml-2 ve-small ve-muted">Marks the character sheet as deceased</span></div>
-					</label>
-				</div>
-			</div>
 		`;
 	}
 }

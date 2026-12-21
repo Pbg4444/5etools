@@ -513,11 +513,28 @@ export class CharBuilderUi extends BaseComponent {
 		this._doUpdateNavStatuses();
 	}
 
-	/** Species, background and equipment are set when a character is created; for a character opened in the builder, they are only shown with "Force Edit" on. */
+	/**
+	 * Species, background and equipment are set when a character is created. Once a character opened in the builder
+	 *  has them set, their steps are only shown with "Force Edit" on.
+	 */
 	isStepVisible (stepId) {
-		if (!this.isLockable || this._isForceEdit) return true;
-		return !CHARBUILDER_STEPS_FORCE_EDIT_ONLY.includes(stepId);
+		if (!CHARBUILDER_STEPS_FORCE_EDIT_ONLY.includes(stepId)) return true;
+		const fnIsSet = this.constructor._STEP_TO_FN_IS_SET[stepId];
+		return !fnIsSet || !this.isLocked(fnIsSet);
 	}
+
+	/** Whether a step's choices were set when the character was opened. */
+	static _STEP_TO_FN_IS_SET = {
+		[CHARBUILDER_STEP_SPECIES]: ({statgen}) => statgen._pb_raceHash != null || (statgen.common_ixRace != null && !!~statgen.common_ixRace),
+		[CHARBUILDER_STEP_BACKGROUND]: ({statgen}) => statgen._pb_backgroundHash != null || (statgen.common_ixBackground != null && !!~statgen.common_ixBackground),
+		[CHARBUILDER_STEP_EQUIPMENT]: ({builder}) => !!(
+			builder.isSkipStartingEquipment
+			|| builder.isClassStartingGold
+			|| Object.keys(builder.equipChoices || {}).length
+			|| Object.keys(builder.equipTypeChoices || {}).length
+			|| (builder.customItems || []).length
+		),
+	};
 
 	_getVisibleStepIxs () {
 		return CHARBUILDER_STEPS

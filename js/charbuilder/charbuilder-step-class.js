@@ -352,11 +352,11 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 				${btnRemove}
 			</div>
 			<div class="ve-flex ve-charbuilder__class-picker">
-				${btnFilter}
 				<div class="ve-flex-col ve-charbuilder__class-picker-sels">
 					${selClass}
 					${selSubclass}
 				</div>
+				${btnFilter}
 			</div>
 			${htmlInfo ? `<div class="ve-small ve-mt-1">${htmlInfo}</div>` : ""}
 			${meta ? this._render_getHp({ix, meta, metaRaw, cls}) : ""}

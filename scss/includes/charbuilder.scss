@@ -181,11 +181,11 @@
 			max-width: 240px;
 		}
 
-		// region Class picker: one "Filter" button, to the left of the class and subclass dropdowns
+		// region Class picker: the class and subclass dropdowns, with one "Filter" button to their right
 		&__class-picker {
 			align-items: stretch;
 			gap: 2px;
-			max-width: 520px;
+			width: 100%;
 		}
 
 		&__btn-class-filter {
