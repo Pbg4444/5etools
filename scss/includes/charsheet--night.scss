@@ -19,6 +19,16 @@
 		}
 
 		.ve-charbuilder-home {
+			// Not the colour of links (the whole card is one)
+			&__name {
+				color: inherit;
+			}
+
+			&__wip {
+				border-color: #e0a030;
+				color: #f0b440;
+			}
+
 			&__card,
 			&__empty {
 				border-color: vars--night.$rgb-border-grey--night;

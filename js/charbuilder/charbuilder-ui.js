@@ -703,6 +703,13 @@ export class CharBuilderUi extends BaseComponent {
 
 	getStepStatus (stepId) { return this._steps[stepId]?.getStatus?.() || null; }
 
+	/** The first step (other than the overview) which still needs a choice, or `null` once the character is complete. */
+	getFirstIncompleteStepId () {
+		return CHARBUILDER_STEPS
+			.find(({id}) => id !== CHARBUILDER_STEP_OVERVIEW && this.getStepStatus(id)?.status === CHARBUILDER_STATUS_INCOMPLETE)
+			?.id || null;
+	}
+
 	getStepId () { return CHARBUILDER_STEPS[this._state.ixStep || 0]?.id; }
 
 	addHookStep (hook) { this._addHookBase("ixStep", hook); }

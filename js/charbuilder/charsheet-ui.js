@@ -64,6 +64,9 @@ export class CharSheetUi {
 
 	get isEdit () { return this._isEdit; }
 
+	/** Set the edit mode, e.g. when the sheet is opened; render the sheet afterwards. */
+	setIsEdit (isEdit) { this._isEdit = !!isEdit; }
+
 	get _state () { return this._ui.state; }
 
 	/* -------------------------------------------- */
@@ -135,6 +138,8 @@ export class CharSheetUi {
 
 	doRender () {
 		if (!this._wrpSheet) return;
+		// Not shown (e.g. the builder is); rendered once it is shown again
+		if (this._wrpScroll.closest(".ve-hidden")) return;
 
 		// Avoid destroying a field the user is typing in
 		if (this._isTextFieldFocused()) {

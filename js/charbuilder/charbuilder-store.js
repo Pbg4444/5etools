@@ -48,6 +48,14 @@ export class CharBuilderStore {
 		return store;
 	}
 
+	/** Update several characters at once, e.g. after working out something new about older saves. */
+	static async pUpdateCharacters (slots) {
+		const store = await this.pGet();
+		slots.forEach(slot => store.characters[slot.id] = slot);
+		await this._pSet(store);
+		return store;
+	}
+
 	static async pDeleteCharacter (id) {
 		const store = await this.pGet();
 		delete store.characters[id];
@@ -74,13 +82,21 @@ export class CharBuilderStore {
 
 	/* -------------------------------------------- */
 
-	static getSheetUrl (id) { return `${UrlUtil.PG_CHARSHEET}#${encodeURIComponent(id)}`; }
-	static getBuilderUrl (stepId = null) { return `${UrlUtil.PG_CHARBUILDER}${stepId ? `#${stepId}` : ""}`; }
-	static getHomeUrl () { return `${UrlUtil.PG_CHARBUILDER}#home`; }
+	// The character list, builder, and sheet are views of a single page, chosen by the URL hash
+	static HASH_HOME = "home";
+	static HASH_SHEET = "sheet";
+	static HASH_BUILD = "build";
+	static HASH_EDIT = "edit";
 
-	/** Open a character in the builder, at a given step. */
-	static async pOpenInBuilder (id, stepId = null) {
-		await this.pSetActiveId(id);
-		window.location.href = this.getBuilderUrl(stepId || "class");
+	/** `#sheet,<character ID>`, or `#sheet,<character ID>,edit` to start in edit mode. */
+	static getSheetHash (id, {isEdit = false} = {}) {
+		return [this.HASH_SHEET, encodeURIComponent(id), isEdit ? this.HASH_EDIT : null].filter(Boolean).join(HASH_PART_SEP);
 	}
+
+	/** `#build,<character ID>,<step ID>`: the character in the builder, at a step. */
+	static getBuildHash (id, stepId = null) {
+		return [this.HASH_BUILD, encodeURIComponent(id), stepId].filter(Boolean).join(HASH_PART_SEP);
+	}
+
+	static getHomeUrl () { return `${UrlUtil.PG_CHARBUILDER}#${this.HASH_HOME}`; }
 }

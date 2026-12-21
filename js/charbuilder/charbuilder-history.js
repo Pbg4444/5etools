@@ -25,8 +25,8 @@ export class CharBuilderHistory {
 
 		this._recordDebounced = MiscUtil.debounce(() => this.doRecord(), this.constructor._DEBOUNCE_MS);
 
-		this._btnUndo = null;
-		this._btnRedo = null;
+		/** Undo/redo buttons, e.g. in the builder's toolbar and on the sheet. */
+		this._btnMetas = [];
 	}
 
 	static _getComparable (state) {
@@ -114,17 +114,29 @@ export class CharBuilderHistory {
 	// region UI
 
 	getButtons ({clazzBtn = "ve-btn-sm"} = {}) {
-		this._btnUndo = veT`<button class="ve-btn ve-btn-default ${clazzBtn}" title="Undo (Ctrl+Z)"><span class="fas fa-rotate-left"></span></button>`
+		const btnUndo = veT`<button class="ve-btn ve-btn-default ${clazzBtn}" title="Undo (Ctrl+Z)"><span class="fas fa-rotate-left"></span></button>`
 			.vee.onn("click", () => this.undo());
-		this._btnRedo = veT`<button class="ve-btn ve-btn-default ${clazzBtn}" title="Redo (Ctrl+Y or Ctrl+Shift+Z)"><span class="fas fa-rotate-right"></span></button>`
+		const btnRedo = veT`<button class="ve-btn ve-btn-default ${clazzBtn}" title="Redo (Ctrl+Y or Ctrl+Shift+Z)"><span class="fas fa-rotate-right"></span></button>`
 			.vee.onn("click", () => this.redo());
-		this._doUpdateButtons();
-		return veT`<div class="ve-btn-group">${this._btnUndo}${this._btnRedo}</div>`;
+		const btnMeta = {btnUndo, btnRedo, isSeen: false};
+		this._btnMetas.push(btnMeta);
+		this._doUpdateButtonPair(btnMeta);
+		return veT`<div class="ve-btn-group">${btnUndo}${btnRedo}</div>`;
+	}
+
+	_doUpdateButtonPair ({btnUndo, btnRedo}) {
+		btnUndo.vee.attr("disabled", !this.canUndo);
+		btnRedo.vee.attr("disabled", !this.canRedo);
 	}
 
 	_doUpdateButtons () {
-		this._btnUndo?.vee.attr("disabled", !this.canUndo);
-		this._btnRedo?.vee.attr("disabled", !this.canRedo);
+		// Forget buttons which were shown, but have since been removed (e.g. by re-rendering the sheet)
+		this._btnMetas = this._btnMetas.filter(meta => {
+			if (!meta.btnUndo.isConnected) return !meta.isSeen;
+			meta.isSeen = true;
+			return true;
+		});
+		this._btnMetas.forEach(meta => this._doUpdateButtonPair(meta));
 		this._fnOnChange?.();
 	}
 

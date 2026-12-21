@@ -59,6 +59,16 @@
 			z-index: 1;
 		}
 
+		// An unfinished character
+		&__wip {
+			padding: 0 6px;
+			border: 1px solid #d08a00;
+			border-radius: 4px;
+			color: #b07400;
+			font-weight: bold;
+			letter-spacing: 0.05em;
+		}
+
 		&__avatar {
 			display: flex;
 			align-items: center;
