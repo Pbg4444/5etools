@@ -792,37 +792,113 @@ export class CharBuilderUtil {
 	}
 
 	/**
+	 * Whether a weapon is a Monk weapon: in 2014, shortswords and simple melee weapons which aren't two-handed or heavy;
+	 * in 2024, simple melee weapons and martial melee weapons with the Light property.
+	 */
+	static isMonkWeapon (item, {edition}) {
+		if (this.getItemTypeAbv(item) !== Parser.ITM_TYP_ABV__MELEE_WEAPON) return false;
+		const props = this.getItemProperties(item);
+		const category = (item.weaponCategory || "").toLowerCase();
+		if (edition === "one") return category === "simple" || (category === "martial" && props.includes("L"));
+		const nameLower = (item.baseItem ? item.baseItem.split("|")[0] : item.name).toLowerCase();
+		return nameLower === "shortsword" || (category === "simple" && !props.includes("2H") && !props.includes("H"));
+	}
+
+	/** The die of a Monk's Martial Arts, by Monk level. */
+	static getMartialArtsDie ({level, edition}) {
+		const ix = level >= 17 ? 3 : level >= 11 ? 2 : level >= 5 ? 1 : 0;
+		return edition === "one" ? [6, 8, 10, 12][ix] : [4, 6, 8, 10][ix];
+	}
+
+	static _PROPERTY_NAME_TO_ABV = {
+		"finesse": "F",
+		"light": "L",
+		"heavy": "H",
+		"two-handed": "2H",
+		"thrown": "T",
+		"versatile": "V",
+		"reach": "R",
+		"ammunition": "A",
+		"loading": "LD",
+	};
+
+	/** Proficiencies such as a 2024 Rogue's "Martial weapons that have the Finesse or Light property". */
+	static _isProficientByProperty ({item, props, weaponProfs}) {
+		const category = (item.weaponCategory || "").toLowerCase();
+		if (!category) return false;
+		return [...weaponProfs].some(prof => {
+			const m = /^(simple|martial) weapons (?:that have|with) the (.+?) propert(?:y|ies)$/.exec(prof);
+			if (!m || m[1] !== category) return false;
+			return m[2].split(/\s*(?:,|\bor\b)\s*/)
+				.map(it => this._PROPERTY_NAME_TO_ABV[it.trim()])
+				.some(abv => abv && props.includes(abv));
+		});
+	}
+
+	static _getDamageText (dice, bonus, {isRoll = false} = {}) {
+		if (!bonus) return dice;
+		return isRoll
+			? `${dice}${bonus > 0 ? "+" : "-"}${Math.abs(bonus)}`
+			: `${dice} ${bonus > 0 ? "+" : "\u2212"} ${Math.abs(bonus)}`;
+	}
+
+	/**
 	 * @param item Weapon item entity.
 	 * @param abilityMods Ability modifiers.
 	 * @param pb Proficiency bonus.
 	 * @param weaponProfs Set of normalized weapon proficiency names (e.g. `"simple"`, `"martial"`, `"longsword"`).
+	 * @param [monkEdition] The edition of the character's Monk class, if any, whose Martial Arts allows DEX with Monk weapons.
+	 * @param [bonusToHitRanged] Bonus to hit with ranged weapons, e.g. from the Archery fighting style.
 	 */
-	static getWeaponAttack ({item, abilityMods, pb, weaponProfs}) {
+	static getWeaponAttack ({item, abilityMods, pb, weaponProfs, monkEdition = null, bonusToHitRanged = 0}) {
 		const props = this.getItemProperties(item);
 		const isRanged = this.getItemTypeAbv(item) === Parser.ITM_TYP_ABV__RANGED_WEAPON;
-		const isFinesse = props.includes("F");
+		const isDexAllowed = props.includes("F") || (monkEdition && this.isMonkWeapon(item, {edition: monkEdition}));
 
 		const strMod = abilityMods.str || 0;
 		const dexMod = abilityMods.dex || 0;
-		const abilityMod = isRanged ? dexMod : isFinesse ? Math.max(strMod, dexMod) : strMod;
+		const abilityMod = isRanged ? dexMod : isDexAllowed ? Math.max(strMod, dexMod) : strMod;
 
 		const nameLower = (item.baseItem ? item.baseItem.split("|")[0] : item.name).toLowerCase();
 		const isProficient = weaponProfs.has(nameLower)
 			|| (item.weaponCategory && weaponProfs.has(item.weaponCategory.toLowerCase()))
-			|| weaponProfs.has(`${nameLower}s`);
+			|| weaponProfs.has(`${nameLower}s`)
+			|| this._isProficientByProperty({item, props, weaponProfs});
 
-		const toHit = abilityMod + (isProficient ? pb : 0) + (Number(item.bonusWeapon || item.bonusWeaponAttack) || 0);
-		const dmgBonus = abilityMod + (Number(item.bonusWeapon || item.bonusWeaponDamage) || 0);
+		const bonusWeapon = Number(item.bonusWeapon) || 0;
+		const toHit = abilityMod + (isProficient ? pb : 0) + bonusWeapon + (Number(item.bonusWeaponAttack) || 0) + (isRanged ? bonusToHitRanged : 0);
+		const dmgBonus = abilityMod + bonusWeapon + (Number(item.bonusWeaponDamage) || 0);
+		const dmg2 = item.dmg2 && props.includes("V") ? item.dmg2 : null;
 
 		return {
 			toHit,
 			isProficient,
 			abilityMod,
-			damage: item.dmg1 ? `${item.dmg1}${dmgBonus ? ` ${dmgBonus > 0 ? "+" : "\u2212"} ${Math.abs(dmgBonus)}` : ""}` : null,
-			damageVersatile: item.dmg2 && props.includes("V") ? `${item.dmg2}${dmgBonus ? ` ${dmgBonus > 0 ? "+" : "\u2212"} ${Math.abs(dmgBonus)}` : ""}` : null,
+			damage: item.dmg1 ? this._getDamageText(item.dmg1, dmgBonus) : null,
+			damageVersatile: dmg2 ? this._getDamageText(dmg2, dmgBonus) : null,
 			damageType: item.dmgType || null,
-			damageRoll: item.dmg1 ? `${item.dmg1}${dmgBonus ? `${dmgBonus > 0 ? "+" : "-"}${Math.abs(dmgBonus)}` : ""}` : null,
-			damageVersatileRoll: item.dmg2 && props.includes("V") ? `${item.dmg2}${dmgBonus ? `${dmgBonus > 0 ? "+" : "-"}${Math.abs(dmgBonus)}` : ""}` : null,
+			damageRoll: item.dmg1 ? this._getDamageText(item.dmg1, dmgBonus, {isRoll: true}) : null,
+			damageVersatileRoll: dmg2 ? this._getDamageText(dmg2, dmgBonus, {isRoll: true}) : null,
+		};
+	}
+
+	/**
+	 * An unarmed strike: 1 + STR damage, or a Monk's Martial Arts die + STR or DEX.
+	 * @param [monk] `{level, edition}` of the character's Monk class, if any.
+	 */
+	static getUnarmedStrike ({abilityMods, pb, monk = null}) {
+		const strMod = abilityMods.str || 0;
+		if (!monk) {
+			const dmg = Math.max(1, 1 + strMod);
+			return {toHit: strMod + pb, abilityMod: strMod, damage: `${dmg}`, damageRoll: null};
+		}
+		const abilityMod = Math.max(strMod, abilityMods.dex || 0);
+		const die = `1d${this.getMartialArtsDie(monk)}`;
+		return {
+			toHit: abilityMod + pb,
+			abilityMod,
+			damage: this._getDamageText(die, abilityMod),
+			damageRoll: this._getDamageText(die, abilityMod, {isRoll: true}),
 		};
 	}
 

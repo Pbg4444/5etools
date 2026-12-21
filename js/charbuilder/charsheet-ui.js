@@ -770,8 +770,6 @@ export class CharSheetUi {
 	// region Actions
 
 	_render_tabActions (s) {
-		const strMod = s.abilities.str.mod;
-
 		const rowsWeapons = s.attacks.map(atk => {
 			const propAbvs = CharBuilderUtil.getItemProperties(atk.item);
 			const props = (atk.item.property || [])
@@ -789,13 +787,13 @@ export class CharSheetUi {
 		});
 
 		// Everyone can make an unarmed strike
-		const unarmedDamage = Math.max(1, 1 + strMod);
+		const unarmed = s.unarmedStrike;
 		rowsWeapons.push(`<tr>
 			<td>Unarmed Strike</td>
 			<td class="ve-text-center ve-no-wrap">5 ft.</td>
-			<td class="ve-text-center">${Renderer.get().render(`{@hit ${strMod + s.pb}||Unarmed Strike}`)}</td>
-			<td>${unarmedDamage} <span class="ve-small">Bludgeoning</span></td>
-			<td class="ve-small ve-muted ve-charsheet__cell-notes"></td>
+			<td class="ve-text-center">${Renderer.get().render(`{@hit ${unarmed.toHit}||Unarmed Strike}`)}</td>
+			<td>${unarmed.damageRoll ? Renderer.get().render(`{@damage ${unarmed.damageRoll}||Unarmed Strike}`) : unarmed.damage} <span class="ve-small">Bludgeoning</span></td>
+			<td class="ve-small ve-muted ve-charsheet__cell-notes">${unarmed.damageRoll ? "Martial Arts" : ""}</td>
 		</tr>`);
 
 		const spellAttacks = this.constructor._getSpellGroups(s).filter(grp => grp.ability).map(grp => `<div class="ve-flex-v-center ve-flex-wrap ve-charsheet__row">

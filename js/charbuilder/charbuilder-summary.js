@@ -1095,9 +1095,6 @@ export class CharBuilderSummary {
 
 		const speedWalk = CharBuilderUtil.getSpeedWalk(race) + (st.speedBonus || 0);
 
-		const attacks = inventoryItems
-			.filter(it => CharBuilderUtil.isWeapon(it))
-			.map(item => ({item, ...CharBuilderUtil.getWeaponAttack({item, abilityMods: mods, pb, weaponProfs: profs.weaponsNorm})}));
 		// endregion
 
 		// region Spellcasting
@@ -1168,9 +1165,30 @@ export class CharBuilderSummary {
 		];
 		// endregion
 
+		// Fighting styles, as optional features (2014) or feats (2024)
+		const hasFightingStyle = nameStyle => features.some(({name, entity}) => name === nameStyle && (entity?.featureType || entity?.category?.startsWith("FS")));
+
+		// region Attacks
+		const metaMonk = metas.find(({cls}) => cls.name === "Monk");
+		const monk = metaMonk ? {level: metaMonk.level, edition: metaMonk.cls.edition === "one" ? "one" : "classic"} : null;
+		const attacks = inventoryItems
+			.filter(it => CharBuilderUtil.isWeapon(it))
+			.map(item => ({
+				item,
+				...CharBuilderUtil.getWeaponAttack({
+					item,
+					abilityMods: mods,
+					pb,
+					weaponProfs: profs.weaponsNorm,
+					monkEdition: monk?.edition,
+					bonusToHitRanged: hasFightingStyle("Archery") ? 2 : 0,
+				}),
+			}));
+		const unarmedStrike = CharBuilderUtil.getUnarmedStrike({abilityMods: mods, pb, monk});
+		// endregion
+
 		// region Armor class
-		// The Defense fighting style, as an optional feature (2014) or a feat (2024)
-		const isDefenseStyle = features.some(({name, entity}) => name === "Defense" && (entity?.featureType || entity?.category?.startsWith("FS")));
+		const isDefenseStyle = hasFightingStyle("Defense");
 		const acMeta = CharBuilderUtil.getArmorClass({
 			items: inventory.entries.filter(it => it.isEquipped).map(it => it.item).filter(Boolean),
 			abilityMods: mods,
@@ -1241,6 +1259,7 @@ export class CharBuilderSummary {
 			slotsSpent: Array.from({length: 9}, (_, i) => Math.max(0, Math.min(slots.slots[i] || 0, Number(st.slotsSpent?.[i]) || 0))),
 			pactSpent: Math.max(0, Math.min(slots.pact?.count || 0, Number(st.pactSlotsSpent) || 0)),
 			attacks,
+			unarmedStrike,
 			inventory,
 
 			play: {
