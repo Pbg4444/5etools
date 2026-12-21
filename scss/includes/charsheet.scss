@@ -194,12 +194,24 @@
 			color: vars.$rgb-name-red;
 			font-size: 1.6em;
 			font-weight: bold;
+			// (The same height as the name input, which replaces it when editing)
+			height: 27px;
+			line-height: 27px;
 		}
 
 		&__ipt-name {
 			font-size: 1.2em !important;
 			font-weight: bold;
 			max-width: 360px;
+			// (The height of the name it replaces, so that the header doesn't change height)
+			height: 27px !important;
+			padding-top: 0 !important;
+			padding-bottom: 0 !important;
+		}
+
+		// (As wide as "Done", so that the other buttons don't move when editing starts)
+		&__btn-edit {
+			min-width: 6.6em;
 		}
 
 		&__sel-entity {
@@ -437,6 +449,51 @@
 			margin-bottom: 4px;
 			gap: 4px;
 		}
+
+		// region Actions, effects, and limited uses
+		&__actions-head {
+			font-weight: bold;
+			font-size: 0.85em;
+			text-transform: uppercase;
+			letter-spacing: 0.03em;
+			color: vars.$rgb-font--muted;
+			border-bottom: 1px solid vars.$rgb-border-grey;
+			margin-top: 2px;
+		}
+
+		&__uses {
+			gap: 2px;
+		}
+
+		&__ipt-uses {
+			width: 52px !important;
+			margin: 0 4px;
+		}
+
+		&__uses-name {
+			min-width: 0;
+		}
+
+		&__effect--active {
+			border-left: 3px solid #c62828;
+			padding-left: 6px;
+		}
+
+		&__effect-on {
+			color: #c62828;
+			font-weight: bold;
+		}
+
+		&__btn-effect {
+			min-width: 64px;
+		}
+
+		&__notes {
+			min-height: 50vh;
+			font-family: inherit;
+			resize: vertical;
+		}
+		// endregion
 
 		&__row {
 			min-height: 24px;
@@ -780,6 +837,10 @@
 
 			&__btn-lbl {
 				display: none;
+			}
+
+			&__btn-edit {
+				min-width: 0;
 			}
 
 			&__header-actions {

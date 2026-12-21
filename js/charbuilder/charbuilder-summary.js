@@ -1,5 +1,6 @@
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderGrantedSpells} from "./charbuilder-granted-spells.js";
+import {CharBuilderResources} from "./charbuilder-resources.js";
 
 /**
  * Derives the computed character (proficiencies, inventory, sheet values) from the builder's state.
@@ -955,6 +956,31 @@ export class CharBuilderSummary {
 			.sum();
 	}
 
+	/**
+	 * Features in order of level within each category (e.g. a 2024 Cleric's Protector, chosen at 1st level, after
+	 *  Spellcasting), and the categories in the order they first appear.
+	 */
+	static _getFeaturesSorted (features) {
+		const ixByOrigin = {};
+		features.forEach((f, ix) => { if (ixByOrigin[f.origin] == null) ixByOrigin[f.origin] = ix; });
+		return features
+			.map((f, ix) => ({f, ix}))
+			.sort((a, b) => SortUtil.ascSort(ixByOrigin[a.f.origin], ixByOrigin[b.f.origin])
+				|| SortUtil.ascSort(a.f.level ?? Number.MAX_SAFE_INTEGER, b.f.level ?? Number.MAX_SAFE_INTEGER)
+				|| SortUtil.ascSort(a.ix, b.ix))
+			.map(({f}) => f);
+	}
+
+	/** AC from effects switched on, e.g. Bladesong (only without medium or heavy armor, or a shield). */
+	static _getEffectsAcBonus ({effectsActive, inventory}) {
+		const equipped = inventory.entries.filter(it => it.isEquipped && it.item).map(it => it.item);
+		const isMediumHeavyOrShield = equipped.some(it => CharBuilderUtil.isShield(it) || [Parser.ITM_TYP_ABV__MEDIUM_ARMOR, Parser.ITM_TYP_ABV__HEAVY_ARMOR].includes(CharBuilderUtil.getItemTypeAbv(it)));
+		return effectsActive
+			.filter(eff => !(eff.isNoMediumHeavyOrShield && isMediumHeavyOrShield))
+			.map(eff => eff.acBonus || 0)
+			.sum();
+	}
+
 	/** Saving throw proficiencies from class features, e.g. a Monk's Diamond Soul or a Rogue's Slippery Mind. */
 	static _getClassFeatureSaves ({cls, sc, level}) {
 		const names = new Set(CharBuilderUtil.getFeatures({cls, sc, level}).map(({entity}) => (entity.name || "").toLowerCase()));
@@ -1059,7 +1085,9 @@ export class CharBuilderSummary {
 
 	/**
 	 * The spells classes, subclasses, the species, background, and feats grant, which the character has at their level.
-	 * @return {Array<{label: string, name: string, prefix: string, cls: ?object, ability: ?string, dc: ?number, attack: ?number, spells: Array<{sp: object, usage: string, type: string, recharge: ?string, uses: ?string}>}>}
+	 * Spells cast a limited number of times (e.g. "1/day") have a `useKey` (shared by spells which share their uses),
+	 *  `usesMax`, and `usesRecharge`.
+	 * @return {Array<{key: string, label: string, name: string, prefix: string, cls: ?object, ability: ?string, dc: ?number, attack: ?number, spells: Array<{sp: object, usage: string, type: string, recharge: ?string, uses: ?string, useKey: ?string, usesMax: ?number, usesRecharge: ?string}>}>}
 	 */
 	_getGrantedSpellsSummary ({level, pb, mods}) {
 		return this.grantedSpells.getSources()
@@ -1069,12 +1097,23 @@ export class CharBuilderSummary {
 					.filter(grant => grant.isAvailable)
 					.flatMap(grant => {
 						const usage = CharBuilderGrantedSpells.getUsageText({...grant, pb});
-						return grant.spells.map(sp => ({sp, usage, type: grant.type, recharge: grant.recharge, uses: grant.uses}));
+						const usesMeta = this.constructor._getGrantUsesMeta({grant, pb});
+						return grant.spells.map(sp => ({
+							sp,
+							usage,
+							type: grant.type,
+							recharge: grant.recharge,
+							uses: grant.uses,
+							useKey: usesMeta ? `spell__${src.key}__${grant.key}${usesMeta.isEach ? `__${this._parent.constructor.getUid(sp)}` : ""}` : null,
+							usesMax: usesMeta?.max ?? null,
+							usesRecharge: usesMeta?.recharge ?? null,
+						}));
 					})
 					.sort((a, b) => SortUtil.ascSort(a.sp.level, b.sp.level) || SortUtil.ascSortLower(a.sp.name, b.sp.name));
 				if (!spells.length) return null;
 				const abilityMod = ability ? mods[ability] || 0 : null;
 				return {
+					key: src.key,
 					label: src.label,
 					name: src.name,
 					prefix: src.prefix,
@@ -1087,6 +1126,19 @@ export class CharBuilderSummary {
 				};
 			})
 			.filter(Boolean);
+	}
+
+	/** How many times a granted spell can be cast before a rest, e.g. "1/day", or `null` if it isn't limited. */
+	static _getGrantUsesMeta ({grant, pb}) {
+		const recharge = grant.recharge === "daily"
+			? CharBuilderResources.RECHARGE_LONG
+			: grant.recharge === "rest" ? CharBuilderResources.RECHARGE_SHORT : null;
+		if (!recharge) return null;
+		const uses = grant.uses || "1";
+		const isEach = uses.endsWith("e");
+		const max = uses.startsWith("pb") ? pb : Number(uses.replace(/e$/, ""));
+		if (!max || isNaN(max)) return null;
+		return {max, isEach, recharge};
 	}
 
 	/**
@@ -1228,14 +1280,26 @@ export class CharBuilderSummary {
 		];
 		const optProgMetas = metas.flatMap(meta => CharBuilderUtil.getOptionalFeatureProgressions(meta).map(prog => ({meta, prog})));
 		const featuresRemoved = st.featuresRemoved || {};
-		const features = [
+		const features = this.constructor._getFeaturesSorted([
 			...featuresBase
 				.map(f => ({...f, key: this.constructor.getFeatureKey(f)}))
 				.filter(f => !featuresRemoved[f.key]),
 			...(st.featuresCustom || [])
 				.map(custom => this._getCustomFeature(custom, {optProgMetas}))
 				.filter(Boolean),
-		];
+		]);
+		// endregion
+
+		// region Limited uses and effects (e.g. Rage)
+		const resources = CharBuilderResources.getResources({metas, features, mods, pb, usesSpent: st.usesSpent});
+		const effects = CharBuilderResources.getEffects({metas, features, mods, resources, effectsActive: st.effectsActive});
+		const effectsActive = effects.filter(eff => eff.isActive);
+		const grantedUses = Object.values(
+			grantedSpells
+				.flatMap(gs => gs.spells)
+				.filter(it => it.useKey)
+				.mergeMap(it => ({[it.useKey]: {key: it.useKey, max: it.usesMax, recharge: it.usesRecharge, spent: Math.max(0, Math.min(it.usesMax, Number(st.usesSpent?.[it.useKey]) || 0))}})),
+		);
 		// endregion
 
 		// Fighting styles, as optional features (2014) or feats (2024)
@@ -1244,20 +1308,37 @@ export class CharBuilderSummary {
 		// region Attacks
 		const metaMonk = metas.find(({cls}) => cls.name === "Monk");
 		const monk = metaMonk ? {level: metaMonk.level, edition: metaMonk.cls.edition === "one" ? "one" : "classic"} : null;
+		const rage = effectsActive.find(eff => eff.damageBonusStr);
+		// Dueling: a melee weapon in one hand, and no other weapons
+		const weaponsEquipped = inventory.entries.filter(it => it.isEquipped && it.item && CharBuilderUtil.isWeapon(it.item)).map(it => it.item);
+		const isDueling = hasFightingStyle("Dueling") && weaponsEquipped.length === 1;
+		const isThrownWeaponFighting = hasFightingStyle("Thrown Weapon Fighting");
 		const attacks = inventoryItems
 			.filter(it => CharBuilderUtil.isWeapon(it))
-			.map(item => ({
-				item,
-				...CharBuilderUtil.getWeaponAttack({
+			.map(item => {
+				const propAbvs = CharBuilderUtil.getItemProperties(item);
+				const isDuelingWeapon = isDueling && weaponsEquipped[0] === item && !propAbvs.includes("2H");
+				const notes = [];
+				if (isDuelingWeapon) notes.push("Dueling (+2, in one hand)");
+				if (isThrownWeaponFighting && propAbvs.includes("T")) notes.push("+2 damage when thrown (Thrown Weapon Fighting)");
+				const atk = CharBuilderUtil.getWeaponAttack({
 					item,
 					abilityMods: mods,
 					pb,
 					weaponProfs: profs.weaponsNorm,
 					monkEdition: monk?.edition,
 					bonusToHitRanged: hasFightingStyle("Archery") ? 2 : 0,
-				}),
-			}));
-		const unarmedStrike = CharBuilderUtil.getUnarmedStrike({abilityMods: mods, pb, monk});
+					fnGetBonusDamage: ({ability, isRanged, isVersatileLine}) => {
+						let out = 0;
+						if (rage && ability === "str" && !isRanged) out += rage.damageBonusStr;
+						if (isDuelingWeapon && !isVersatileLine) out += 2;
+						return out;
+					},
+				});
+				if (rage && atk.ability === "str" && CharBuilderUtil.getItemTypeAbv(item) !== Parser.ITM_TYP_ABV__RANGED_WEAPON) notes.push(`Rage (+${rage.damageBonusStr})`);
+				return {item, ...atk, notes};
+			});
+		const unarmedStrike = CharBuilderUtil.getUnarmedStrike({abilityMods: mods, pb, monk, bonusDamageStr: rage ? rage.damageBonusStr : 0});
 		// endregion
 
 		// region Armor class
@@ -1266,7 +1347,7 @@ export class CharBuilderSummary {
 			items: inventory.entries.filter(it => it.isEquipped).map(it => it.item).filter(Boolean),
 			abilityMods: mods,
 			unarmoredDefenses: this._getUnarmoredDefenses({metas, race}),
-			bonus: (st.acBonus || 0) + this._getRaceAcBonus(race),
+			bonus: (st.acBonus || 0) + this._getRaceAcBonus(race) + this.constructor._getEffectsAcBonus({effectsActive, inventory}),
 			bonusArmored: isDefenseStyle ? 1 : 0,
 			dexMaxMedium: featNamesLower.has("medium armor master") ? 3 : null,
 			isNoArmor: this._isRaceNoArmor(race),
@@ -1274,9 +1355,12 @@ export class CharBuilderSummary {
 		// endregion
 
 		// region Speed
-		const speedWalk = CharBuilderUtil.getSpeedWalk(race)
-			+ this._getSpeedBonusFromFeatures({metas, feats, race, acMeta, scores})
-			+ (st.speedBonus || 0);
+		const speedWalk = effectsActive.some(eff => eff.isSpeedZero)
+			? 0
+			: CharBuilderUtil.getSpeedWalk(race)
+				+ this._getSpeedBonusFromFeatures({metas, feats, race, acMeta, scores})
+				+ effectsActive.map(eff => eff.speedBonus || 0).sum()
+				+ (st.speedBonus || 0);
 		const speedsOther = CharBuilderUtil.getSpeedsOther(race, {speedWalk});
 		// endregion
 
@@ -1331,7 +1415,10 @@ export class CharBuilderSummary {
 			speedsOther,
 			speedText: CharBuilderUtil.getSpeedText({speedWalk, speedsOther}),
 			darkvision: race?.darkvision || null,
-			resist: this.constructor._getImmResDisplayable(race?.resist),
+			resist: this.constructor._getImmResDisplayable([
+				...(race?.resist || []),
+				...effectsActive.flatMap(eff => eff.resist || []).filter(it => !(race?.resist || []).includes(it)),
+			].unique()),
 			immune: this.constructor._getImmResDisplayable(race?.immune),
 			conditionImmune: this.constructor._getImmResDisplayable(race?.conditionImmune),
 
@@ -1346,6 +1433,9 @@ export class CharBuilderSummary {
 			attacks,
 			unarmedStrike,
 			inventory,
+			resources,
+			effects,
+			grantedUses,
 
 			play: {
 				isInspired: !!st.isInspired,

@@ -709,10 +709,13 @@ export class CharBuilderUi extends BaseComponent {
 			}
 			// Characters saved before XP leveling was opt-in keep using XP if they had any
 			if (cpy.state && cpy.state.isXpLeveling == null && cpy.state.xp > 0) cpy.state.isXpLeveling = true;
-			// Notes are no longer a separate field; keep any existing notes at the end of the backstory
-			if (cpy.state?.notes?.trim()) {
-				cpy.state.backstory = [cpy.state.backstory?.trim(), `Notes:\n${cpy.state.notes.trim()}`].filter(Boolean).join("\n\n");
-				cpy.state.notes = "";
+			// Notes were for a while kept at the end of the backstory; move them back to their own field
+			if (cpy.state && !cpy.state.notes?.trim() && typeof cpy.state.backstory === "string") {
+				const mNotes = /(?:^|\n\n)Notes:\n([\s\S]*)$/.exec(cpy.state.backstory);
+				if (mNotes) {
+					cpy.state.notes = mNotes[1];
+					cpy.state.backstory = cpy.state.backstory.slice(0, mNotes.index);
+				}
 			}
 			super.setStateFrom(cpy, isOverwrite);
 		}
@@ -855,6 +858,12 @@ export class CharBuilderUi extends BaseComponent {
 			otherProficiencies: "",
 			featuresRemoved: {},
 			featuresCustom: [],
+			/** Limited uses spent, e.g. of Rage or a species' 1/day spell: resource key → number spent. See `CharBuilderResources`. */
+			usesSpent: {},
+			/** Effects switched on, e.g. Rage: effect ID → `true`. */
+			effectsActive: {},
+			/** Spellcasting sources hidden on the sheet: group key → `true`. */
+			spellGroupsHidden: {},
 			// endregion
 		};
 	}

@@ -850,7 +850,7 @@ export class CharBuilderUtil {
 	 * @param [monkEdition] The edition of the character's Monk class, if any, whose Martial Arts allows DEX with Monk weapons.
 	 * @param [bonusToHitRanged] Bonus to hit with ranged weapons, e.g. from the Archery fighting style.
 	 */
-	static getWeaponAttack ({item, abilityMods, pb, weaponProfs, monkEdition = null, bonusToHitRanged = 0}) {
+	static getWeaponAttack ({item, abilityMods, pb, weaponProfs, monkEdition = null, bonusToHitRanged = 0, fnGetBonusDamage = null}) {
 		const props = this.getItemProperties(item);
 		const isRanged = this.getItemTypeAbv(item) === Parser.ITM_TYP_ABV__RANGED_WEAPON;
 		const isDexAllowed = props.includes("F") || (monkEdition && this.isMonkWeapon(item, {edition: monkEdition}));
@@ -865,20 +865,26 @@ export class CharBuilderUtil {
 			|| weaponProfs.has(`${nameLower}s`)
 			|| this._isProficientByProperty({item, props, weaponProfs});
 
+		const ability = abilityMod === strMod && !isRanged ? "str" : "dex";
+
 		const bonusWeapon = Number(item.bonusWeapon) || 0;
 		const toHit = abilityMod + (isProficient ? pb : 0) + bonusWeapon + (Number(item.bonusWeaponAttack) || 0) + (isRanged ? bonusToHitRanged : 0);
-		const dmgBonus = abilityMod + bonusWeapon + (Number(item.bonusWeaponDamage) || 0);
+		const dmgBonusBase = abilityMod + bonusWeapon + (Number(item.bonusWeaponDamage) || 0);
+		// E.g. Rage, or the Dueling fighting style (which only applies when wielded in one hand)
+		const dmgBonus = dmgBonusBase + (fnGetBonusDamage?.({ability, isRanged, isVersatileLine: false}) || 0);
+		const dmgBonusVersatile = dmgBonusBase + (fnGetBonusDamage?.({ability, isRanged, isVersatileLine: true}) || 0);
 		const dmg2 = item.dmg2 && props.includes("V") ? item.dmg2 : null;
 
 		return {
 			toHit,
 			isProficient,
 			abilityMod,
+			ability,
 			damage: item.dmg1 ? this._getDamageText(item.dmg1, dmgBonus) : null,
-			damageVersatile: dmg2 ? this._getDamageText(dmg2, dmgBonus) : null,
+			damageVersatile: dmg2 ? this._getDamageText(dmg2, dmgBonusVersatile) : null,
 			damageType: item.dmgType || null,
 			damageRoll: item.dmg1 ? this._getDamageText(item.dmg1, dmgBonus, {isRoll: true}) : null,
-			damageVersatileRoll: dmg2 ? this._getDamageText(dmg2, dmgBonus, {isRoll: true}) : null,
+			damageVersatileRoll: dmg2 ? this._getDamageText(dmg2, dmgBonusVersatile, {isRoll: true}) : null,
 		};
 	}
 
@@ -886,19 +892,20 @@ export class CharBuilderUtil {
 	 * An unarmed strike: 1 + STR damage, or a Monk's Martial Arts die + STR or DEX.
 	 * @param [monk] `{level, edition}` of the character's Monk class, if any.
 	 */
-	static getUnarmedStrike ({abilityMods, pb, monk = null}) {
+	static getUnarmedStrike ({abilityMods, pb, monk = null, bonusDamageStr = 0}) {
 		const strMod = abilityMods.str || 0;
 		if (!monk) {
-			const dmg = Math.max(1, 1 + strMod);
+			const dmg = Math.max(1, 1 + strMod + bonusDamageStr);
 			return {toHit: strMod + pb, abilityMod: strMod, damage: `${dmg}`, damageRoll: null};
 		}
 		const abilityMod = Math.max(strMod, abilityMods.dex || 0);
+		const dmgBonus = abilityMod + (abilityMod === strMod ? bonusDamageStr : 0);
 		const die = `1d${this.getMartialArtsDie(monk)}`;
 		return {
 			toHit: abilityMod + pb,
 			abilityMod,
-			damage: this._getDamageText(die, abilityMod),
-			damageRoll: this._getDamageText(die, abilityMod, {isRoll: true}),
+			damage: this._getDamageText(die, dmgBonus),
+			damageRoll: this._getDamageText(die, dmgBonus, {isRoll: true}),
 		};
 	}
 

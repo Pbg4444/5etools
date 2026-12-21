@@ -18,6 +18,14 @@
 			border-color: #e53935;
 		}
 
+		.ve-charsheet__effect--active {
+			border-left-color: #e53935;
+		}
+
+		.ve-charsheet__effect-on {
+			color: #ef5350;
+		}
+
 		.ve-charbuilder-home {
 			// Not the colour of links (the whole card is one)
 			&__name {
