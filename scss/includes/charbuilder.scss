@@ -15,6 +15,16 @@
 		display: none !important;
 	}
 
+	// The stat generator's tab panel (its side tabs are replaced by the "Mode" dropdown): no border or background of its
+	//  own, so the page background (and its pattern, in night mode) shows through, and no scrollbar of its own (the step
+	//  scrolls instead)
+	.ve-charbuilder__wrp-statgen.ve-statgen .ve-ui-tab-side__wrp-tab {
+		height: auto !important;
+		overflow: visible !important;
+		border-color: transparent;
+		background: transparent;
+	}
+
 	// Choices made before the character was opened (see "Force Edit")
 	.ve-charbuilder--locked,
 	.ve-statgen--locked {
