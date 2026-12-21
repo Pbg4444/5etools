@@ -46,6 +46,11 @@ export class CharBuilderIcon {
 		return ele;
 	}
 
+	/** Show the menu to change a character's icon (upload, URL, or remove), e.g. from another menu. */
+	static async pShowMenu (evt, {icon, pFnSetIcon}) {
+		return this._pShowMenu(evt, {icon, pFnSetIcon});
+	}
+
 	static async _pShowMenu (evt, {icon, pFnSetIcon}) {
 		this._MENU ||= ContextUtil.getMenu([
 			new ContextUtil.Action(`<span class="fas fa-upload ve-mr-2 ve-charbuilder__ctx-icon"></span>Upload Image\u2026`, async (evt, {userData}) => {

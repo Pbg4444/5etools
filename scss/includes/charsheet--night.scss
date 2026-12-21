@@ -24,6 +24,12 @@
 				border-color: vars--night.$rgb-border-grey--night;
 				background-color: vars--night.$rgb-bg--alt-night;
 			}
+
+			&__card:hover,
+			&__card:focus-within {
+				border-color: #5b9bd5;
+				background-color: #3d4249;
+			}
 		}
 
 		.ve-charsheet {

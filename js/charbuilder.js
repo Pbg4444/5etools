@@ -311,9 +311,7 @@ class CharBuilderPage {
 		const name = meta.name || slot.name || "Unnamed Character";
 		const urlSheet = CharBuilderStore.getSheetUrl(slot.id);
 
-		const btnSheet = veT`<a class="ve-btn ve-btn-primary ve-btn-sm" href="${urlSheet}" title="Open the character sheet"><span class="fas fa-scroll ve-mr-1"></span>Sheet</a>`;
-
-		const btnMore = veT`<button class="ve-btn ve-btn-default ve-btn-sm" title="More actions"><span class="fas fa-ellipsis-vertical"></span></button>`
+		const btnMore = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-charbuilder-home__btn-more" title="More actions"><span class="fas fa-ellipsis-vertical"></span></button>`
 			.vee.onn("click", evt => {
 				const menu = ContextUtil.getMenu([
 					new ContextUtil.Action("Open in Builder", async () => {
@@ -321,6 +319,10 @@ class CharBuilderPage {
 						this._doShowWizard(CHARBUILDER_STEP_CLASS);
 					}),
 					null,
+					new ContextUtil.Action("Change Icon\u2026", evtAction => CharBuilderIcon.pShowMenu(evtAction || evt, {
+						icon: meta.icon,
+						pFnSetIcon: icon => this._pDoSetCharacterIcon(slot.id, icon),
+					})),
 					new ContextUtil.Action("Duplicate", async () => {
 						await this._pDoCreateCharacter({data: MiscUtil.copyFast(slot.data), name: `${name} (Copy)`});
 						this._render_home();
@@ -348,18 +350,19 @@ class CharBuilderPage {
 
 		const subParts = [meta.raceName, meta.backgroundName].filter(Boolean);
 
+		// The whole card opens the character sheet (its name is a link stretched over the card), apart from the "more" button
 		veT`<div class="ve-flex-col ve-charbuilder-home__card ${meta.isDeceased ? "ve-charbuilder-home__card--deceased" : ""}">
 			<div class="ve-flex-v-center ve-min-w-0">
-				${CharBuilderIcon.getAvatar({icon: meta.icon, name, clazz: "ve-charbuilder-home__avatar ve-mr-2 ve-no-shrink", pFnSetIcon: icon => this._pDoSetCharacterIcon(slot.id, icon)})}
+				${CharBuilderIcon.getAvatar({icon: meta.icon, name, clazz: "ve-charbuilder-home__avatar ve-mr-2 ve-no-shrink"})}
 				<div class="ve-flex-col ve-min-w-0">
-					<a class="ve-bold ve-charbuilder-home__name ve-overflow-ellipsis" href="${urlSheet}" title="${name.qq()}">${name.qq()}</a>
+					<a class="ve-bold ve-charbuilder-home__name ve-overflow-ellipsis" href="${urlSheet}" title="Open the character sheet of ${name.qq()}">${name.qq()}</a>
 					<div class="ve-small ve-overflow-ellipsis">${meta.level ? `Level ${meta.level} ${meta.classesText.qq()}` : `<i class="ve-muted">No class yet</i>`}</div>
 					<div class="ve-small ve-muted ve-overflow-ellipsis">${subParts.length ? subParts.join(" \u00B7 ").qq() : "&nbsp;"}</div>
 				</div>
 			</div>
 			<div class="ve-flex-v-center ve-mt-2">
 				${meta.isDeceased ? `<span class="ve-charbuilder-sheet__deceased ve-small ve-mr-auto">Deceased</span>` : `<span class="ve-muted ve-small ve-mr-auto" title="Last edited">${slot.lastModified ? new Date(slot.lastModified).toLocaleDateString() : ""}</span>`}
-				<div class="ve-btn-group">${btnSheet}${btnMore}</div>
+				${btnMore}
 			</div>
 		</div>`.vee.appendTo(wrpCards);
 	}
