@@ -385,14 +385,6 @@
 			gap: 4px;
 		}
 
-		&__box-subtitle {
-			font-weight: bold;
-			font-size: 0.85em;
-			text-transform: uppercase;
-			color: vars.$rgb-font--muted;
-			margin: 4px 0 2px;
-		}
-
 		&__row {
 			min-height: 24px;
 			padding: 1px 0;
@@ -412,14 +404,6 @@
 		&__skill-abil {
 			width: 30px;
 			flex-shrink: 0;
-		}
-
-		&__passive {
-			min-width: 32px;
-			text-align: center;
-			font-weight: bold;
-			border: 1px solid vars.$rgb-border-grey;
-			border-radius: 4px;
 		}
 
 		&__btn-prof {

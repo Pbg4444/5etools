@@ -171,7 +171,6 @@ export class CharSheetUi {
 			<div class="ve-charsheet__body">
 				<div class="ve-flex-col ve-charsheet__col-side">
 					${this._render_getSaves(s)}
-					${this._render_getSenses(s)}
 					${this._render_getProficiencies(s)}
 				</div>
 				<div class="ve-flex-col ve-charsheet__col-skills">
@@ -600,20 +599,6 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	_render_getSenses (s) {
-		const rows = [
-			["Passive Perception", s.passivePerception],
-			["Passive Investigation", s.passiveInvestigation],
-			["Passive Insight", s.passiveInsight],
-		];
-
-		return veT`<div class="ve-flex-col ve-charsheet__box">
-			<div class="ve-charsheet__box-title">Senses</div>
-			${rows.map(([lbl, val]) => `<div class="ve-flex-v-center ve-charsheet__row"><div class="ve-charsheet__passive ve-mr-2">${val}</div><div>${lbl}</div></div>`).join("")}
-			${s.darkvision ? `<div class="ve-small ve-mt-1">Darkvision ${s.darkvision} ft.</div>` : ""}
-		</div>`;
-	}
-
 	_render_getProficiencies (s) {
 		const p = s.proficiencies;
 		const parts = [
@@ -636,7 +621,7 @@ export class CharSheetUi {
 			<div class="ve-charsheet__box-title">Proficiencies &amp; Training</div>
 			${parts.map(([k, arr]) => `<div class="ve-mb-1"><b>${k}:</b> ${arr.length ? arr.join(", ") : `<span class="ve-muted">\u2014</span>`}</div>`).join("")}
 			${eleOther}
-			${defenses.length ? `<div class="ve-charsheet__box-subtitle">Defenses</div>${defenses.join("")}` : ""}
+			${defenses.join("")}
 		</div>`;
 	}
 
@@ -799,7 +784,6 @@ export class CharSheetUi {
 		return veT`<div class="ve-flex-col ve-charsheet__tab-skills">
 			${this._render_getSaves(s)}
 			${this._render_getSkills(s)}
-			${this._render_getSenses(s)}
 			${this._render_getProficiencies(s)}
 		</div>`;
 	}
