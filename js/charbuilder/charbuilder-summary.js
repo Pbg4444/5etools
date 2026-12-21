@@ -124,13 +124,13 @@ export class CharBuilderSummary {
 			if (profs.toolProficiencies?.length) out.push({...base, key: `${keyBase}__tool`, type: CharBuilderUtil.PROF_TYPE_TOOL, blocks: profs.toolProficiencies});
 		});
 
-		pushEntityProfs({keyBase: `race_${this._getEntityKey(this._parent.race)}`, label: `Species: ${this._parent.race?.name}`, ent: this._parent.race, group: this.constructor.PROF_GROUP_SPECIES});
+		pushEntityProfs({keyBase: `race_${this._getEntityKey(this._parent.race)}`, label: `Species: ${CharBuilderUtil.getEntityDisplayName(this._parent.race)}`, ent: this._parent.race, group: this.constructor.PROF_GROUP_SPECIES});
 
 		// Under the 2024 rules, languages are granted during character creation rather than by species
 		if (this._isModernLanguageRules()) {
 			out.push({key: "rules__language", label: "Character Creation", type: CharBuilderUtil.PROF_TYPE_LANGUAGE, blocks: [{common: true, anyStandard: 2}], group: this.constructor.PROF_GROUP_SPECIES, classIx: null});
 		}
-		pushEntityProfs({keyBase: `background_${this._getEntityKey(this._parent.background)}`, label: `Background: ${this._parent.background?.name}`, ent: this._parent.background, group: this.constructor.PROF_GROUP_BACKGROUND});
+		pushEntityProfs({keyBase: `background_${this._getEntityKey(this._parent.background)}`, label: `Background: ${CharBuilderUtil.getEntityDisplayName(this._parent.background)}`, ent: this._parent.background, group: this.constructor.PROF_GROUP_BACKGROUND});
 
 		this.getFeats().forEach(({feat, ix, origin, classIx}) => {
 			pushEntityProfs({keyBase: `feat_${ix}_${this._getEntityKey(feat)}`, label: `Feat: ${feat.name}`, ent: feat, group: this.constructor._getFeatProfGroup(origin), classIx});
@@ -799,7 +799,8 @@ export class CharBuilderSummary {
 		return [...out];
 	}
 
-	static getFeatureKey ({name, origin}) { return `${origin}__${name}`.toLowerCase(); }
+	/** @param [keyName] The name the key uses, if not the one shown (e.g. a feat version's: "Magic Initiate; Wizard"). */
+	static getFeatureKey ({name, keyName, origin}) { return `${origin}__${keyName ?? name}`.toLowerCase(); }
 
 	static CATEGORY_FEAT = "Feat";
 	static CATEGORY_OTHER = "Other";
@@ -918,7 +919,7 @@ export class CharBuilderSummary {
 
 	/**
 	 * The spells the species, background, and feats grant, which the character has at their level.
-	 * @return {Array<{label: string, name: string, ability: ?string, dc: ?number, attack: ?number, spells: Array<{sp: object, usage: string}>}>}
+	 * @return {Array<{label: string, name: string, ability: ?string, dc: ?number, attack: ?number, spells: Array<{sp: object, usage: string, type: string, recharge: ?string, uses: ?string}>}>}
 	 */
 	_getGrantedSpellsSummary ({level, pb, mods}) {
 		return this.grantedSpells.getSources()
@@ -928,7 +929,7 @@ export class CharBuilderSummary {
 					.filter(grant => grant.isAvailable)
 					.flatMap(grant => {
 						const usage = CharBuilderGrantedSpells.getUsageText({...grant, pb});
-						return grant.spells.map(sp => ({sp, usage}));
+						return grant.spells.map(sp => ({sp, usage, type: grant.type, recharge: grant.recharge, uses: grant.uses}));
 					})
 					.sort((a, b) => SortUtil.ascSort(a.sp.level, b.sp.level) || SortUtil.ascSortLower(a.sp.name, b.sp.name));
 				if (!spells.length) return null;
@@ -943,6 +944,19 @@ export class CharBuilderSummary {
 				};
 			})
 			.filter(Boolean);
+	}
+
+	/**
+	 * Resistances etc. which a species offers a choice of (e.g. a Tiefling's `{choose: {from: [...]}}`), as text the
+	 *  5etools parser can show; others as they are.
+	 */
+	static _getImmResDisplayable (values) {
+		if (!values?.length) return null;
+		return values.map(it => {
+			if (!it?.choose?.from?.length) return it;
+			const cnt = it.choose.count || 1;
+			return {special: `${cnt === 1 ? "one" : cnt} of ${it.choose.from.joinConjunct(", ", " or ")} (your choice)`};
+		});
 	}
 
 	getSummary () {
@@ -1012,7 +1026,8 @@ export class CharBuilderSummary {
 		const spellcasting = metas
 			.map(meta => {
 				const spellMeta = CharBuilderUtil.getClassSpellcastingMeta({...meta, abilityMods: mods});
-				if (!spellMeta) return null;
+				// (Until a chosen spellcasting ability, e.g. a Spellcaster Sidekick's, is chosen in the Spells step)
+				if (!spellMeta?.ability) return null;
 				const abilityMod = mods[spellMeta.ability] || 0;
 				return {
 					cls: meta.cls,
@@ -1060,7 +1075,7 @@ export class CharBuilderSummary {
 			}),
 			...this._getRaceTraits(race).map(({name, entity}) => ({name, origin: "Species", level: null, entity})),
 			...this._getBackgroundFeatures(background).map(({name, entity}) => ({name, origin: "Background", level: null, entity})),
-			...feats.map(({feat, category}) => ({name: feat.name, origin: category || this.constructor.CATEGORY_FEAT, level: null, entity: feat})),
+			...feats.map(({feat, category}) => ({name: CharBuilderUtil.getEntityDisplayName(feat), keyName: feat.name, origin: category || this.constructor.CATEGORY_FEAT, level: null, entity: feat})),
 		];
 		const optProgMetas = metas.flatMap(meta => CharBuilderUtil.getOptionalFeatureProgressions(meta).map(prog => ({meta, prog})));
 		const featuresRemoved = st.featuresRemoved || {};
@@ -1120,9 +1135,9 @@ export class CharBuilderSummary {
 			initiative: initiativeBonus,
 			speedWalk,
 			darkvision: race?.darkvision || null,
-			resist: race?.resist || null,
-			immune: race?.immune || null,
-			conditionImmune: race?.conditionImmune || null,
+			resist: this.constructor._getImmResDisplayable(race?.resist),
+			immune: this.constructor._getImmResDisplayable(race?.immune),
+			conditionImmune: this.constructor._getImmResDisplayable(race?.conditionImmune),
 
 			proficiencies: profs,
 			features,

@@ -1,3 +1,5 @@
+import {CharBuilderUtil} from "./charbuilder-util.js";
+
 /**
  * Spells granted by the species, the background, and feats (their `additionalSpells`): spells which are always had,
  * spells to choose (e.g. a cantrip from the Wizard spell list), and the ability they are cast with.
@@ -51,7 +53,7 @@ export class CharBuilderGrantedSpells {
 	}
 
 	/** E.g. "Magic Initiate (Wizard)" for the "Magic Initiate; Wizard" version. */
-	static _getDisplayName (ent) { return ent.name.replace(/^(.+?); (.+)$/, "$1 ($2)"); }
+	static _getDisplayName (ent) { return CharBuilderUtil.getEntityDisplayName(ent); }
 
 	_getSaved (key) { return this._ui.state.grantedSpells?.[key] || {}; }
 

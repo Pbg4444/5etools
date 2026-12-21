@@ -95,6 +95,8 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		if (msgGranted) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: msgGranted};
 
 		const casters = this._getCasterMetas();
+		const casterNoAbility = casters.find(meta => !meta.spellMeta.ability);
+		if (casterNoAbility) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: `Choose the spellcasting ability for your ${casterNoAbility.cls.name}.`};
 		// Nothing to choose for characters who can't cast spells
 		if (!casters.length) {
 			if (this._granted.getSources().length) return {status: CHARBUILDER_STATUS_COMPLETE};
@@ -264,17 +266,40 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		</div>`.vee.appendTo(wrp);
 	}
 
+	/** For a class whose spellcasting ability is chosen (e.g. a Spellcaster Sidekick's, by its role). */
+	_render_caster_getSelAbility (meta) {
+		if (!CharBuilderUtil.isSpellcastingAbilityChosen(meta)) return null;
+		const sel = CharBuilderStepBase.getSelSearchable({
+			values: ["int", "wis", "cha"],
+			value: meta.spellcastingAbility,
+			fnDisplay: ab => Parser.attAbvToFull(ab),
+			nullDisplay: "(Choose)",
+			fnChange: ab => {
+				this._state.classes = this._state.classes.map(it => it.id === meta.id ? {...it, spellcastingAbility: ab} : it);
+				this._parent.doRenderActiveStep();
+			},
+			clazz: "ve-charbuilder__sel-granted",
+		});
+		return veT`<div class="ve-flex-v-center ve-flex-wrap ve-mb-1"><span class="ve-bold ve-mr-2 ve-no-wrap">Spellcasting Ability:</span>${sel}<span class="ve-small ve-muted ve-ml-2">e.g. by a sidekick's role</span></div>`;
+	}
+
 	_render_caster ({wrp, meta, summ}) {
 		const {cls, sc, spellMeta} = meta;
 		const key = this._parent.summary.getSpellClassKey(cls);
 		const target = this.constructor._getSpellTarget(spellMeta);
 		const castingSumm = summ.spellcasting.find(it => it.cls === cls);
 
-		const allSpells = this._parent.summary.getClassSpellList(cls, sc)
-			.filter(sp => sp.level <= spellMeta.maxSpellLevel)
-			.sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSortLower(a.name, b.name) || SortUtil.ascSortLower(a.source, b.source));
-
 		const selected = new Set(this._state.spells?.[key] || []);
+
+		const spellsAvailable = this._parent.summary.getClassSpellList(cls, sc)
+			.filter(sp => sp.level <= spellMeta.maxSpellLevel);
+		// Spells chosen before which are no longer available (e.g. after lowering the class's level, or changing its
+		//  subclass) are still listed, so that they can be unticked
+		const uidsAvailable = new Set(spellsAvailable.map(sp => this._parent.constructor.getUid(sp)));
+		const spellsUnavailable = this._parent.summary.getChosenSpells(cls).filter(sp => !uidsAvailable.has(this._parent.constructor.getUid(sp)));
+		const setUnavailable = new Set(spellsUnavailable);
+		const allSpells = [...spellsAvailable, ...spellsUnavailable]
+			.sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSortLower(a.name, b.name) || SortUtil.ascSortLower(a.source, b.source));
 		const isSpellbook = spellMeta.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK;
 		const getUidsPrepared = () => this._parent.summary.getPreparedSpellUids(cls, spellMeta.prepareMode);
 
@@ -301,7 +326,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			rowMetas.forEach(({sp, uid, cb, btnPrepare}) => {
 				if (!btnPrepare) return;
 				const isPrepared = uidsPrepared.has(uid);
-				btnPrepare.vee.toggle(cb.checked && sp.level > 0);
+				btnPrepare.vee.toggle(cb.checked && sp.level > 0 && !setUnavailable.has(sp));
 				btnPrepare.vee.toggleClass("ve-btn-primary", isPrepared).vee.toggleClass("ve-btn-default", !isPrepared);
 				btnPrepare.vee.txt(isPrepared ? "Prepared" : "Prepare");
 				btnPrepare.title = isPrepared ? "Prepared; click to unprepare" : "Not prepared; click to prepare";
@@ -366,9 +391,11 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 					})
 				: null;
 
+			const isUnavailable = setUnavailable.has(sp);
 			const markers = [
 				sp.meta?.ritual ? `<span class="ve-muted ve-small" title="Ritual">(R)</span>` : "",
 				sp.duration?.some(d => d.concentration) ? `<span class="ve-muted ve-small" title="Concentration">(C)</span>` : "",
+				isUnavailable ? `<span class="ve-small text-danger" title="${sp.level > spellMeta.maxSpellLevel ? `Above the highest spell level this class can cast (${Parser.getOrdinalForm(spellMeta.maxSpellLevel)})` : "Not on this class's spell list"}; untick it to remove it">(unavailable)</span>` : "",
 			].filter(Boolean).join(" ");
 
 			const row = veT`<label class="ve-flex-v-center ve-charbuilder__spell-row ve-py-1">
@@ -440,12 +467,13 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			key: `class__${key}`,
 			htmlTitle: `${cls.name}${sc ? ` (${sc.shortName || sc.name})` : ""}`,
 			htmlMeta: `<div class="ve-small">
-				<b>Ability:</b> ${Parser.attAbvToFull(spellMeta.ability)}
+				<b>Ability:</b> ${spellMeta.ability ? Parser.attAbvToFull(spellMeta.ability) : "\u2014"}
 				<span class="ve-muted">|</span> <b>Save DC:</b> ${castingSumm?.dc ?? "\u2014"}
 				<span class="ve-muted">|</span> <b>Attack:</b> ${castingSumm ? CharBuilderUtil.getSignedNumber(castingSumm.attack) : "\u2014"}
 			</div>`,
 			isOpenDefault: true,
 			body: [
+				this._render_caster_getSelAbility(meta),
 				dispCounts,
 				spellMeta.prepareMode && spellMeta.maxSpellLevel > 0
 					? veT`<div class="ve-small ve-muted ve-italic">${isSpellbook ? "Choose the spells in your spellbook, and which of them you have prepared." : "These are your prepared spells."} You can change your prepared spells after a Long Rest, here or with <b>Prepare</b> on the character sheet's Spells tab.</div>`

@@ -374,7 +374,15 @@ export class CharBuilderFoundry {
 		};
 	}
 
-	static _getSpellDoc ({sp, cls, sc, isPact}) {
+	/**
+	 * @param sp
+	 * @param cls
+	 * @param sc
+	 * @param isPact
+	 * @param [isPrepared] False for a spell in a Wizard's spellbook which isn't prepared.
+	 * @param [preparation] For a spell a species, background, or feat grants: `{mode, uses?, ability?}`.
+	 */
+	static _getSpellDoc ({sp, cls, sc, isPact, isPrepared = true, preparation = null}) {
 		const time = sp.time?.[0];
 		const activationType = time?.unit === "bonus" ? "bonus" : time?.unit || "action";
 
@@ -438,11 +446,28 @@ export class CharBuilderFoundry {
 				damage: {parts: damageParts, versatile: ""},
 				save: sp.savingThrow?.length ? {ability: sp.savingThrow[0].slice(0, 3).toLowerCase(), dc: null, scaling: "spell"} : {ability: "", dc: null, scaling: "spell"},
 				scaling: sp.level === 0 && damageParts.length ? {mode: "cantrip", formula: ""} : {mode: "none", formula: ""},
-				preparation: {mode: isPact ? "pact" : "prepared", prepared: true},
+				preparation: preparation
+					? {mode: preparation.mode, prepared: true}
+					: {mode: isPact ? "pact" : "prepared", prepared: isPrepared || sp.level === 0},
+				...(preparation?.uses ? {uses: preparation.uses} : {}),
+				...(preparation?.ability ? {ability: preparation.ability} : {}),
 				sourceClass: this.getIdentifier(cls?.name),
 			},
 			flags: this._getFlags(sp),
 		};
+	}
+
+	/** How a spell a species, background, or feat grants is cast, as a dnd5e spell's preparation (and uses). */
+	static _getGrantedPreparation ({type, recharge, uses, pb, ability}) {
+		const out = {mode: type === "innate" ? "innate" : "always", ability: ability || null};
+		if (recharge === "will") out.mode = "atwill";
+		else if (recharge === "ritual") out.mode = "ritual";
+		else if (["daily", "rest", "resource", "limited"].includes(recharge)) {
+			out.mode = "innate";
+			const max = uses === "pb" ? pb : Number(`${uses || 1}`.replace(/e$/, "")) || 1;
+			out.uses = {value: max, max: `${max}`, per: recharge === "rest" ? "sr" : recharge === "daily" ? "day" : "lr"};
+		}
+		return out;
 	}
 
 	static _getFeatureDoc ({name, entity, typeValue, requirements = ""}) {
@@ -566,7 +591,16 @@ export class CharBuilderFoundry {
 		// region Spells
 		s.spellcasting.forEach(caster => {
 			const isPact = CharBuilderUtil.getCasterProgression({cls: caster.cls, sc: caster.sc}) === "pact";
-			caster.spells.forEach(sp => items.push(this._getSpellDoc({sp, cls: caster.cls, sc: caster.sc, isPact})));
+			caster.spells.forEach(sp => {
+				const isPrepared = !caster.uidsPrepared || caster.uidsPrepared.has(ui.constructor.getUid(sp));
+				items.push(this._getSpellDoc({sp, cls: caster.cls, sc: caster.sc, isPact, isPrepared}));
+			});
+		});
+		// Spells from the species, background, and feats
+		s.grantedSpells.forEach(gs => {
+			gs.spells.forEach(({sp, type, recharge, uses}) => {
+				items.push(this._getSpellDoc({sp, preparation: this._getGrantedPreparation({type, recharge, uses, pb: s.pb, ability: gs.ability})}));
+			});
 		});
 		// endregion
 

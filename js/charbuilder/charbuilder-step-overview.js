@@ -80,7 +80,7 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 			[UrlUtil.PG_BACKGROUNDS]: "background",
 			[UrlUtil.PG_CLASSES]: "class",
 		}[page];
-		return Renderer.get().render(`{@${tag} ${ent.name}|${ent.source}}`);
+		return Renderer.get().render(`{@${tag} ${ent.name}|${ent.source}|${CharBuilderUtil.getEntityDisplayName(ent)}}`);
 	}
 
 	_render_getHeader (s) {

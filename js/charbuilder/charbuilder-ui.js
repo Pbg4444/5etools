@@ -236,6 +236,8 @@ export class CharBuilderUi extends BaseComponent {
 					ix,
 					hpMode: meta.hpMode || CharBuilderUtil.HP_MODE_AVERAGE,
 					hpByLevel: meta.hpByLevel || null,
+					// For a class whose spellcasting ability is chosen (e.g. a Spellcaster Sidekick's, by its role)
+					spellcastingAbility: meta.spellcastingAbility || null,
 				};
 			})
 			.filter(Boolean);
@@ -272,8 +274,8 @@ export class CharBuilderUi extends BaseComponent {
 			name: st.name?.trim() || null,
 			level: CharBuilderUtil.getTotalLevel(classes),
 			classesText: classes.map(({cls, sc, level}) => `${cls.name}${sc ? ` (${sc.shortName || sc.name})` : ""} ${level}`).join(" / "),
-			raceName: race?.name || null,
-			backgroundName: background?.name || null,
+			raceName: race ? CharBuilderUtil.getEntityDisplayName(race) : null,
+			backgroundName: background ? CharBuilderUtil.getEntityDisplayName(background) : null,
 			isDeceased: !!st.isDeceased,
 			icon: st.icon || null,
 		};

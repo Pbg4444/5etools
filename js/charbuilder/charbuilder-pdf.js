@@ -321,15 +321,30 @@ export class CharBuilderPdf {
 		}
 	}
 
+	/**
+	 * Class spells, then those the species, background, and feats grant.
+	 * @return {Array<Array<{sp: object, note: string, isGranted: boolean, isPrepared: boolean}>>} By spell level.
+	 */
 	static _getSpellsByLevel (s) {
 		const out = [...new Array(10)].map(() => []);
 		const seen = new Set();
+		const getKey = sp => `${sp.name}|${sp.source}`.toLowerCase();
 		s.spellcasting.forEach(sc => {
 			sc.spells.forEach(sp => {
-				const key = `${sp.name}|${sp.source}`.toLowerCase();
+				const key = getKey(sp);
 				if (seen.has(key)) return;
 				seen.add(key);
-				out[sp.level]?.push({sp, sc});
+				// (A spell in a Wizard's spellbook may not be prepared)
+				const isPrepared = sp.level === 0 || !sc.uidsPrepared || sc.uidsPrepared.has(key);
+				out[sp.level]?.push({sp, note: sc.cls.name, isGranted: false, isPrepared});
+			});
+		});
+		s.grantedSpells.forEach(gs => {
+			gs.spells.forEach(({sp, usage}) => {
+				const key = getKey(sp);
+				if (seen.has(key)) return;
+				seen.add(key);
+				out[sp.level]?.push({sp, note: `${gs.name}, ${usage}`, isGranted: true, isPrepared: true});
 			});
 		});
 		return out;
@@ -372,9 +387,9 @@ export class CharBuilderPdf {
 			"CharacterName": s.name,
 			"CharacterName 2": s.name,
 			"ClassLevel": this._getClassLevelText(s),
-			"Background": s.background?.name || "",
+			"Background": CharBuilderUtil.getEntityDisplayName(s.background),
 			"PlayerName": s.playerName,
-			"Race ": s.race?.name || "",
+			"Race ": CharBuilderUtil.getEntityDisplayName(s.race),
 			"Alignment": s.alignment ? CharBuilderUtil.getAlignmentDisplay(s.alignment) : "",
 			"XP": s.xp ? `${s.xp}` : "",
 			"Inspiration": s.play.isInspired ? "Yes" : "",
@@ -470,8 +485,8 @@ export class CharBuilderPdf {
 			const spells = spellsByLevel[lvl];
 			lines.forEach((line, i) => {
 				const meta = spells[i];
-				text[line.field] = meta ? meta.sp.name : "";
-				if (line.cb) checks[line.cb] = !!meta;
+				text[line.field] = meta ? `${meta.sp.name}${meta.isGranted ? ` (${meta.note})` : ""}` : "";
+				if (line.cb) checks[line.cb] = !!meta?.isPrepared;
 			});
 			if (spells.length > lines.length) overflow.push(...spells.slice(lines.length).map(it => it.sp.name));
 		});
@@ -493,9 +508,9 @@ export class CharBuilderPdf {
 
 		Object.assign(text, {
 			"Text1": s.name,
-			"Text6": s.background?.name || "",
+			"Text6": CharBuilderUtil.getEntityDisplayName(s.background),
 			"Text7": isMulti ? s.classes.map(({cls, level}) => `${cls.name} ${level}`).join(" / ") : (s.classes[0]?.cls.name || ""),
-			"Text8": s.race?.name || "",
+			"Text8": CharBuilderUtil.getEntityDisplayName(s.race),
 			"Text9": s.classes.filter(it => it.sc).map(({sc}) => sc.shortName || sc.name).join(" / "),
 			"Text11": `${s.totalLevel}`,
 			"Text12": s.xp ? `${s.xp}` : "",
@@ -591,7 +606,7 @@ export class CharBuilderPdf {
 			text[row.name] = sp ? sp.name : "";
 			text[row.time] = sp ? this._getSpellTime(sp) : "";
 			text[row.range] = sp ? this._getSpellRange(sp) : "";
-			text[row.notes] = sp && s.spellcasting.length > 1 ? meta.sc.cls.name : "";
+			text[row.notes] = sp && (s.spellcasting.length > 1 || meta.isGranted) ? meta.note : "";
 			checks[row.cbConcentration] = !!sp?.duration?.some(it => it.concentration);
 			checks[row.cbRitual] = !!sp?.meta?.ritual;
 			checks[row.cbMaterial] = !!sp?.components?.m;

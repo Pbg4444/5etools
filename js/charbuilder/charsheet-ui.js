@@ -247,8 +247,8 @@ export class CharSheetUi {
 			});
 
 		const metaParts = [
-			s.race ? `<span title="Species">${Renderer.get().render(`{@race ${s.race.name}|${s.race.source}}`)}</span>` : null,
-			s.background ? `<span title="Background">${Renderer.get().render(`{@background ${s.background.name}|${s.background.source}}`)}</span>` : null,
+			s.race ? `<span title="Species">${Renderer.get().render(`{@race ${s.race.name}|${s.race.source}|${CharBuilderUtil.getEntityDisplayName(s.race)}}`)}</span>` : null,
+			s.background ? `<span title="Background">${Renderer.get().render(`{@background ${s.background.name}|${s.background.source}|${CharBuilderUtil.getEntityDisplayName(s.background)}}`)}</span>` : null,
 			s.alignment && !this._isEdit ? `<span title="Alignment">${CharBuilderUtil.getAlignmentDisplay(s.alignment)}</span>` : null,
 		].filter(Boolean);
 
@@ -478,10 +478,14 @@ export class CharSheetUi {
 				const tempNxt = Math.max(0, hp.temp - amount);
 				const remaining = amount - (hp.temp - tempNxt);
 				const currentNxt = Math.max(0, hp.current - remaining);
+				// Damage taken while at 0 hit points is a failed death saving throw
+				const isDamagedWhileDown = hp.current === 0 && remaining > 0;
 				this._ui.proxyAssignSimple("state", {
 					hpTemp: tempNxt,
 					hpCurrent: currentNxt >= hp.max ? null : currentNxt,
+					...(isDamagedWhileDown ? {deathSaveFailures: Math.min(3, (this._state.deathSaveFailures || 0) + 1)} : {}),
 				});
+				if (isDamagedWhileDown) JqueryUtil.doToast({type: "warning", content: "Damage at 0 hit points: one death saving throw failure (two for a critical hit)."});
 				if (remaining > 0 && currentNxt === 0 && remaining - hp.current >= hp.max) {
 					JqueryUtil.doToast({type: "danger", content: "The remaining damage equals or exceeds your hit point maximum: this is instant death!"});
 				}
@@ -1440,18 +1444,22 @@ export class CharSheetUi {
 	}
 
 	async _pDoLongRest () {
+		// The 2024 rules restore all hit dice; the 2014 rules, half
+		const metas = this._ui.getClassMetas();
+		const isAllHitDice = !!metas.length && metas.every(({cls}) => cls.edition === "one");
+
 		if (!await InputUiUtil.pGetUserBoolean({
 			title: "Long Rest",
-			htmlDescription: `<div>You regain all lost hit points, all spell slots, and half your total hit dice. Your exhaustion level is reduced by 1.<br>Take a long rest?</div>`,
+			htmlDescription: `<div>You regain all lost hit points, all spell slots, and ${isAllHitDice ? "all spent" : "half your total"} hit dice. Your exhaustion level is reduced by 1.<br>Take a long rest?</div>`,
 			textYes: "Long Rest",
 			textNo: "Cancel",
 		})) return;
 
 		const s = this._ui.summary.getSummary();
 
-		// Regain up to half of the character's total hit dice (minimum one), largest dice first
+		// Regain all spent hit dice, or up to half of the character's total (minimum one), largest dice first
 		const totalDice = s.hp.hitDicePools.map(it => it.total).sum();
-		let toRegain = Math.max(1, Math.floor(totalDice / 2));
+		let toRegain = isAllHitDice ? totalDice : Math.max(1, Math.floor(totalDice / 2));
 		const hitDiceSpent = {};
 		s.hp.hitDicePools.forEach(pool => {
 			const regained = Math.min(pool.spent, toRegain);

@@ -381,8 +381,20 @@ export class CharBuilderUtil {
 		return cls?.casterProgression || sc?.casterProgression || null;
 	}
 
-	static getSpellcastingAbility ({cls, sc}) {
-		return cls?.spellcastingAbility || sc?.spellcastingAbility || null;
+	/** E.g. "Elf (High Elf Lineage)" for the "Elf; High Elf Lineage" version of a species, or "Magic Initiate (Wizard)". */
+	static getEntityDisplayName (ent) {
+		if (!ent?.name) return "";
+		return ent.name.replace(/^(.+?); (.+)$/, "$1 ($2)");
+	}
+
+	/** @param [spellcastingAbility] The ability chosen, for a class without a fixed one (e.g. a Spellcaster Sidekick). */
+	static getSpellcastingAbility ({cls, sc, spellcastingAbility = null}) {
+		return cls?.spellcastingAbility || sc?.spellcastingAbility || spellcastingAbility || null;
+	}
+
+	/** Whether a class's spellcasting ability is chosen, rather than fixed (e.g. a Spellcaster Sidekick's, by its role). */
+	static isSpellcastingAbilityChosen ({cls, sc}) {
+		return !!this.getCasterProgression({cls, sc}) && !cls?.spellcastingAbility && !sc?.spellcastingAbility;
 	}
 
 	static _isModernEdition (ent) {
@@ -520,7 +532,7 @@ export class CharBuilderUtil {
 	/**
 	 * @return {?{ability: string, cntCantrips: number, cntKnown: ?number, cntPrepared: ?number, cntSpellbook: ?number, maxSpellLevel: number}}
 	 */
-	static getClassSpellcastingMeta ({cls, sc, level, abilityMods}) {
+	static getClassSpellcastingMeta ({cls, sc, level, abilityMods, spellcastingAbility = null}) {
 		const prog = this.getCasterProgression({cls, sc});
 		if (!prog) return null;
 
@@ -536,7 +548,7 @@ export class CharBuilderUtil {
 			: null;
 
 		return {
-			ability: this.getSpellcastingAbility({cls, sc}),
+			ability: this.getSpellcastingAbility({cls, sc, spellcastingAbility}),
 			cntCantrips,
 			cntKnown,
 			cntPrepared: cntPrepared ?? null,
