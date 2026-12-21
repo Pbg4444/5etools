@@ -16,12 +16,18 @@
 				background-color: vars--night.$rgb-bg--alt-night;
 			}
 
+			&__level-row--active {
+				background-color: rgb(255 255 255 / 6%);
+			}
+
 			&__footer,
 			&__section-head,
 			&__collapsible,
 			&__class-hp,
 			&__choice-head,
 			&__choice-row,
+			&__level-table,
+			&__level-row,
 			&__skill-row,
 			&__spell-row,
 			&__slot,

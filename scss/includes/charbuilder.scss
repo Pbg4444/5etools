@@ -38,6 +38,20 @@
 			min-width: 0;
 		}
 
+		// The character's icon, beside its name (a smaller version of the sheet's)
+		&__toolbar-avatar {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 30px;
+			height: 30px;
+			border-radius: 50%;
+			background-color: vars.$rgb-name-red;
+			color: #fff;
+			font-size: 15px;
+			font-weight: bold;
+		}
+
 		&__toolbar-btns {
 			flex: 1 0 auto;
 			gap: 6px;
@@ -93,6 +107,13 @@
 
 		&__icn-incomplete {
 			color: #d08a00;
+		}
+
+		// An option the character already has from elsewhere
+		&__icn-taken {
+			color: #e8740c;
+			font-size: 0.85em;
+			margin-left: 2px;
 		}
 
 		&__nav-btn.ve-active &__icn-complete,
@@ -237,6 +258,38 @@
 				background-color: vars.$rgb-stripe-grey;
 			}
 		}
+
+		// region Level table: one row per class level, with its features
+		&__level-table {
+			border-top: 1px solid vars.$rgb-border-grey;
+		}
+
+		&__level-row {
+			padding: 2px 4px;
+			border-bottom: 1px solid vars.$rgb-border-grey--muted;
+			font-weight: normal;
+			cursor: pointer;
+
+			&:hover {
+				background-color: vars.$rgb-stripe-grey;
+			}
+		}
+
+		&__level-row--active {
+			background-color: rgba(vars.$rgb-active-blue, 0.08);
+		}
+
+		&__level-row--disabled {
+			opacity: 0.55;
+			cursor: default;
+		}
+
+		&__level-num {
+			width: 2.5em;
+			text-align: center;
+			font-variant-numeric: tabular-nums;
+		}
+		// endregion
 
 		&__choice-row--disabled {
 			opacity: 0.55;

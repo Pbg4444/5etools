@@ -61,14 +61,12 @@ class CharSheetPage {
 			pFnOpenBuilder: stepId => this._pOpenBuilder(stepId),
 			pFnDelete: () => this._pDoDelete(),
 			history: this._history,
+			homeUrl: CharBuilderStore.getHomeUrl(),
 		});
 
 		wrpMain.vee.empty();
-		const wrpToolbar = veT`<div class="ve-flex-v-center ve-charsheet__toolbar ve-print__hidden">
-			<a class="ve-btn ve-btn-default ve-btn-xs" href="${CharBuilderStore.getHomeUrl()}" title="All characters"><span class="fas fa-users ve-mr-1"></span>Characters</a>
-		</div>`;
 		const wrpSheet = veT`<div class="ve-flex-col ve-w-100 ve-h-100 ve-min-h-0 ve-min-w-0"></div>`;
-		veT(wrpMain)`${wrpToolbar}${wrpSheet}`;
+		veT(wrpMain)`${wrpSheet}`;
 
 		this._sheet.render(wrpSheet);
 		this._sheet.setSaveStatus("saved", {lastSavedAt: this._lastSavedAt});

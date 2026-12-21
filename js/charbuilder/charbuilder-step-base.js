@@ -25,6 +25,65 @@ export class CharBuilderStepBase {
 		</div>`;
 	}
 
+	/**
+	 * A list of options to tick, e.g. Fighting Styles.
+	 * @param title
+	 * @param count The number of options to choose.
+	 * @param options Array of `{uid, html, source, isDisabled?, title?, htmlPost?}`; `htmlPost` follows the name (e.g. a
+	 *   mark for an option the character already has).
+	 * @param picks The UIDs chosen.
+	 * @param fnIsLocked `(uid) => boolean`; whether a pick was made before the character was opened.
+	 * @param fnSetPicks Called with the new UIDs.
+	 * @param [btnFilter]
+	 */
+	static getChoiceList ({title, count, options, picks, fnIsLocked, fnSetPicks, btnFilter = null}) {
+		const isFull = picks.length >= count;
+
+		const rows = options.map(opt => {
+			const isChecked = picks.includes(opt.uid);
+			const isLocked = isChecked && fnIsLocked(opt.uid);
+
+			const cb = veT`<input type="checkbox" class="ve-mr-2 ve-no-shrink">`;
+			cb.checked = isChecked;
+			// With one option to choose, ticking another swaps it in (unless the current one is locked)
+			const isSwap = count === 1 && !isChecked && picks.length === 1 && !fnIsLocked(picks[0]);
+			cb.disabled = isLocked || (!isChecked && ((isFull && !isSwap) || opt.isDisabled));
+
+			cb.vee.onn("change", () => {
+				if (cb.checked) {
+					fnSetPicks(isSwap ? [opt.uid] : [...picks, opt.uid].slice(0, count));
+					return;
+				}
+				fnSetPicks(picks.filter(uid => uid !== opt.uid));
+			});
+
+			const row = veT`<label class="ve-flex-v-center ve-mb-0 ve-charbuilder__choice-row ${cb.disabled && !isChecked ? "ve-charbuilder__choice-row--disabled" : ""}" ${opt.title ? `title="${opt.title.qq()}"` : ""}>
+				${cb}
+				<span class="ve-mr-auto ve-min-w-0">${opt.html}${opt.htmlPost || ""}</span>
+				${opt.source ? `<span class="ve-small ve-ml-2 ve-no-shrink ${Parser.sourceJsonToSourceClassname(opt.source)}" title="${Parser.sourceJsonToFull(opt.source).qq()}">${Parser.sourceJsonToAbv(opt.source)}</span>` : ""}
+			</label>`;
+			if (isLocked) this.doApplyLock(row, true);
+			// Names are links to the option's page; open them in a new tab, rather than leaving the builder
+			row.querySelectorAll("a[href]").forEach(a => {
+				a.target = "_blank";
+				a.rel = "noopener noreferrer";
+			});
+			return row;
+		});
+
+		const clsCount = picks.length >= count ? "ve-charbuilder__icn-complete" : "ve-charbuilder__icn-incomplete";
+
+		return veT`<div class="ve-flex-col ve-mb-2 ve-charbuilder__choice">
+			<div class="ve-flex-v-center ve-mb-1 ve-charbuilder__choice-head">
+				<div class="ve-bold ve-mr-auto">${title} <span class="ve-small ${clsCount}">(${picks.length}/${count})</span></div>
+				${btnFilter}
+			</div>
+			<div class="ve-flex-col ve-charbuilder__choice-list">
+				${rows.length ? rows : `<div class="ve-muted ve-italic ve-small ve-p-1">No options available.</div>`}
+			</div>
+		</div>`;
+	}
+
 	static getSectionHeader (title, {htmlRight = ""} = {}) {
 		return veT`<div class="ve-flex-v-center ve-mt-3 ve-mb-1 ve-charbuilder__section-head">
 			<h4 class="ve-my-0">${title}</h4>

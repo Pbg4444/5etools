@@ -40,14 +40,16 @@ export class CharSheetUi {
 	 * @param opts.pFnOpenBuilder Called with a builder step ID, to open the character in the builder.
 	 * @param opts.pFnDelete Called to delete the character.
 	 * @param [opts.history] The character's `CharBuilderHistory`, for undo/redo buttons.
+	 * @param [opts.homeUrl] The page listing all characters, for a "Characters" button.
 	 */
-	constructor ({ui, isEdit = false, fnOnEditModeChange, pFnOpenBuilder, pFnDelete, history = null}) {
+	constructor ({ui, isEdit = false, fnOnEditModeChange, pFnOpenBuilder, pFnDelete, history = null, homeUrl = null}) {
 		this._ui = ui;
 		this._isEdit = isEdit;
 		this._fnOnEditModeChange = fnOnEditModeChange;
 		this._pFnOpenBuilder = pFnOpenBuilder;
 		this._pFnDelete = pFnDelete;
 		this._history = history;
+		this._homeUrl = homeUrl;
 
 		this._mediaMobile = window.matchMedia(this.constructor._MEDIA_MOBILE);
 		this._tab = this._mediaMobile.matches ? this.constructor.TAB_SKILLS : this.constructor.TAB_ACTIONS;
@@ -291,6 +293,7 @@ export class CharSheetUi {
 					<div class="ve-btn-group">${btnLevelUp}</div>
 					<div class="ve-btn-group">${btnShortRest}${btnLongRest}</div>
 					<div class="ve-btn-group">${btnEdit}${btnMore}</div>
+					${this._homeUrl ? `<a class="ve-btn ve-btn-default ve-btn-sm" href="${this._homeUrl}" title="All characters"><span class="fas fa-users"></span><span class="ve-charsheet__btn-lbl"> Characters</span></a>` : ""}
 					${this._history ? this._history.getButtons() : ""}
 					${this._dispSaveStatus}
 				</div>

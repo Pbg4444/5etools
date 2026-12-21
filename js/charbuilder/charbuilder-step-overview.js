@@ -3,9 +3,23 @@ import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
 import {CharBuilderTransfer} from "./charbuilder-transfer.js";
 import {CharBuilderIcon} from "./charbuilder-icon.js";
-import {CHARBUILDER_STEPS, CHARBUILDER_STEP_OVERVIEW} from "./charbuilder-consts.js";
+import {CHARBUILDER_STEPS, CHARBUILDER_STEP_OVERVIEW, CHARBUILDER_STATUS_COMPLETE, CHARBUILDER_STATUS_INCOMPLETE} from "./charbuilder-consts.js";
 
 export class CharBuilderStepOverview extends CharBuilderStepBase {
+	/** Complete once every other step is. */
+	getStatus () {
+		const namesIncomplete = this._getIncompleteSteps().map(({name}) => name);
+		if (namesIncomplete.length) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: `Incomplete: ${namesIncomplete.join(", ")}.`};
+		return {status: CHARBUILDER_STATUS_COMPLETE};
+	}
+
+	_getIncompleteSteps () {
+		return CHARBUILDER_STEPS
+			.filter(({id}) => id !== CHARBUILDER_STEP_OVERVIEW)
+			.map(({id, name}) => ({id, name, status: this._parent.getStepStatus(id)}))
+			.filter(({status}) => status?.status === CHARBUILDER_STATUS_INCOMPLETE);
+	}
+
 	render (wrp) {
 		const s = this._parent.summary.getSummary();
 
@@ -49,18 +63,14 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 	}
 
 	_getWarnings () {
-		return CHARBUILDER_STEPS
-			.filter(({id}) => id !== CHARBUILDER_STEP_OVERVIEW)
-			.map(({id, name}) => {
-				const status = this._parent.getStepStatus(id);
-				if (status?.status !== "incomplete") return null;
+		return this._getIncompleteSteps()
+			.map(({id, name, status}) => {
 				return veT`<div class="ve-small"><a href="javascript:void(0)">${name}</a>: ${status.message || "Incomplete."}</div>`
 					.vee.onn("click", evt => {
 						evt.preventDefault();
 						this._parent.setStepById(id);
 					});
-			})
-			.filter(Boolean);
+			});
 	}
 
 	static _getEntityLink (ent, page) {

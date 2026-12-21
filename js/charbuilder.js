@@ -34,6 +34,7 @@ class CharBuilderPage {
 		this._wrpWizard = null;
 		this._dispSaveStatus = null;
 		this._dispWizardName = null;
+		this._wrpWizardAvatar = null;
 	}
 
 	async pInit () {
@@ -89,6 +90,7 @@ class CharBuilderPage {
 		});
 		this._ui.addHookStep(() => this._setHashFromView());
 		this._ui.addHookBase("name", () => this._doUpdateWizardName());
+		this._ui.addHookBase("icon", () => this._doUpdateWizardAvatar());
 
 		await this._pHandleHashChange();
 
@@ -377,6 +379,20 @@ class CharBuilderPage {
 	_doUpdateWizardName () {
 		if (!this._dispWizardName) return;
 		this._dispWizardName.vee.txt(this._ui.getCharacterName() || "Unnamed Character");
+		this._doUpdateWizardAvatar();
+	}
+
+	/** The character's icon, beside its name; click it to change the icon. */
+	_doUpdateWizardAvatar () {
+		if (!this._wrpWizardAvatar) return;
+		const avatar = CharBuilderIcon.getAvatar({
+			icon: this._ui.state.icon,
+			name: this._ui.getCharacterName(),
+			clazz: "ve-charbuilder__toolbar-avatar",
+			pFnSetIcon: icon => { this._ui.state.icon = icon; },
+		});
+		this._wrpWizardAvatar.vee.empty();
+		this._wrpWizardAvatar.vee.appends(avatar);
 	}
 
 	async _pDoOpenSheet () {
@@ -421,7 +437,8 @@ class CharBuilderPage {
 				await this._pDoShowHome();
 			});
 
-		this._dispWizardName = veT`<div class="ve-bold ve-overflow-ellipsis ve-mx-2 ve-charbuilder__toolbar-name"></div>`;
+		this._dispWizardName = veT`<div class="ve-bold ve-overflow-ellipsis ve-mr-2 ve-charbuilder__toolbar-name"></div>`;
+		this._wrpWizardAvatar = veT`<div class="ve-flex-v-center ve-no-shrink ve-mr-2"></div>`;
 		btnHome.classList.add("ve-no-shrink");
 
 		const btnSheet = veT`<button class="ve-btn ve-btn-primary ve-btn-sm" title="Open the character sheet"><span class="fas fa-scroll"></span><span class="ve-charbuilder__toolbar-lbl"> Sheet</span></button>`
@@ -436,11 +453,12 @@ class CharBuilderPage {
 
 		// A single row, in which the name gives way first
 		veT(wrp)`
-			${btnHome}
+			${this._wrpWizardAvatar}
 			${this._dispWizardName}
 			<div class="ve-flex-v-center ve-no-shrink ve-charbuilder__toolbar-btns">
 				${btnSheet}
 				${this._btnForceEdit}
+				${btnHome}
 				${this._history.getButtons()}
 				${this._dispSaveStatus}
 			</div>

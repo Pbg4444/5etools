@@ -107,32 +107,27 @@ export class CharBuilderProfUi {
 		const wrpChoices = meta.choices.map((choice, ixChoice) => {
 			const options = summary.getChoiceOptions(choice);
 			const key = summary.getProfChoiceKey(src, ixSet, ixChoice);
-			const sels = picks[ixChoice].map((cur, ixPick) => {
-				return CharBuilderStepBase.getSelect({
-					isLocked: ui.isLocked(({builder}) => builder.profChoices?.[key]?.[ixPick] != null),
-					values: options,
-					value: cur,
-					fnDisplay: it => `${it.toTitleCase()}${it !== cur && grantCounts[it] ? " (already proficient)" : ""}`,
-					nullDisplay: "Choose\u2026",
-					clazz: "ve-charbuilder__sel-prof ve-mr-2 ve-mb-1",
-					fnChange: val => {
-						const nxt = [...(ui.state.profChoices?.[key] || [])];
-						while (nxt.length < choice.count) nxt.push(null);
-						nxt[ixPick] = val;
-						ui.setStateObjKey("profChoices", key, nxt);
-						fnRerender();
-					},
-				});
-			});
+			const picksCur = picks[ixChoice].filter(Boolean);
 
-			const fromText = [
-				...(choice.from || []).map(it => it.toTitleCase()),
-				...(choice.pools || []).map(pool => summary.constructor._POOL_TO_NAME[pool] || pool),
-			];
-			return veT`<div class="ve-flex-col ve-mb-1">
-				<div class="ve-small ve-muted ve-mb-1">Choose ${choice.count} from ${fromText.length > 8 ? `${fromText.slice(0, 8).join(", ")}, \u2026` : fromText.joinConjunct(", ", " or ")}</div>
-				<div class="ve-flex ve-flex-wrap">${sels}</div>
-			</div>`;
+			return CharBuilderStepBase.getChoiceList({
+				title: this._getChoiceTitle({choice, src, summary}),
+				count: choice.count,
+				options: options.map(val => {
+					// Granted by a different source or choice: picking it here would be wasted
+					const isTakenElsewhere = (grantCounts[val] || 0) - (picksCur.includes(val) ? 1 : 0) > 0;
+					return {
+						uid: val,
+						html: this._getProfHtml(val, summary._getPickCategory(val, src.type)),
+						htmlPost: isTakenElsewhere ? this._HTML_TAKEN : "",
+					};
+				}),
+				picks: picksCur,
+				fnIsLocked: val => ui.isLocked(({builder}) => (builder.profChoices?.[key] || []).includes(val)),
+				fnSetPicks: nxt => {
+					ui.setStateObjKey("profChoices", key, nxt);
+					fnRerender();
+				},
+			});
 		});
 
 		return veT`<div class="ve-flex-col ve-mb-2 ve-p-2 ve-charbuilder__prof-source">
@@ -141,6 +136,34 @@ export class CharBuilderProfUi {
 			${htmlFixed}
 			${wrpChoices}
 		</div>`;
+	}
+
+	static _HTML_TAKEN = ` <span class="fas fa-check ve-charbuilder__icn-taken" title="You already have this proficiency from another source"></span>`;
+	static _HTML_TAKEN_EXPERTISE = ` <span class="fas fa-check ve-charbuilder__icn-taken" title="You already have expertise in this skill"></span>`;
+
+	static _getCountText (count) {
+		return count <= 10 ? Parser.numberToText(count) : `${count}`;
+	}
+
+	/** E.g. "Choose three Skill Proficiencies" */
+	static _getChoiceTitle ({choice, src, summary}) {
+		const options = summary.getChoiceOptions(choice);
+		const categories = new Set(options.map(val => summary._getPickCategory(val, src.type)));
+		const noun = categories.size === 1
+			? {skill: "Skill Proficienc", tool: "Tool Proficienc", language: "Language"}[[...categories][0]]
+			: "Proficienc";
+		const isPlural = choice.count !== 1;
+		const name = noun.endsWith("Proficienc") ? `${noun}${isPlural ? "ies" : "y"}` : `${noun}${isPlural ? "s" : ""}`;
+		return `Choose ${this._getCountText(choice.count)} ${name}`;
+	}
+
+	static _getProfHtml (val, category) {
+		if (category === "skill") {
+			const abv = Parser.SKILL_TO_ATB_ABV[val];
+			const html = Renderer.get().render(`{@skill ${val.toTitleCase()}}`);
+			return `${html}${abv ? ` <span class="ve-muted">(${abv.uppercaseFirst()})</span>` : ""}`;
+		}
+		return val.toTitleCase();
 	}
 
 	static _getProfDisplay (val, grantCounts) {
@@ -153,39 +176,37 @@ export class CharBuilderProfUi {
 		const fixed = src.fixed.filter(sk => profs.skills.has(sk));
 		const skillsProficient = [...profs.skills].sort(SortUtil.ascSortLower);
 
-		const sels = [...new Array(src.count)].map((_, ixPick) => {
-			const cur = picks[ixPick] || null;
-			// Skills which already have expertise (from this or another source) can't be picked again
-			const taken = new Set([...profs.expertiseFixed, ...profs.expertiseChosen].filter(sk => sk !== cur));
-			const options = skillsProficient.filter(sk => !taken.has(sk));
-			return CharBuilderStepBase.getSelect({
-				isLocked: cur != null && ui.isLocked(({builder}) => {
-					if (builder.expertiseChoices?.[src.key]) return builder.expertiseChoices[src.key].includes(cur);
-					return (builder.expertise || []).includes(cur);
-				}),
-				values: options,
-				value: cur,
-				fnDisplay: it => it.toTitleCase(),
-				nullDisplay: "Choose a proficient skill\u2026",
-				clazz: "ve-charbuilder__sel-prof ve-mr-2 ve-mb-1",
-				fnChange: val => {
-					// Tie every source's current picks to it, so that changing this one doesn't shift the others
-					const nxtAll = MiscUtil.copyFast({...profs.expertiseBySource});
-					const nxt = [...(nxtAll[src.key] || [])];
-					while (nxt.length < src.count) nxt.push(null);
-					nxt[ixPick] = val;
-					nxtAll[src.key] = nxt.filter(Boolean);
-					ui.state.expertiseChoices = nxtAll;
-					fnRerender();
-				},
-			});
+		// Skills which already have expertise from another source (or are always expert from this one) can't be picked
+		const takenElsewhere = new Set([...profs.expertiseFixed, ...profs.expertiseChosen].filter(sk => !picks.includes(sk)));
+
+		const list = !src.count ? null : CharBuilderStepBase.getChoiceList({
+			title: `Choose ${this._getCountText(src.count)} Skill${src.count === 1 ? "" : "s"} for Expertise`,
+			count: src.count,
+			options: skillsProficient.map(sk => ({
+				uid: sk,
+				html: this._getProfHtml(sk, "skill"),
+				htmlPost: takenElsewhere.has(sk) ? this._HTML_TAKEN_EXPERTISE : "",
+				isDisabled: takenElsewhere.has(sk),
+			})),
+			picks,
+			fnIsLocked: sk => ui.isLocked(({builder}) => {
+				if (builder.expertiseChoices?.[src.key]) return builder.expertiseChoices[src.key].includes(sk);
+				return (builder.expertise || []).includes(sk);
+			}),
+			fnSetPicks: nxt => {
+				// Tie every source's current picks to it, so that changing this one doesn't shift the others
+				const nxtAll = MiscUtil.copyFast({...profs.expertiseBySource});
+				nxtAll[src.key] = nxt;
+				ui.state.expertiseChoices = nxtAll;
+				fnRerender();
+			},
 		});
 
 		return veT`<div class="ve-flex-col ve-mb-2 ve-p-2 ve-charbuilder__prof-source">
 			<div class="ve-bold ve-mb-1">${src.label} <span class="ve-muted ve-small">\u2014 Expertise</span></div>
 			${fixed.length ? `<div class="ve-mb-1">${fixed.map(it => it.toTitleCase()).join(", ")}</div>` : ""}
-			${src.count ? `<div class="ve-small ve-muted ve-mb-1">Choose ${src.count} skill${src.count === 1 ? "" : "s"} you are proficient in; your proficiency bonus is doubled for ${src.count === 1 ? "it" : "them"}.</div>` : ""}
-			<div class="ve-flex ve-flex-wrap">${sels}</div>
+			${src.count ? `<div class="ve-small ve-muted ve-mb-1">Choose from the skills you are proficient in; your proficiency bonus is doubled for ${src.count === 1 ? "it" : "them"}.</div>` : ""}
+			${list}
 		</div>`;
 	}
 }
