@@ -1,6 +1,7 @@
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CHARBUILDER_STATUS_COMPLETE, CHARBUILDER_STATUS_INCOMPLETE} from "./charbuilder-consts.js";
+import {CharBuilderGrantedSpells} from "./charbuilder-granted-spells.js";
 
 export class CharBuilderStepSpells extends CharBuilderStepBase {
 	_getCasterMetas () {
@@ -37,10 +38,18 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		};
 	}
 
+	get _granted () { return this._parent.summary.grantedSpells; }
+
 	getStatus () {
+		const msgGranted = this._granted.getMissingMessage({level: this._parent.getTotalLevel()});
+		if (msgGranted) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: msgGranted};
+
 		const casters = this._getCasterMetas();
 		// Nothing to choose for characters who can't cast spells
-		if (!casters.length) return {status: CHARBUILDER_STATUS_COMPLETE, message: "No spellcasting classes."};
+		if (!casters.length) {
+			if (this._granted.getSources().length) return {status: CHARBUILDER_STATUS_COMPLETE};
+			return {status: CHARBUILDER_STATUS_COMPLETE, message: "No spellcasting classes."};
+		}
 
 		const isIncomplete = casters.some(meta => {
 			const {cntCantrips, cntSpells} = this._getCounts(meta);
@@ -56,18 +65,140 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 	render (wrp) {
 		const casters = this._getCasterMetas();
 
-		veT(wrp)`${CharBuilderStepBase.getHeader("Spells", "Choose cantrips and spells from your class spell lists. Counts are shown as a guide; your table may use different rules.")}`;
+		const sourcesGranted = this._granted.getSources();
+
+		veT(wrp)`${CharBuilderStepBase.getHeader("Spells", "Choose cantrips and spells from your class spell lists, and those your species, background, and feats grant. Counts are shown as a guide; your table may use different rules.")}`;
+
+		if (sourcesGranted.length) this._render_granted({wrp, sources: sourcesGranted});
 
 		if (!casters.length) {
-			veT`<div class="ve-italic ve-muted">Your character has no spellcasting classes. Spells granted by species, backgrounds, or feats are listed on the character sheet with their source.</div>`.vee.appendTo(wrp);
+			veT`<div class="ve-italic ve-muted ${sourcesGranted.length ? "ve-mt-3" : ""}">Your character has no spellcasting classes.</div>`.vee.appendTo(wrp);
 			return;
 		}
+
+		if (sourcesGranted.length) CharBuilderStepBase.getSectionHeader("Class Spells").vee.appendTo(wrp);
 
 		const summ = this._parent.summary.getSummary();
 		this._render_slots({wrp, summ});
 
 		casters.forEach(meta => this._render_caster({wrp, meta, summ}));
 	}
+
+	/* -------------------------------------------- */
+
+	// region Granted spells
+
+	/** Spells from the species, background, and feats. */
+	_render_granted ({wrp, sources}) {
+		CharBuilderStepBase.getSectionHeader("Spells from Species, Background & Feats").vee.appendTo(wrp);
+
+		const level = this._parent.getTotalLevel();
+		const pb = CharBuilderUtil.getProficiencyBonus(level);
+		const mods = this._parent.getAbilityMods();
+
+		sources.forEach(src => {
+			const resolved = this._granted.getResolved(src, {level});
+			const isLockedSaved = fn => this._parent.isLocked(({builder}) => fn(builder.grantedSpells?.[src.key] || {}));
+
+			const doUpdate = toAssign => {
+				this._granted.doUpdateSaved(src.key, toAssign);
+				this._parent.doRenderActiveStep();
+			};
+
+			const rowsTop = [];
+
+			if (resolved.isBlockChoice) {
+				const sel = CharBuilderStepBase.getSelSearchable({
+					values: src.blocks.map((_, ix) => ix),
+					value: resolved.ixBlock,
+					fnDisplay: ix => CharBuilderGrantedSpells.getBlockName(src.blocks[ix], ix),
+					nullDisplay: "(Choose)",
+					fnChange: ixBlock => doUpdate({ixBlock, ability: null, picks: {}}),
+					isLocked: resolved.ixBlock != null && isLockedSaved(saved => saved.ixBlock === resolved.ixBlock),
+					clazz: "ve-charbuilder__sel-granted",
+				});
+				rowsTop.push(veT`<div class="ve-flex-v-center ve-mb-1"><span class="ve-bold ve-mr-2 ve-no-wrap">Spells:</span>${sel}</div>`);
+			}
+
+			if (resolved.abilityOptions) {
+				const sel = CharBuilderStepBase.getSelSearchable({
+					values: resolved.abilityOptions,
+					value: resolved.ability,
+					fnDisplay: ab => Parser.attAbvToFull(ab),
+					nullDisplay: "(Choose)",
+					fnChange: ability => doUpdate({ability}),
+					isLocked: resolved.ability != null && isLockedSaved(saved => saved.ability === resolved.ability),
+					clazz: "ve-charbuilder__sel-granted",
+				});
+				const htmlNote = resolved.isAbilityInherited ? `<span class="ve-small ve-muted ve-ml-2">The ability this feat increases</span>` : "";
+				rowsTop.push(veT`<div class="ve-flex-v-center ve-flex-wrap ve-mb-1"><span class="ve-bold ve-mr-2 ve-no-wrap">Spellcasting Ability:</span>${sel}${htmlNote}</div>`);
+			}
+
+			const abilityMod = resolved.ability ? mods[resolved.ability] || 0 : null;
+			const htmlCasting = resolved.ability
+				? `<div class="ve-small">
+					<b>Ability:</b> ${Parser.attAbvToFull(resolved.ability)}
+					<span class="ve-muted">|</span> <b>Save DC:</b> ${CharBuilderUtil.getSpellSaveDc({pb, abilityMod})}
+					<span class="ve-muted">|</span> <b>Attack:</b> ${CharBuilderUtil.getSignedNumber(CharBuilderUtil.getSpellAttackBonus({pb, abilityMod}))}
+				</div>`
+				: "";
+
+			const rowsGrants = resolved.grants.map(grant => this._render_granted_getGrant({src, grant, pb}));
+
+			veT`<div class="ve-flex-col ve-mt-2 ve-p-2 ve-charbuilder__caster">
+				<div class="ve-flex-v-center ve-flex-wrap ve-mb-1">
+					<h4 class="ve-my-0 ve-mr-3">${src.prefix}: ${src.tag ? Renderer.get().render(`{@${src.tag} ${src.ent.name}|${src.ent.source}|${src.name}}`) : src.name}</h4>
+					${htmlCasting}
+				</div>
+				${rowsTop}
+				${resolved.block ? rowsGrants : `<div class="ve-italic ve-muted ve-small">Choose which spells to gain.</div>`}
+			</div>`.vee.appendTo(wrp);
+		});
+	}
+
+	static _getLevelReqText (levelReq) { return levelReq > 1 ? `From level ${levelReq}` : ""; }
+
+	_render_granted_getGrant ({src, grant, pb}) {
+		const usage = CharBuilderGrantedSpells.getUsageText({...grant, pb});
+		const ptLevel = this.constructor._getLevelReqText(grant.levelReq);
+		const clsMuted = grant.isAvailable ? "" : "ve-muted";
+		const titleMuted = grant.isAvailable ? "" : `title="Gained at character level ${grant.levelReq}"`;
+
+		if (!grant.choice) {
+			return veT`<div class="ve-flex-v-center ve-flex-wrap ve-py-1 ve-charbuilder__spell-row ${clsMuted}" ${titleMuted}>
+				<div class="ve-col-6">${grant.spells.map(sp => Renderer.get().render(`{@spell ${sp.name}|${sp.source}}`)).join(", ")}</div>
+				<div class="ve-col-3 ve-small">${usage}</div>
+				<div class="ve-col-3 ve-small ve-muted ve-text-right">${ptLevel}</div>
+			</div>`;
+		}
+
+		const {count, options, picks} = grant.choice;
+		const ptLevelSpells = [...new Set(options.map(sp => sp.level))].sort(SortUtil.ascSort);
+		const ptWhat = ptLevelSpells.length === 1
+			? ptLevelSpells[0] === 0 ? `cantrip${count === 1 ? "" : "s"}` : `${Parser.getOrdinalForm(ptLevelSpells[0])}-level spell${count === 1 ? "" : "s"}`
+			: `spell${count === 1 ? "" : "s"}`;
+		const title = `Choose ${count === 1 ? "a" : count} ${ptWhat} <span class="ve-small ve-muted">(${[usage, ptLevel].filter(Boolean).join("; ")})</span>`;
+
+		const list = CharBuilderStepBase.getChoiceList({
+			title,
+			count: Math.min(count, options.length),
+			options: options.map(sp => ({
+				uid: this._parent.constructor.getUid(sp),
+				html: `${Renderer.get().render(`{@spell ${sp.name}|${sp.source}}`)} <span class="ve-small ve-muted">${sp.level === 0 ? "Cantrip" : Parser.getOrdinalForm(sp.level)}</span>`,
+				source: sp.source,
+			})),
+			picks,
+			fnIsLocked: uid => this._parent.isLocked(({builder}) => (builder.grantedSpells?.[src.key]?.picks?.[grant.key] || []).includes(uid)),
+			fnSetPicks: uids => {
+				this._granted.doSetPicks(src.key, grant.key, uids);
+				this._parent.doRenderActiveStep();
+			},
+		});
+		if (!grant.isAvailable) list.title = `Gained at character level ${grant.levelReq}`;
+		return veT`<div class="ve-flex-col ve-mt-1 ${clsMuted}">${list}</div>`;
+	}
+
+	// endregion
 
 	_render_slots ({wrp, summ}) {
 		const {slots, pact} = summ.slots;

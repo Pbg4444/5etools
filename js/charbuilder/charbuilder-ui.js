@@ -747,6 +747,8 @@ export class CharBuilderUi extends BaseComponent {
 
 			// region Spells
 			spells: {},
+			/** Choices for the spells a species, background, or feat grants: source key → `{ixBlock, ability, picks}`. See `CharBuilderGrantedSpells`. */
+			grantedSpells: {},
 			// endregion
 
 			// region Equipment

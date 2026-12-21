@@ -1,4 +1,5 @@
 import {CharBuilderUtil} from "./charbuilder-util.js";
+import {CharBuilderGrantedSpells} from "./charbuilder-granted-spells.js";
 
 /**
  * Derives the computed character (proficiencies, inventory, sheet values) from the builder's state.
@@ -7,6 +8,7 @@ export class CharBuilderSummary {
 	constructor ({parent}) {
 		this._parent = parent;
 		this._optionPools = null;
+		this.grantedSpells = new CharBuilderGrantedSpells({ui: parent, summary: this});
 	}
 
 	static _UID_SEP = "__";
@@ -754,7 +756,8 @@ export class CharBuilderSummary {
 		return {filters, uids};
 	}
 
-	_getSpellsMatchingFilter ({filter, edition}) {
+	/** Spells matching a 5etools spell filter, e.g. `"level=0|class=Wizard"` or `"level=1|components & miscellaneous=ritual"`. */
+	getSpellsMatchingFilter ({filter, edition}) {
 		const parts = Object.fromEntries(
 			filter.split("|")
 				.map(it => it.split("=").map(s => s.trim().toLowerCase()))
@@ -763,11 +766,15 @@ export class CharBuilderSummary {
 		const levels = parts.level ? new Set(parts.level.split(";").map(Number)) : null;
 		const schools = parts.school ? new Set(parts.school.split(";")) : null;
 		const className = parts.class ? parts.class.split(";")[0] : null;
+		const isRitual = parts["components & miscellaneous"]?.split(";").includes("ritual");
+		const spellAttacks = parts["spell attack"] ? new Set(parts["spell attack"].split(";")) : null;
 		const classSource = edition === "one" ? Parser.SRC_XPHB : Parser.SRC_PHB;
 
 		const getMatches = ({isStrictSource}) => this._parent.spells.filter(sp => {
 			if (levels && !levels.has(sp.level)) return false;
 			if (schools && !schools.has((sp.school || "").toLowerCase())) return false;
+			if (isRitual && !sp.meta?.ritual) return false;
+			if (spellAttacks && !(sp.spellAttack || []).some(it => spellAttacks.has(it.toLowerCase()))) return false;
 			if (className) {
 				const name = className.toTitleCase();
 				if (!this.constructor._isSpellOnClassList(sp, {name, source: isStrictSource ? classSource : null})) return false;
@@ -785,7 +792,7 @@ export class CharBuilderSummary {
 
 		[cls, sc].filter(Boolean).forEach(ent => {
 			const {filters, uids} = this.constructor._getExpandedSpellMetas(ent);
-			filters.forEach(filter => this._getSpellsMatchingFilter({filter, edition: ent.edition || cls.edition}).forEach(sp => out.add(sp)));
+			filters.forEach(filter => this.getSpellsMatchingFilter({filter, edition: ent.edition || cls.edition}).forEach(sp => out.add(sp)));
 			uids.map(uid => this._parent.getSpellByUid(uid)).filter(Boolean).forEach(sp => out.add(sp));
 		});
 
@@ -889,6 +896,35 @@ export class CharBuilderSummary {
 		};
 	}
 
+	/**
+	 * The spells the species, background, and feats grant, which the character has at their level.
+	 * @return {Array<{label: string, name: string, ability: ?string, dc: ?number, attack: ?number, spells: Array<{sp: object, usage: string}>}>}
+	 */
+	_getGrantedSpellsSummary ({level, pb, mods}) {
+		return this.grantedSpells.getSources()
+			.map(src => {
+				const {ability, grants} = this.grantedSpells.getResolved(src, {level});
+				const spells = grants
+					.filter(grant => grant.isAvailable)
+					.flatMap(grant => {
+						const usage = CharBuilderGrantedSpells.getUsageText({...grant, pb});
+						return grant.spells.map(sp => ({sp, usage}));
+					})
+					.sort((a, b) => SortUtil.ascSort(a.sp.level, b.sp.level) || SortUtil.ascSortLower(a.sp.name, b.sp.name));
+				if (!spells.length) return null;
+				const abilityMod = ability ? mods[ability] || 0 : null;
+				return {
+					label: src.label,
+					name: src.name,
+					ability,
+					dc: ability ? CharBuilderUtil.getSpellSaveDc({pb, abilityMod}) : null,
+					attack: ability ? CharBuilderUtil.getSpellAttackBonus({pb, abilityMod}) : null,
+					spells,
+				};
+			})
+			.filter(Boolean);
+	}
+
 	getSummary () {
 		const st = this._parent.state;
 		const metas = this._parent.getClassMetas();
@@ -969,6 +1005,7 @@ export class CharBuilderSummary {
 				};
 			})
 			.filter(Boolean);
+		const grantedSpells = this._getGrantedSpellsSummary({level: totalLevel, pb, mods});
 		// endregion
 
 		// region Features
@@ -1070,6 +1107,7 @@ export class CharBuilderSummary {
 			features,
 			feats: feats.map(({feat}) => feat),
 			spellcasting,
+			grantedSpells,
 			slots,
 			slotsSpent: Array.from({length: 9}, (_, i) => Math.max(0, Math.min(slots.slots[i] || 0, Number(st.slotsSpent?.[i]) || 0))),
 			pactSpent: Math.max(0, Math.min(slots.pact?.count || 0, Number(st.pactSlotsSpent) || 0)),
@@ -1128,6 +1166,13 @@ export class CharBuilderSummary {
 				saveDc: sc.dc,
 				attackBonus: sc.attack,
 				spells: sc.spells.map(sp => ({...getRef(sp), level: sp.level})),
+			})),
+			grantedSpells: s.grantedSpells.map(gs => ({
+				source: gs.label,
+				ability: gs.ability,
+				saveDc: gs.dc,
+				attackBonus: gs.attack,
+				spells: gs.spells.map(({sp, usage}) => ({...getRef(sp), level: sp.level, usage})),
 			})),
 			spellSlots: s.slots.slots,
 			pactMagic: s.slots.pact,

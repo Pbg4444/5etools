@@ -803,10 +803,10 @@ export class CharSheetUi {
 			<td class="ve-small ve-muted ve-charsheet__cell-notes"></td>
 		</tr>`);
 
-		const spellAttacks = s.spellcasting.map(sc => `<div class="ve-flex-v-center ve-flex-wrap ve-charsheet__row">
-			<div class="ve-bold ve-mr-2">${sc.cls.name}</div>
-			<div class="ve-mr-3">Spell attack ${Renderer.get().render(`{@hit ${sc.attack}||${sc.cls.name} Spell Attack}`)}</div>
-			<div>Save DC <b>${sc.dc}</b> <span class="ve-muted ve-small">(${Parser.attAbvToFull(sc.ability)})</span></div>
+		const spellAttacks = this.constructor._getSpellGroups(s).filter(grp => grp.ability).map(grp => `<div class="ve-flex-v-center ve-flex-wrap ve-charsheet__row">
+			<div class="ve-bold ve-mr-2">${grp.name.qq()}</div>
+			<div class="ve-mr-3">Spell attack ${Renderer.get().render(`{@hit ${grp.attack}||${grp.name} Spell Attack}`)}</div>
+			<div>Save DC <b>${grp.dc}</b> <span class="ve-muted ve-small">(${Parser.attAbvToFull(grp.ability)})</span></div>
 		</div>`);
 
 		const btnAddWeapon = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-ml-auto ve-print__hidden" title="Add weapons in the Inventory tab">Manage</button>`
@@ -842,29 +842,56 @@ export class CharSheetUi {
 
 	// region Spells
 
+	/**
+	 * Class spellcasting, then the spells the species, background, and feats grant; each with its ability, attack and
+	 * save DC (if any).
+	 */
+	static _getSpellGroups (s) {
+		return [
+			...s.spellcasting.map(sc => ({
+				name: sc.cls.name,
+				htmlTitle: `${sc.cls.name}${sc.sc ? ` <span class="ve-small ve-muted">(${(sc.sc.shortName || sc.sc.name).qq()})</span>` : ""}`,
+				ability: sc.ability,
+				attack: sc.attack,
+				dc: sc.dc,
+				spells: sc.spells.map(sp => ({sp, usage: null})),
+			})),
+			...s.grantedSpells.map(gs => ({
+				name: gs.name,
+				htmlTitle: `${gs.name.qq()} <span class="ve-small ve-muted">(${gs.label.split(":")[0].qq()})</span>`,
+				ability: gs.ability,
+				attack: gs.attack,
+				dc: gs.dc,
+				spells: gs.spells,
+			})),
+		];
+	}
+
 	_render_tabSpells (s) {
-		if (!s.spellcasting.length) {
+		const groups = this.constructor._getSpellGroups(s);
+
+		if (!groups.length) {
 			return veT`<div class="ve-flex-col ve-charsheet__box">
 				<div class="ve-muted ve-italic">This character can't cast spells.</div>
 			</div>`;
 		}
 
-		const casters = s.spellcasting.map(sc => `<div class="ve-flex-col ve-flex-vh-center ve-charsheet__caster">
-			<div class="ve-bold">${sc.cls.name}${sc.sc ? ` <span class="ve-small ve-muted">(${(sc.sc.shortName || sc.sc.name).qq()})</span>` : ""}</div>
+		const casters = groups.filter(grp => grp.ability).map(grp => `<div class="ve-flex-col ve-flex-vh-center ve-charsheet__caster">
+			<div class="ve-bold">${grp.htmlTitle}</div>
 			<div class="ve-flex ve-flex-wrap ve-flex-h-center ve-charsheet__caster-stats">
-				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${CharBuilderUtil.getSignedNumber(s.abilities[sc.ability].mod)}</div><div class="ve-charsheet__stat-lbl">${sc.ability.toUpperCase()} Mod</div></div>
-				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${Renderer.get().render(`{@hit ${sc.attack}||${sc.cls.name} Spell Attack}`)}</div><div class="ve-charsheet__stat-lbl">Spell Attack</div></div>
-				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${sc.dc}</div><div class="ve-charsheet__stat-lbl">Save DC</div></div>
+				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${CharBuilderUtil.getSignedNumber(s.abilities[grp.ability].mod)}</div><div class="ve-charsheet__stat-lbl">${grp.ability.toUpperCase()} Mod</div></div>
+				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${Renderer.get().render(`{@hit ${grp.attack}||${grp.name} Spell Attack}`)}</div><div class="ve-charsheet__stat-lbl">Spell Attack</div></div>
+				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${grp.dc}</div><div class="ve-charsheet__stat-lbl">Save DC</div></div>
 			</div>
 		</div>`);
 
 		const wrpSlots = this._render_getSpellSlots(s);
 
-		// Group all spells by level, across classes
-		const isMulti = s.spellcasting.length > 1;
+		// Group all spells by level, across classes and other sources
+		const isMulti = groups.length > 1;
 		const byLevel = {};
-		s.spellcasting.forEach(sc => {
-			sc.spells.forEach(sp => (byLevel[sp.level] ||= []).push({sp, sc}));
+		groups.forEach(grp => {
+			grp.spells.forEach(({sp, usage}) => (byLevel[sp.level] ||= []).push({sp, grp, usage}));
 		});
 
 		const wrpLevels = veT`<div class="ve-flex-col"></div>`;
@@ -874,7 +901,7 @@ export class CharSheetUi {
 			.forEach(lvl => {
 				const spells = byLevel[lvl].sort((a, b) => SortUtil.ascSortLower(a.sp.name, b.sp.name));
 				veT`<div class="ve-charsheet__spell-level-head">${lvl === 0 ? "Cantrips" : `${Parser.getOrdinalForm(lvl)} Level`}</div>`.vee.appendTo(wrpLevels);
-				spells.forEach(({sp, sc}) => this._render_getSpellRow({sp, sc, isMulti}).vee.appendTo(wrpLevels));
+				spells.forEach(({sp, grp, usage}) => this._render_getSpellRow({sp, grp, usage, isMulti}).vee.appendTo(wrpLevels));
 			});
 
 		if (!Object.keys(byLevel).length) {
@@ -882,9 +909,9 @@ export class CharSheetUi {
 		}
 
 		return veT`<div class="ve-flex-col">
-			<div class="ve-flex-col ve-charsheet__box">
+			${casters.length ? `<div class="ve-flex-col ve-charsheet__box">
 				<div class="ve-flex ve-flex-wrap ve-flex-h-center ve-charsheet__casters">${casters.join("")}</div>
-			</div>
+			</div>` : ""}
 			${wrpSlots}
 			<div class="ve-flex-col ve-charsheet__box">
 				<div class="ve-flex-v-center ve-charsheet__box-title">Spells</div>
@@ -941,15 +968,15 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	_render_getSpellRow ({sp, sc, isMulti}) {
+	_render_getSpellRow ({sp, grp, usage = null, isMulti}) {
 		const flags = [
 			sp.duration?.some(d => d.concentration) ? `<span class="ve-charsheet__spell-flag" title="Concentration">C</span>` : "",
 			sp.meta?.ritual ? `<span class="ve-charsheet__spell-flag" title="Ritual">R</span>` : "",
 		].join("");
 
 		let ptHit = "";
-		if (sp.spellAttack?.length) ptHit = Renderer.get().render(`{@hit ${sc.attack}||${sp.name}}`);
-		else if (sp.savingThrow?.length) ptHit = `${sp.savingThrow.map(it => it.slice(0, 3).toUpperCase()).join("/")} ${sc.dc}`;
+		if (grp.attack != null && sp.spellAttack?.length) ptHit = Renderer.get().render(`{@hit ${grp.attack}||${sp.name}}`);
+		else if (grp.dc != null && sp.savingThrow?.length) ptHit = `${sp.savingThrow.map(it => it.slice(0, 3).toUpperCase()).join("/")} ${grp.dc}`;
 
 		let ptTime = "";
 		let ptTimeShort = "";
@@ -963,7 +990,8 @@ export class CharSheetUi {
 		}
 
 		const metaParts = [
-			isMulti ? sc.cls.name : null,
+			isMulti ? grp.name.qq() : null,
+			usage,
 			ptTimeShort,
 			ptRange,
 			ptHit,

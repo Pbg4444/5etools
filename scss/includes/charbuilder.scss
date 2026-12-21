@@ -174,6 +174,12 @@
 			max-width: 360px;
 		}
 
+		// The spells (or spellcasting ability) a species, background, or feat grants
+		&__sel-granted {
+			min-width: 180px;
+			max-width: 280px;
+		}
+
 		&__sel-level {
 			width: 100px;
 		}
@@ -633,6 +639,7 @@
 			&__sel-optfeature,
 			&__sel-equip,
 			&__sel-prof,
+			&__sel-granted,
 			&__sel-filter-wrp,
 			&__ipt-search {
 				min-width: 0;

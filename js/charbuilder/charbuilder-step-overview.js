@@ -228,7 +228,7 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 	}
 
 	_render_getSpellcasting (s) {
-		if (!s.spellcasting.length) return null;
+		if (!s.spellcasting.length && !s.grantedSpells.length) return null;
 
 		const {slots, pact} = s.slots;
 		const slotParts = slots.map((cnt, ix) => cnt ? `${Parser.getOrdinalForm(ix + 1)}: ${cnt}` : null).filter(Boolean);
@@ -252,10 +252,24 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 			})
 			.join("");
 
+		const htmlGranted = s.grantedSpells
+			.map(gs => {
+				const ptCasting = gs.ability ? ` <span class="ve-small">(${Parser.attAbvToFull(gs.ability)}; Save DC ${gs.dc}; Attack ${Renderer.get().render(`{@hit ${gs.attack}}`)})</span>` : "";
+				const htmlSpells = gs.spells
+					.map(({sp, usage}) => `${Renderer.get().render(`{@spell ${sp.name}|${sp.source}}`)} <span class="ve-muted">(${usage})</span>`)
+					.join(", ");
+				return `<div class="ve-flex-col ve-mb-2">
+					<div><b>${gs.label.qq()}</b>${ptCasting}</div>
+					<div class="ve-small">${htmlSpells}</div>
+				</div>`;
+			})
+			.join("");
+
 		return veT`<div class="ve-flex-col ve-charbuilder-sheet__box ve-mb-2">
 			<div class="ve-charbuilder-sheet__box-title">Spellcasting</div>
 			${slotParts.length ? `<div class="ve-mb-1"><b>Spell Slots:</b> ${slotParts.join(" \u2022 ")}</div>` : ""}
 			${htmlCasters}
+			${htmlGranted}
 		</div>`;
 	}
 
