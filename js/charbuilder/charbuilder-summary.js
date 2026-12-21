@@ -755,12 +755,15 @@ export class CharBuilderSummary {
 	 * Spell list filters (e.g. `"level=1|class=Wizard"`) and specific spells which an entity's
 	 * `additionalSpells.expanded` adds to the spells available to it (e.g. Eldritch Knight, Warlock patrons).
 	 */
-	static _getExpandedSpellMetas (ent) {
+	static _getExpandedSpellMetas (ent, {level = null} = {}) {
 		const filters = [];
 		const uids = [];
 		(ent?.additionalSpells || []).forEach(additionalSpells => {
-			Object.values(additionalSpells.expanded || {})
-				.flat()
+			Object.entries(additionalSpells.expanded || {})
+				// A class level (e.g. a 2024 Bard's Magical Secrets at 10th level); "s1" etc. are by spell level, which the
+				//  list is limited by anyway
+				.filter(([levelKey]) => level == null || !/^\d+$/.test(levelKey) || Number(levelKey) <= level)
+				.flatMap(([, items]) => items)
 				.forEach(it => {
 					if (typeof it === "string") return uids.push(it);
 					if (it?.all) return filters.push(it.all);
@@ -778,7 +781,7 @@ export class CharBuilderSummary {
 		);
 		const levels = parts.level ? new Set(parts.level.split(";").map(Number)) : null;
 		const schools = parts.school ? new Set(parts.school.split(";")) : null;
-		const className = parts.class ? parts.class.split(";")[0] : null;
+		const classNames = parts.class ? parts.class.split(";").map(it => it.trim().toTitleCase()).filter(Boolean) : null;
 		const isRitual = parts["components & miscellaneous"]?.split(";").includes("ritual");
 		const spellAttacks = parts["spell attack"] ? new Set(parts["spell attack"].split(";")) : null;
 		const classSource = edition === "one" ? Parser.SRC_XPHB : Parser.SRC_PHB;
@@ -788,9 +791,8 @@ export class CharBuilderSummary {
 			if (schools && !schools.has((sp.school || "").toLowerCase())) return false;
 			if (isRitual && !sp.meta?.ritual) return false;
 			if (spellAttacks && !(sp.spellAttack || []).some(it => spellAttacks.has(it.toLowerCase()))) return false;
-			if (className) {
-				const name = className.toTitleCase();
-				if (!this.constructor._isSpellOnClassList(sp, {name, source: isStrictSource ? classSource : null})) return false;
+			if (classNames?.length) {
+				if (!classNames.some(name => this.constructor._isSpellOnClassList(sp, {name, source: isStrictSource ? classSource : null}))) return false;
 			}
 			return true;
 		});
@@ -799,12 +801,15 @@ export class CharBuilderSummary {
 		return out.length ? out : getMatches({isStrictSource: false});
 	}
 
-	/** All spells available to a class (and subclass), including any spells the subclass adds to the list. */
-	getClassSpellList (cls, sc = null) {
+	/**
+	 * All spells available to a class (and subclass), including any spells the subclass adds to the list.
+	 * @param [level] The class's level, for additions gained at a level; all of them if not given.
+	 */
+	getClassSpellList (cls, sc = null, {level = null} = {}) {
 		const out = new Set(this._parent.spells.filter(sp => this.constructor._isSpellOnClassList(sp, cls)));
 
 		[cls, sc].filter(Boolean).forEach(ent => {
-			const {filters, uids} = this.constructor._getExpandedSpellMetas(ent);
+			const {filters, uids} = this.constructor._getExpandedSpellMetas(ent, {level});
 			filters.forEach(filter => this.getSpellsMatchingFilter({filter, edition: ent.edition || cls.edition}).forEach(sp => out.add(sp)));
 			uids.map(uid => this._parent.getSpellByUid(uid)).filter(Boolean).forEach(sp => out.add(sp));
 		});
@@ -1053,8 +1058,8 @@ export class CharBuilderSummary {
 	}
 
 	/**
-	 * The spells the species, background, and feats grant, which the character has at their level.
-	 * @return {Array<{label: string, name: string, ability: ?string, dc: ?number, attack: ?number, spells: Array<{sp: object, usage: string, type: string, recharge: ?string, uses: ?string}>}>}
+	 * The spells classes, subclasses, the species, background, and feats grant, which the character has at their level.
+	 * @return {Array<{label: string, name: string, prefix: string, cls: ?object, ability: ?string, dc: ?number, attack: ?number, spells: Array<{sp: object, usage: string, type: string, recharge: ?string, uses: ?string}>}>}
 	 */
 	_getGrantedSpellsSummary ({level, pb, mods}) {
 		return this.grantedSpells.getSources()
@@ -1072,6 +1077,9 @@ export class CharBuilderSummary {
 				return {
 					label: src.label,
 					name: src.name,
+					prefix: src.prefix,
+					// (For a class's or subclass's spells)
+					cls: src.cls || null,
 					ability,
 					dc: ability ? CharBuilderUtil.getSpellSaveDc({pb, abilityMod}) : null,
 					attack: ability ? CharBuilderUtil.getSpellAttackBonus({pb, abilityMod}) : null,

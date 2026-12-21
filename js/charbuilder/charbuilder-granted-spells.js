@@ -1,8 +1,9 @@
 import {CharBuilderUtil} from "./charbuilder-util.js";
 
 /**
- * Spells granted by the species, the background, and feats (their `additionalSpells`): spells which are always had,
- * spells to choose (e.g. a cantrip from the Wizard spell list), and the ability they are cast with.
+ * Spells granted by classes and subclasses (e.g. Domain Spells), the species, the background, and feats (their
+ * `additionalSpells`): spells which are always had, spells to choose (e.g. a cantrip from the Wizard spell list), and
+ * the ability they are cast with.
  *
  * Choices are stored in the builder's `grantedSpells` state: source key → `{ixBlock, ability, picks}`, where `picks`
  * is choice key → spell UIDs. Keys include the granting entity's UID, so that changing it leaves no stray picks.
@@ -21,18 +22,53 @@ export class CharBuilderGrantedSpells {
 
 	/* -------------------------------------------- */
 
-	/** The species, background, and feats which grant spells. */
+	/**
+	 * The classes, subclasses, species, background, and feats which grant spells.
+	 * A class or subclass source has the class's `level` (which its spells are gained by, in place of the character's)
+	 * and `abilityDefault` (the class's spellcasting ability, for spells which don't name one).
+	 */
 	getSources () {
 		const out = [];
 		const getUid = ent => this._ui.constructor.getUid(ent);
 
-		const add = ({key, prefix, tag = null, ent}) => {
+		const add = ({key, prefix, label = null, tag = null, ent, cls = null, level = null, abilityDefault = null, fnFilterBlock = null}) => {
 			// (`expanded` spells only add to a class' spell list; see `CharBuilderSummary.getClassSpellList`)
-			const blocks = (ent?.additionalSpells || []).filter(blk => this.constructor._TYPES.some(type => blk[type]));
+			const blocks = (ent?.additionalSpells || [])
+				.filter(blk => this.constructor._TYPES.some(type => blk[type]))
+				.filter(blk => !fnFilterBlock || fnFilterBlock(blk));
 			if (!blocks.length) return;
 			const name = this.constructor._getDisplayName(ent);
-			out.push({key, name, label: `${prefix}: ${name}`, prefix, tag, ent, blocks});
+			out.push({key, name, label: label || `${prefix}: ${name}`, prefix, tag, ent, blocks, cls, level, abilityDefault, isClass: !!cls});
 		};
+
+		const mods = this._ui.getAbilityMods();
+		this._ui.getClassMetas().forEach(meta => {
+			const {cls, sc, level} = meta;
+			const classHash = this._ui.constructor.getClassHash(cls);
+			const abilityDefault = CharBuilderUtil.getClassSpellcastingMeta({...meta, abilityMods: mods})?.ability || null;
+			add({
+				key: `class__${classHash}`,
+				prefix: cls.name,
+				label: `${cls.name}: Class Features`,
+				ent: cls,
+				cls,
+				level,
+				abilityDefault,
+				// (A 2014 Bard's Magical Secrets are chosen as spells known, and count against them)
+				fnFilterBlock: blk => blk.name !== "Magical Secrets",
+			});
+			if (sc) {
+				add({
+					key: `subclass__${classHash}__${this._ui.constructor.getSubclassKey(sc)}`,
+					prefix: cls.name,
+					label: `${cls.name}: ${sc.name}`,
+					ent: sc,
+					cls,
+					level,
+					abilityDefault,
+				});
+			}
+		});
 
 		// (A species with several versions, e.g. Elf lineages, needs one chosen in the Species step; its blocks are theirs)
 		const race = this._ui.race;
@@ -75,6 +111,8 @@ export class CharBuilderGrantedSpells {
 	 */
 	getResolved (src, {level}) {
 		const saved = this._getSaved(src.key);
+		// (A class's spells are gained by its level)
+		level = src.level ?? level;
 
 		const isBlockChoice = src.blocks.length > 1;
 		const ixBlock = isBlockChoice
@@ -90,7 +128,7 @@ export class CharBuilderGrantedSpells {
 			? abilityMeta
 			: abilityOptions
 				? (abilityOptions.length === 1 ? abilityOptions[0] : abilityOptions.includes(saved.ability) ? saved.ability : null)
-				: null;
+				: (src.abilityDefault || null);
 
 		const grants = block ? this._getGrants({src, block, saved, level}) : [];
 
@@ -109,6 +147,9 @@ export class CharBuilderGrantedSpells {
 	}
 
 	static getBlockName (block, ix) { return block.name || `Option ${ix + 1}`; }
+
+	/** E.g. "character level 3", or "Cleric level 3" for a class's spells. */
+	static getLevelReqText (src, levelReq) { return `${src.isClass ? `${src.prefix} level` : "character level"} ${levelReq}`; }
 
 	/**
 	 * Every group of spells in a block, by when it is gained and how it is cast.

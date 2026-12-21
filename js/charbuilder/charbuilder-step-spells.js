@@ -23,6 +23,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 	}
 
 	static _TITLE_MAX = "Maximum reached. Untick a spell to choose a different one.";
+	static _TITLE_ALWAYS = "A class feature already gives you this spell (see Spells from Class Features).";
 
 	_isAtMax ({meta, target, sp}) {
 		const {cntCantrips, cntSpells} = this._getCounts(meta);
@@ -133,9 +134,15 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 
 	// region Granted spells
 
-	/** Spells from the species, background, and feats. */
+	/** Spells from class features (e.g. Domain Spells), the species, the background, and feats. */
 	_render_granted ({wrp, sources}) {
-		CharBuilderStepBase.getSectionHeader("Spells from Species, Background & Feats").vee.appendTo(wrp);
+		const kinds = [
+			sources.some(src => src.isClass) ? "Class Features" : null,
+			sources.some(src => src.prefix === "Species") ? "Species" : null,
+			sources.some(src => src.prefix === "Background") ? "Background" : null,
+			sources.some(src => src.prefix === "Feat") ? "Feats" : null,
+		].filter(Boolean);
+		CharBuilderStepBase.getSectionHeader(`Spells from ${kinds.joinConjunct(", ", " & ")}`).vee.appendTo(wrp);
 
 		const level = this._parent.getTotalLevel();
 		const pb = CharBuilderUtil.getProficiencyBonus(level);
@@ -194,7 +201,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			const isComplete = !this._granted.getSourceMissingMessage(src, {level, resolved});
 			const {wrp: wrpSection, setIsComplete} = this._getSection({
 				key: `granted__${src.key}`,
-				htmlTitle: `${src.prefix}: ${src.tag ? Renderer.get().render(`{@${src.tag} ${src.ent.name}|${src.ent.source}|${src.name}}`) : src.name}`,
+				htmlTitle: src.tag ? `${src.prefix}: ${Renderer.get().render(`{@${src.tag} ${src.ent.name}|${src.ent.source}|${src.name}}`)}` : src.label.qq(),
 				htmlMeta: htmlCasting,
 				isOpenDefault: !isComplete,
 				body: [
@@ -207,13 +214,16 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		});
 	}
 
-	static _getLevelReqText (levelReq) { return levelReq > 1 ? `From level ${levelReq}` : ""; }
+	static _getLevelReqText (src, levelReq) {
+		if (levelReq <= 1) return "";
+		return src.isClass ? `From ${src.prefix} level ${levelReq}` : `From level ${levelReq}`;
+	}
 
 	_render_granted_getGrant ({src, grant, pb}) {
 		const usage = CharBuilderGrantedSpells.getUsageText({...grant, pb});
-		const ptLevel = this.constructor._getLevelReqText(grant.levelReq);
+		const ptLevel = this.constructor._getLevelReqText(src, grant.levelReq);
 		const clsMuted = grant.isAvailable ? "" : "ve-muted";
-		const titleMuted = grant.isAvailable ? "" : `title="Gained at character level ${grant.levelReq}"`;
+		const titleMuted = grant.isAvailable ? "" : `title="Gained at ${CharBuilderGrantedSpells.getLevelReqText(src, grant.levelReq).qq()}"`;
 
 		if (!grant.choice) {
 			return veT`<div class="ve-flex-v-center ve-flex-wrap ve-py-1 ve-charbuilder__spell-row ${clsMuted}" ${titleMuted}>
@@ -246,7 +256,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 				this._parent.doRenderActiveStep();
 			},
 		});
-		if (!grant.isAvailable) list.title = `Gained at character level ${grant.levelReq}`;
+		if (!grant.isAvailable) list.title = `Gained at ${CharBuilderGrantedSpells.getLevelReqText(src, grant.levelReq)}`;
 		return veT`<div class="ve-flex-col ve-mt-1 ${clsMuted}">${list}</div>`;
 	}
 
@@ -291,7 +301,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 
 		const selected = new Set(this._state.spells?.[key] || []);
 
-		const spellsAvailable = this._parent.summary.getClassSpellList(cls, sc)
+		const spellsAvailable = this._parent.summary.getClassSpellList(cls, sc, {level: meta.level})
 			.filter(sp => sp.level <= spellMeta.maxSpellLevel);
 		// Spells chosen before which are no longer available (e.g. after lowering the class's level, or changing its
 		//  subclass) are still listed, so that they can be unticked
@@ -302,6 +312,15 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			.sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSortLower(a.name, b.name) || SortUtil.ascSortLower(a.source, b.source));
 		const isSpellbook = spellMeta.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK;
 		const getUidsPrepared = () => this._parent.summary.getPreparedSpellUids(cls, spellMeta.prepareMode);
+
+		// Spells the class's features always give (e.g. Domain Spells), which needn't be chosen too
+		const uidsAlways = new Set(
+			summ.grantedSpells
+				.filter(gs => gs.cls === cls)
+				.flatMap(gs => gs.spells)
+				.filter(({type, recharge}) => (type === "prepared" || type === "known") && !recharge)
+				.map(({sp}) => this._parent.constructor.getUid(sp)),
+		);
 
 		const dispCounts = veT`<div class="ve-flex-v-center ve-flex-wrap"></div>`;
 		const hkCounts = () => {
@@ -339,8 +358,13 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			const {cntCantrips, cntSpells} = this._getCounts(meta);
 			const isCantripsFull = !!spellMeta.cntCantrips && cntCantrips >= spellMeta.cntCantrips;
 			const isSpellsFull = target.cnt != null && cntSpells >= target.cnt;
-			rowMetas.forEach(({sp, cb, row}) => {
+			rowMetas.forEach(({sp, uid, cb, row}) => {
 				if (cb.checked) return;
+				if (uidsAlways.has(uid)) {
+					cb.disabled = true;
+					cb.title = this.constructor._TITLE_ALWAYS;
+					return;
+				}
 				const isFull = sp.level === 0 ? isCantripsFull : isSpellsFull;
 				cb.disabled = isFull;
 				cb.title = isFull ? this.constructor._TITLE_MAX : "";
@@ -395,6 +419,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			const markers = [
 				sp.meta?.ritual ? `<span class="ve-muted ve-small" title="Ritual">(R)</span>` : "",
 				sp.duration?.some(d => d.concentration) ? `<span class="ve-muted ve-small" title="Concentration">(C)</span>` : "",
+				uidsAlways.has(uid) ? `<span class="ve-small ve-muted" title="${this.constructor._TITLE_ALWAYS}">(always ${spellMeta.prepareMode || sp.level === 0 ? "prepared" : "known"})</span>` : "",
 				isUnavailable ? `<span class="ve-small text-danger" title="${sp.level > spellMeta.maxSpellLevel ? `Above the highest spell level this class can cast (${Parser.getOrdinalForm(spellMeta.maxSpellLevel)})` : "Not on this class's spell list"}; untick it to remove it">(unavailable)</span>` : "",
 			].filter(Boolean).join(" ");
 

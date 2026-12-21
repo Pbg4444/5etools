@@ -840,19 +840,31 @@ export class CharSheetUi {
 	 * save DC (if any).
 	 */
 	static _getSpellGroups (s) {
-		return [
-			...s.spellcasting.map(sc => ({
+		// A class's own granted spells (e.g. Domain Spells) are listed with its other spells
+		const grantedRemaining = [...s.grantedSpells];
+		const casterGroups = s.spellcasting.map(sc => {
+			const grantedMerged = grantedRemaining.filter(gs => gs.cls === sc.cls && (!gs.ability || gs.ability === sc.ability));
+			grantedMerged.forEach(gs => grantedRemaining.splice(grantedRemaining.indexOf(gs), 1));
+			const spellsChosen = new Set(sc.spells);
+			return {
 				name: sc.cls.name,
 				htmlTitle: `${sc.cls.name}${sc.sc ? ` <span class="ve-small ve-muted">(${(sc.sc.shortName || sc.sc.name).qq()})</span>` : ""}`,
 				ability: sc.ability,
 				attack: sc.attack,
 				dc: sc.dc,
-				spells: sc.spells.map(sp => ({sp, usage: null})),
+				spells: [
+					...sc.spells.map(sp => ({sp, usage: null})),
+					...grantedMerged.flatMap(gs => gs.spells).filter(({sp}) => !spellsChosen.has(sp)),
+				],
 				caster: sc,
-			})),
-			...s.grantedSpells.map(gs => ({
+			};
+		});
+
+		return [
+			...casterGroups,
+			...grantedRemaining.map(gs => ({
 				name: gs.name,
-				htmlTitle: `${gs.name.qq()} <span class="ve-small ve-muted">(${gs.label.split(":")[0].qq()})</span>`,
+				htmlTitle: gs.name === gs.prefix ? gs.name.qq() : `${gs.name.qq()} <span class="ve-small ve-muted">(${gs.prefix.qq()})</span>`,
 				ability: gs.ability,
 				attack: gs.attack,
 				dc: gs.dc,
@@ -1054,7 +1066,8 @@ export class CharSheetUi {
 
 		// A Wizard's spellbook spells: prepared or not (click to change)
 		const caster = grp.caster;
-		if (caster?.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK && caster.uidsPrepared && sp.level > 0) {
+		// (Spells which a class feature grants, which have a usage, are always prepared)
+		if (caster?.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK && caster.uidsPrepared && sp.level > 0 && usage == null) {
 			const isPrepared = caster.uidsPrepared.has(this._ui.constructor.getUid(sp));
 			const btn = veT`<button class="ve-charsheet__pip ve-charsheet__pip--prepared ${isPrepared ? "ve-charsheet__pip--filled" : ""} ve-mr-2 ve-no-shrink" title="${isPrepared ? "Prepared (click to unprepare)" : "Not prepared (click to prepare)"}"></button>`
 				.vee.onn("click", evt => {
