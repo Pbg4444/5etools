@@ -124,8 +124,7 @@ export class CharBuilderUtil {
 		(cls.classFeatures || [])
 			.slice(0, level)
 			.forEach((lvlFeatures, ixLvl) => {
-				(lvlFeatures || []).forEach(ent => {
-					if (!ent || typeof ent !== "object") return;
+				(lvlFeatures || []).flatMap(ent => this._getFeaturesUnwrapped(ent)).forEach(ent => {
 					out.push({level: ent.level || ixLvl + 1, entity: ent, isSubclass: false, isOptional: !!ent.isClassFeatureVariant});
 				});
 			});
@@ -133,8 +132,7 @@ export class CharBuilderUtil {
 		if (sc) {
 			(sc.subclassFeatures || [])
 				.forEach(lvlFeatures => {
-					(lvlFeatures || []).forEach(ent => {
-						if (!ent || typeof ent !== "object") return;
+					(lvlFeatures || []).flatMap(ent => this._getFeaturesUnwrapped(ent)).forEach(ent => {
 						if ((ent.level || 0) > level) return;
 						out.push({level: ent.level, entity: ent, isSubclass: true, isOptional: !!ent.isClassFeatureVariant});
 					});
@@ -142,6 +140,18 @@ export class CharBuilderUtil {
 		}
 
 		return out.sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSort(Number(a.isSubclass), Number(b.isSubclass)));
+	}
+
+	/**
+	 * A feature, or the features within a nameless wrapper: some subclass features load as `{type: "entries", entries:
+	 *  [<the features>]}` (e.g. a 2024 Life Domain's "Blessed Healer"), which would otherwise show without a name.
+	 */
+	static _getFeaturesUnwrapped (ent) {
+		if (!ent || typeof ent !== "object") return [];
+		if (ent.name) return [ent];
+		const children = (ent.entries || []).filter(it => it && typeof it === "object" && it.name);
+		if (!children.length) return [];
+		return children.flatMap(child => this._getFeaturesUnwrapped({...child, level: child.level ?? ent.level}));
 	}
 
 	static _isAsiFeature (ent) {
