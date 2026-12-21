@@ -681,8 +681,12 @@ export class CharBuilderFoundry {
 		spells.pact = {value: Math.max(0, (s.slots.pact?.count || 0) - s.pactSpent), override: null};
 		// endregion
 
-		const unarmoredDefense = {con: "unarmoredBarb", wis: "unarmoredMonk"}[s.ac.unarmoredDefenseAbilities?.[0]] || null;
-		const ac = st.acBonus
+		const unarmoredDefense = s.ac.unarmoredDefenseName === "Unarmored Defense"
+			? {con: "unarmoredBarb", wis: "unarmoredMonk"}[s.ac.unarmoredDefenseAbilities?.[0]] || null
+			: null;
+		// Anything Foundry can't work out from the items, e.g. natural armor or the Defense fighting style
+		const isFlatAc = !!(s.ac.bonus || s.ac.bonusArmored || (s.ac.unarmoredDefenseName && !unarmoredDefense));
+		const ac = isFlatAc
 			? {calc: "flat", flat: s.ac.ac, formula: ""}
 			: {calc: unarmoredDefense || "default", flat: null, formula: ""};
 

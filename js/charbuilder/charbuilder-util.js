@@ -694,12 +694,12 @@ export class CharBuilderUtil {
 		return (item?.property || []).map(it => (typeof it === "string" ? it : it.uid || "").split("|")[0]);
 	}
 
-	static _getArmorAc ({armor, dexMod}) {
+	static _getArmorAc ({armor, dexMod, dexMaxMedium = null}) {
 		const base = armor.ac || 0;
 		const bonus = Number(armor.bonusAc) || 0;
 		switch (this.getItemTypeAbv(armor)) {
 			case Parser.ITM_TYP_ABV__LIGHT_ARMOR: return base + bonus + dexMod;
-			case Parser.ITM_TYP_ABV__MEDIUM_ARMOR: return base + bonus + Math.min(dexMod, armor.dexterityMax ?? 2);
+			case Parser.ITM_TYP_ABV__MEDIUM_ARMOR: return base + bonus + Math.min(dexMod, Math.max(armor.dexterityMax ?? 2, dexMaxMedium ?? 0));
 			case Parser.ITM_TYP_ABV__HEAVY_ARMOR: return base + bonus;
 			default: return base + bonus;
 		}
@@ -709,15 +709,19 @@ export class CharBuilderUtil {
 	 * Determine the best AC available from the given inventory.
 	 * @param items Resolved item entities in the character's inventory.
 	 * @param abilityMods Ability modifiers.
-	 * @param [unarmoredDefenses] Array of `{abilities, isNoShield}`, where `abilities` are added to `10 + DEX` when
-	 *   unarmored (e.g. `["con"]` for a Barbarian), and `isNoShield` marks options which a shield breaks (e.g. Monk).
+	 * @param [unarmoredDefenses] Array of `{name, base, abilities, isDex, isNoShield}`, which give `base` (default 10)
+	 *   + DEX (unless `isDex` is false) + the `abilities` while unarmored (e.g. `["con"]` for a Barbarian, or a base of
+	 *   17 without DEX for a Tortle). `isNoShield` marks options which a shield breaks (e.g. Monk).
 	 * @param [bonus] Flat bonus.
-	 * @return {{ac: number, armor: ?object, shield: ?object, isUnarmored: boolean, unarmoredDefenseAbilities?: string[]}}
+	 * @param [bonusArmored] Bonus while wearing armor (e.g. the Defense fighting style).
+	 * @param [dexMaxMedium] The most DEX which counts in medium armor (e.g. 3 with Medium Armor Master).
+	 * @param [isNoArmor] If worn armor gives no benefit (e.g. a Tortle's shell).
+	 * @return {{ac: number, armor: ?object, shield: ?object, isUnarmored: boolean, unarmoredDefenseAbilities?: string[], unarmoredDefenseName?: string, bonusArmored?: number, bonus: number}}
 	 */
-	static getArmorClass ({items, abilityMods, unarmoredDefenses = [], bonus = 0}) {
+	static getArmorClass ({items, abilityMods, unarmoredDefenses = [], bonus = 0, bonusArmored = 0, dexMaxMedium = null, isNoArmor = false}) {
 		const dexMod = abilityMods.dex || 0;
 
-		const armors = (items || []).filter(it => this.isArmor(it));
+		const armors = isNoArmor ? [] : (items || []).filter(it => this.isArmor(it));
 		const shields = (items || []).filter(it => this.isShield(it));
 		const shield = shields.length
 			? shields.sort((a, b) => SortUtil.ascSort((b.ac || 0) + (Number(b.bonusAc) || 0), (a.ac || 0) + (Number(a.bonusAc) || 0)))[0]
@@ -726,21 +730,64 @@ export class CharBuilderUtil {
 
 		const candidates = [
 			{ac: 10 + dexMod + shieldAc, armor: null, shield, isUnarmored: true},
-			...armors.map(armor => ({ac: this._getArmorAc({armor, dexMod}) + shieldAc, armor, shield, isUnarmored: false})),
-			...unarmoredDefenses.map(({abilities, isNoShield}) => {
-				const fromAbils = abilities.map(ab => abilityMods[ab] || 0).sum();
-				return {
-					ac: 10 + dexMod + fromAbils + (isNoShield ? 0 : shieldAc),
-					armor: null,
-					shield: isNoShield ? null : shield,
-					isUnarmored: true,
-					unarmoredDefenseAbilities: abilities,
-				};
-			}),
+			...armors.map(armor => ({ac: this._getArmorAc({armor, dexMod, dexMaxMedium}) + shieldAc + bonusArmored, armor, shield, isUnarmored: false, bonusArmored: bonusArmored || undefined})),
+			...unarmoredDefenses
+				// Equipping a shield turns off unarmored defenses which forbid one, rather than taking the shield off
+				.filter(({isNoShield}) => !isNoShield || !shield)
+				.map(({name, base = 10, abilities = [], isDex = true}) => {
+					const fromAbils = abilities.map(ab => abilityMods[ab] || 0).sum();
+					return {
+						ac: base + (isDex ? dexMod : 0) + fromAbils + shieldAc,
+						armor: null,
+						shield,
+						isUnarmored: true,
+						unarmoredDefenseAbilities: abilities,
+						unarmoredDefenseName: name,
+					};
+				}),
 		];
 
 		const best = candidates.sort((a, b) => SortUtil.ascSort(b.ac, a.ac))[0];
-		return {...best, ac: best.ac + bonus};
+		return {...best, ac: best.ac + bonus, bonus};
+	}
+
+	/** Find an entry by name (case-insensitive) within an entity, including the entries nested within it. */
+	static findEntryByName (ent, nameLower) {
+		if (ent == null || typeof ent !== "object") return null;
+		if (ent instanceof Array) {
+			for (const it of ent) {
+				const found = this.findEntryByName(it, nameLower);
+				if (found) return found;
+			}
+			return null;
+		}
+		if ((ent.name || "").toLowerCase().trim() === nameLower) return ent;
+		return this.findEntryByName(ent.entries, nameLower);
+	}
+
+	/** All the text within some entries, without tags, e.g. for matching rules text. */
+	static getEntriesText (entries) {
+		const out = [];
+		const walk = ent => {
+			if (ent == null) return;
+			if (typeof ent === "string") return out.push(Renderer.stripTags(ent));
+			if (ent instanceof Array) return ent.forEach(walk);
+			if (typeof ent !== "object") return;
+			walk(ent.entries);
+			walk(ent.items);
+			if (typeof ent.entry === "string" || ent.entry instanceof Object) walk(ent.entry);
+		};
+		walk(entries);
+		return out.join(" ");
+	}
+
+	/** A short description of where an AC comes from, e.g. for a tooltip. */
+	static getArmorClassTitle (acMeta) {
+		return [
+			acMeta.armor ? `Armor: ${acMeta.armor.name}` : acMeta.unarmoredDefenseName ? `Unarmored: ${acMeta.unarmoredDefenseName}` : "Unarmored",
+			acMeta.shield ? `Shield: ${acMeta.shield.name}` : null,
+			acMeta.bonusArmored ? `${UiUtil.intToBonus(acMeta.bonusArmored)} while wearing armor` : null,
+		].filter(Boolean).join("; ");
 	}
 
 	/**

@@ -863,15 +863,95 @@ export class CharBuilderSummary {
 
 	// region Full summary
 
-	_getUnarmoredDefenses (metas) {
+	_getUnarmoredDefenses ({metas, race}) {
 		const out = [];
 		metas.forEach(({cls, sc, level}) => {
-			const hasUnarmored = CharBuilderUtil.getFeatures({cls, sc, level}).some(({entity}) => (entity.name || "").toLowerCase() === "unarmored defense");
-			if (!hasUnarmored) return;
-			if (cls.name === "Barbarian") out.push({abilities: ["con"], isNoShield: false});
-			else if (cls.name === "Monk") out.push({abilities: ["wis"], isNoShield: true});
+			const features = CharBuilderUtil.getFeatures({cls, sc, level});
+			const hasUnarmored = features.some(({entity}) => (entity.name || "").toLowerCase() === "unarmored defense");
+			if (hasUnarmored) {
+				if (cls.name === "Barbarian") out.push({name: "Unarmored Defense", abilities: ["con"]});
+				else if (cls.name === "Monk") out.push({name: "Unarmored Defense", abilities: ["wis"], isNoShield: true});
+			}
+
+			// Draconic sorcerers: 13 + DEX (2014), or 10 + DEX + CHA (2024)
+			const draconic = this.constructor._getDraconicResilience(features);
+			if (draconic) {
+				out.push(this.constructor._getNaturalArmorFromText({
+					name: "Draconic Resilience",
+					text: CharBuilderUtil.getEntriesText(draconic.entries),
+				}) || {name: "Draconic Resilience", base: 13});
+			}
 		});
+
+		this._getRaceTraits(race).forEach(({name, entity}) => {
+			const meta = this.constructor._getNaturalArmorFromText({name, text: CharBuilderUtil.getEntriesText(entity.entries)});
+			if (meta) out.push(meta);
+		});
+
 		return out;
+	}
+
+	/**
+	 * Parse a natural armor trait, e.g. "your base AC is 13 + your Dexterity modifier" or "a base AC of 17 (your
+	 * Dexterity modifier doesn't affect this number)".
+	 */
+	static _getNaturalArmorFromText ({name, text}) {
+		const mFlat = /base (?:AC|Armor Class) of (\d+) \(your Dexterity modifier doesn't affect/i.exec(text);
+		if (mFlat) return {name, base: Number(mFlat[1]), isDex: false};
+
+		const mPlus = /(?:AC|Armor Class) (?:is|equals|of) (\d+) (?:\+|plus) (?:your )?(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)(?: modifier)?(?: and (?:your )?(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma))?/i.exec(text);
+		if (!mPlus) return null;
+		const abils = [mPlus[2], mPlus[3]].filter(Boolean).map(it => it.toLowerCase().slice(0, 3));
+		return {
+			name,
+			base: Number(mPlus[1]),
+			isDex: abils.includes("dex"),
+			abilities: abils.filter(ab => ab !== "dex"),
+		};
+	}
+
+	/** Always-on AC bonuses from species traits, e.g. a Warforged's Integrated Protection. */
+	_getRaceAcBonus (race) {
+		return this._getRaceTraits(race)
+			.filter(({name}) => /^(?:natural armor|integrated protection)$/i.test(name.trim()))
+			.map(({entity}) => {
+				const m = /\+(\d+) bonus to (?:your )?(?:AC|Armor Class)/i.exec(CharBuilderUtil.getEntriesText(entity.entries));
+				return m ? Number(m[1]) : 0;
+			})
+			.sum();
+	}
+
+	/** Species whose shell makes worn armor useless, e.g. a Tortle. */
+	_isRaceNoArmor (race) {
+		return this._getRaceTraits(race)
+			.some(({entity}) => /can't wear light, medium, or heavy armor|gain no benefit from wearing armor/i.test(CharBuilderUtil.getEntriesText(entity.entries)));
+	}
+
+	/** Extra hit points per level from species traits, e.g. Dwarven Toughness. */
+	_getRaceHpPerLevel (race) {
+		return this._getRaceTraits(race)
+			.map(({entity}) => {
+				const m = /hit point maximum increases by (\d+),? and it increases by (\d+) (?:again )?(?:every time|whenever) you gain a level\b/i.exec(CharBuilderUtil.getEntriesText(entity.entries));
+				return m && m[1] === m[2] ? Number(m[1]) : 0;
+			})
+			.sum();
+	}
+
+	/** The Draconic Sorcerer feature, which is nested within the subclass's first feature. */
+	static _getDraconicResilience (features) {
+		return features
+			.filter(({isSubclass}) => isSubclass)
+			.map(({entity}) => CharBuilderUtil.findEntryByName(entity, "draconic resilience"))
+			.find(Boolean) || null;
+	}
+
+	/** Extra hit points from class features, e.g. a Draconic Sorcerer's +1 per Sorcerer level. */
+	static _getClassHpBonus (metas) {
+		return metas
+			.map(({cls, sc, level}) => {
+				return this._getDraconicResilience(CharBuilderUtil.getFeatures({cls, sc, level})) ? level : 0;
+			})
+			.sum();
 	}
 
 	/** Species entries which are covered elsewhere on the sheet, and so are not listed as traits. */
@@ -996,19 +1076,17 @@ export class CharBuilderSummary {
 		// endregion
 
 		// region Combat
-		const hpPerLevelBonus = (st.hpPerLevelBonus || 0) + (featNamesLower.has("tough") ? 2 : 0);
+		const hpPerLevelBonus = (st.hpPerLevelBonus || 0)
+			+ (featNamesLower.has("tough") ? 2 : 0)
+			+ this._getRaceHpPerLevel(race);
 		const hpMax = CharBuilderUtil.getMaxHp({classMetas: metas, conMod: mods.con, hpPerLevelBonus: 0, hpBonus: 0})
 			+ hpPerLevelBonus * totalLevel
+			+ this.constructor._getClassHpBonus(metas)
+			+ (featNamesLower.has("boon of fortitude") ? 40 : 0)
 			+ (st.hpBonus || 0);
 
 		const inventory = this.getInventory();
 		const inventoryItems = inventory.entries.map(it => it.item).filter(Boolean);
-		const acMeta = CharBuilderUtil.getArmorClass({
-			items: inventory.entries.filter(it => it.isEquipped).map(it => it.item).filter(Boolean),
-			abilityMods: mods,
-			unarmoredDefenses: this._getUnarmoredDefenses(metas),
-			bonus: st.acBonus || 0,
-		});
 
 		let initiativeBonus = mods.dex + (st.initiativeBonus || 0);
 		const alert = feats.find(({feat}) => feat.name.toLowerCase() === "alert");
@@ -1087,6 +1165,20 @@ export class CharBuilderSummary {
 				.map(custom => this._getCustomFeature(custom, {optProgMetas}))
 				.filter(Boolean),
 		];
+		// endregion
+
+		// region Armor class
+		// The Defense fighting style, as an optional feature (2014) or a feat (2024)
+		const isDefenseStyle = features.some(({name, entity}) => name === "Defense" && (entity?.featureType || entity?.category?.startsWith("FS")));
+		const acMeta = CharBuilderUtil.getArmorClass({
+			items: inventory.entries.filter(it => it.isEquipped).map(it => it.item).filter(Boolean),
+			abilityMods: mods,
+			unarmoredDefenses: this._getUnarmoredDefenses({metas, race}),
+			bonus: (st.acBonus || 0) + this._getRaceAcBonus(race),
+			bonusArmored: isDefenseStyle ? 1 : 0,
+			dexMaxMedium: featNamesLower.has("medium armor master") ? 3 : null,
+			isNoArmor: this._isRaceNoArmor(race),
+		});
 		// endregion
 
 		const size = st.size || race?.size?.[0] || null;

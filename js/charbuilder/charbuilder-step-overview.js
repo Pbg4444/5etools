@@ -122,10 +122,7 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 	}
 
 	_render_getTopStats (s) {
-		const acTitle = [
-			s.ac.armor ? `Armor: ${s.ac.armor.name}` : "Unarmored",
-			s.ac.shield ? `Shield: ${s.ac.shield.name}` : null,
-		].filter(Boolean).join("; ");
+		const acTitle = CharBuilderUtil.getArmorClassTitle(s.ac);
 
 		const stats = [
 			{lbl: "Armor Class", val: s.ac.ac, title: acTitle},

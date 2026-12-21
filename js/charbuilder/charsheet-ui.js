@@ -644,10 +644,7 @@ export class CharSheetUi {
 	// region Main: combat strip
 
 	_render_getCombatStrip (s) {
-		const acTitle = [
-			s.ac.armor ? `Armor: ${s.ac.armor.name}` : "Unarmored",
-			s.ac.shield ? `Shield: ${s.ac.shield.name}` : null,
-		].filter(Boolean).join("; ");
+		const acTitle = CharBuilderUtil.getArmorClassTitle(s.ac);
 
 		const getBonusIpt = ({prop, title}) => veT`<label class="ve-flex-v-center ve-small ve-muted ve-no-wrap ve-mt-1" title="${title.qq()}">\u00B1 ${this._getIptNumber({value: this._state[prop] || 0, clazz: "ve-charsheet__ipt-bonus ve-ml-1", fnChange: nxt => this._state[prop] = nxt})}</label>`;
 
