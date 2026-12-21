@@ -436,7 +436,7 @@ export class CharSheetUi {
 				: veT`<div class="ve-charsheet__ability-score" title="${nameFull} score">${score}</div>`;
 
 			return veT`<div class="ve-flex-col ve-flex-v-center ve-charsheet__ability">
-				<div class="ve-charsheet__ability-lbl" title="${nameFull}">${nameFull}</div>
+				<div class="ve-charsheet__ability-lbl" title="${nameFull}">${ab.toUpperCase()}</div>
 				<div class="ve-charsheet__ability-mod" title="Roll a ${nameFull} check">${Renderer.get().render(`{@d20 ${mod}||${nameFull} Check}`)}</div>
 				${eleScore}
 			</div>`;
@@ -744,7 +744,7 @@ export class CharSheetUi {
 		const conditions = s.play.conditions;
 
 		const chips = conditions.map(cond => {
-			const btnRemove = veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-charsheet__chip-remove" title="Remove"><span class="glyphicon glyphicon-remove"></span></button>`
+			const btnRemove = veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-charsheet__chip-remove" title="Remove"><span class="fas fa-xmark"></span></button>`
 				.vee.onn("click", () => this._state.conditions = conditions.filter(it => it !== cond));
 			return veT`<span class="ve-flex-v-center ve-charsheet__chip">${Renderer.get().render(`{@condition ${cond.toTitleCase()}}`)}${btnRemove}</span>`;
 		});

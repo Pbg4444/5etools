@@ -199,10 +199,11 @@
 			align-items: stretch;
 		}
 
+		// The same gap between every box of the top row, as between the groups of boxes
 		&__abilities {
 			display: grid;
 			grid-template-columns: repeat(6, minmax(72px, 1fr));
-			gap: 6px;
+			gap: 8px;
 			flex: 3 1 480px;
 		}
 
@@ -212,6 +213,12 @@
 			border-radius: 8px;
 			background-color: vars.$rgb-bg--alt;
 			min-width: 0;
+		}
+
+		// Label at the top, value in the middle, and the score/second label at the bottom, alike in every box
+		&__ability,
+		& &__stat {
+			justify-content: space-between;
 		}
 
 		&__ability-lbl,
@@ -250,7 +257,7 @@
 
 		&__top-stats {
 			display: flex;
-			gap: 6px;
+			gap: 8px;
 			flex: 1 1 240px;
 		}
 
@@ -485,16 +492,32 @@
 		}
 
 		&__chip {
-			gap: 2px;
-			padding: 0 0 0 6px;
+			gap: 4px;
+			padding: 1px 2px 1px 6px;
 			border: 1px solid vars.$rgb-border-grey;
-			border-radius: 10px;
+			border-radius: 4px;
 			font-size: 0.9em;
+			line-height: 1.3;
 		}
 
+		// A small cross, centred beside the name
 		&__chip-remove {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 18px;
+			height: 18px;
+			padding: 0 !important;
 			border: none !important;
+			border-radius: 3px;
 			background: transparent !important;
+			font-size: 11px;
+			line-height: 1;
+			opacity: 0.7;
+
+			&:hover {
+				opacity: 1;
+			}
 		}
 
 		&__sel-exhaustion {
