@@ -14,7 +14,8 @@ export class CharBuilderUtil {
 	}
 
 	static getProficiencyBonus (totalLevel) {
-		return Parser.levelToPb(Math.max(1, totalLevel || 0));
+		// Imported characters may be above the maximum level, which the builder doesn't allow
+		return Parser.levelToPb(Math.max(1, Math.min(this.MAX_LEVEL, totalLevel || 0)));
 	}
 
 	static getAbilityMod (score) {

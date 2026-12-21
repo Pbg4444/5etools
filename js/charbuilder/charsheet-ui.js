@@ -486,7 +486,7 @@ export class CharSheetUi {
 					...(isDamagedWhileDown ? {deathSaveFailures: Math.min(3, (this._state.deathSaveFailures || 0) + 1)} : {}),
 				});
 				if (isDamagedWhileDown) JqueryUtil.doToast({type: "warning", content: "Damage at 0 hit points: one death saving throw failure (two for a critical hit)."});
-				if (remaining > 0 && currentNxt === 0 && remaining - hp.current >= hp.max) {
+				if (hp.max > 0 && remaining > 0 && currentNxt === 0 && remaining - hp.current >= hp.max) {
 					JqueryUtil.doToast({type: "danger", content: "The remaining damage equals or exceeds your hit point maximum: this is instant death!"});
 				}
 			});
@@ -1401,9 +1401,12 @@ export class CharSheetUi {
 						const conMod = sCur.abilities.con.mod;
 						const healed = Math.max(0, roll + conMod);
 						const nxtCurrent = Math.min(sCur.hp.max, sCur.hp.current + healed);
+						// Regaining hit points at 0 resets death saving throws, as when healed
+						const isRevived = sCur.hp.current === 0 && nxtCurrent > 0;
 						this._ui.proxyAssignSimple("state", {
 							hitDiceSpent: {...(this._state.hitDiceSpent || {}), [pool.faces]: poolCur.spent + 1},
 							hpCurrent: nxtCurrent >= sCur.hp.max ? null : nxtCurrent,
+							...(isRevived ? {deathSaveSuccesses: 0, deathSaveFailures: 0} : {}),
 						});
 						veT`<div>Rolled 1d${pool.faces} (${roll}) ${conMod >= 0 ? "+" : "\u2212"} ${Math.abs(conMod)} = <b>${healed}</b> hit points regained.</div>`.vee.appendTo(wrpLog);
 						renderPools();
@@ -1445,9 +1448,12 @@ export class CharSheetUi {
 		const metas = this._ui.getClassMetas();
 		const isAllHitDice = !!metas.length && metas.every(({cls}) => cls.edition === "one");
 
+		const isDown = this._ui.summary.getSummary().hp.current === 0;
+		const ptDown = isDown ? `<br><span class="ve-muted">A character at 0 hit points gains no benefit from a long rest, unless your DM allows it.</span>` : "";
+
 		if (!await InputUiUtil.pGetUserBoolean({
 			title: "Long Rest",
-			htmlDescription: `<div>You regain all lost hit points, all spell slots, and ${isAllHitDice ? "all spent" : "half your total"} hit dice. Your exhaustion level is reduced by 1.<br>Take a long rest?</div>`,
+			htmlDescription: `<div>You regain all lost hit points, all spell slots, and ${isAllHitDice ? "all spent" : "half your total"} hit dice. Your exhaustion level is reduced by 1.${ptDown}<br>Take a long rest?</div>`,
 			textYes: "Long Rest",
 			textNo: "Cancel",
 		})) return;

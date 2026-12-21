@@ -982,7 +982,8 @@ export class CharBuilderSummary {
 
 	_getHpMeta ({hpMax, metas}) {
 		const st = this._parent.state;
-		const current = st.hpCurrent == null ? hpMax : Math.max(0, Math.min(hpMax, st.hpCurrent));
+		const currentRaw = st.hpCurrent == null || st.hpCurrent === "" ? NaN : Number(st.hpCurrent);
+		const current = isNaN(currentRaw) ? hpMax : Math.max(0, Math.min(hpMax, currentRaw));
 		const hitDicePools = CharBuilderUtil.getHitDicePools(metas)
 			.map(({faces, total}) => {
 				const spent = Math.max(0, Math.min(total, Number(st.hitDiceSpent?.[faces]) || 0));
@@ -1244,7 +1245,7 @@ export class CharBuilderSummary {
 
 			play: {
 				isInspired: !!st.isInspired,
-				exhaustion: Math.max(0, Math.min(10, Number(st.exhaustion) || 0)),
+				exhaustion: Math.max(0, Math.min(6, Number(st.exhaustion) || 0)),
 				conditions: [...(st.conditions || [])],
 				deathSaveSuccesses: Math.max(0, Math.min(3, Number(st.deathSaveSuccesses) || 0)),
 				deathSaveFailures: Math.max(0, Math.min(3, Number(st.deathSaveFailures) || 0)),
