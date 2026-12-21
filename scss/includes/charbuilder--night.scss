@@ -16,8 +16,22 @@
 				background-color: vars--night.$rgb-bg--alt-night;
 			}
 
+			&__level-row,
+			&__choice-list {
+				background-color: vars--night.$rgb-bg--night;
+			}
+
 			&__level-row--active {
-				background-color: rgb(255 255 255 / 6%);
+				background-color: #4a4a4a;
+			}
+
+			&__choice-row:nth-child(even) {
+				background-color: rgb(255 255 255 / 5%);
+			}
+
+			&__level-row:hover,
+			&__choice-row:hover {
+				background-color: rgb(255 255 255 / 10%);
 			}
 
 			&__footer,

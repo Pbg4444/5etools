@@ -243,19 +243,24 @@
 			padding-bottom: 2px;
 		}
 
+		// Rows alternate between the page background and a slightly darker stripe
 		&__choice-list {
 			max-height: 320px;
 			overflow-y: auto;
+			background-color: vars.$rgb-bg;
 		}
 
 		&__choice-row {
-			padding: 3px 4px;
-			border-bottom: 1px solid vars.$rgb-border-grey--muted;
+			padding: 4px 6px;
 			font-weight: normal;
 			cursor: pointer;
 
-			&:hover {
+			&:nth-child(even) {
 				background-color: vars.$rgb-stripe-grey;
+			}
+
+			&:hover {
+				background-color: rgb(136 136 136 / 22%);
 			}
 		}
 
@@ -264,9 +269,11 @@
 			border-top: 1px solid vars.$rgb-border-grey;
 		}
 
+		// Levels above the chosen one sit on the page background; the chosen level and those below it are highlighted
 		&__level-row {
 			padding: 2px 4px;
 			border-bottom: 1px solid vars.$rgb-border-grey--muted;
+			background-color: vars.$rgb-bg;
 			font-weight: normal;
 			cursor: pointer;
 
@@ -276,12 +283,16 @@
 		}
 
 		&__level-row--active {
-			background-color: rgba(vars.$rgb-active-blue, 0.08);
+			background-color: rgba(vars.$rgb-active-blue, 0.14);
 		}
 
+		// Fade the contents, not the row, so its background still matches the rows around it
 		&__level-row--disabled {
-			opacity: 0.55;
 			cursor: default;
+
+			> * {
+				opacity: 0.5;
+			}
 		}
 
 		&__level-num {
@@ -291,9 +302,13 @@
 		}
 		// endregion
 
+		// Fade the contents, not the row, so its background still matches the rows around it
 		&__choice-row--disabled {
-			opacity: 0.55;
 			cursor: default;
+
+			> * {
+				opacity: 0.5;
+			}
 		}
 		// endregion
 
