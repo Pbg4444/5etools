@@ -392,7 +392,9 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 					: lvl === level ? "Click again to remove the levels added" : "";
 
 			const rad = veT`<input type="radio" name="${nameRadio}" class="ve-mr-2 ve-no-shrink">`;
-			rad.checked = lvl === level;
+			// A level which can't be picked isn't shown as chosen either (browsers draw a disabled, checked radio lighter
+			//  than the others); the row highlight shows the levels the class has
+			rad.checked = lvl === level && !isDisabled;
 			rad.disabled = isDisabled;
 			// Clicking the chosen level again unselects it, going back to the starting level
 			rad.vee.onn("click", () => fnSetLevel(lvl === level ? minLevel : lvl));
