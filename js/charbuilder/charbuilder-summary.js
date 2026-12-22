@@ -1,7 +1,12 @@
 import {CharBuilderUtil} from "./charbuilder-util.js";
+import {CharBuilderAttacks} from "./charbuilder-attacks.js";
+import {CharBuilderEffects} from "./charbuilder-effects.js";
+import {CharBuilderFeatAbility} from "./charbuilder-feat-ability.js";
 import {CharBuilderFeatureProfs} from "./charbuilder-feature-profs.js";
 import {CharBuilderGrantedSpells} from "./charbuilder-granted-spells.js";
+import {CharBuilderItemEffects} from "./charbuilder-item-effects.js";
 import {CharBuilderResources} from "./charbuilder-resources.js";
+import {CharBuilderRollMods} from "./charbuilder-roll-mods.js";
 
 /**
  * Derives the computed character (proficiencies, inventory, sheet values) from the builder's state.
@@ -427,8 +432,9 @@ export class CharBuilderSummary {
 	// region Feats
 
 	/**
-	 * Feats from the ability scores step (species, background, ASIs), then those granted by classes.
-	 * @return {Array<{feat: object, ix: number, origin: string, classIx?: number, category?: string}>}
+	 * Feats from the ability scores step (species, background, ASIs), then those granted by classes, then those added on
+	 * the character sheet (which have a `customId`).
+	 * @return {Array<{feat: object, ix: number|string, origin: string, classIx?: number, category?: string, customId?: string}>}
 	 */
 	getFeats () {
 		const formData = this._parent.statGenUi.getFormDataAsi();
@@ -454,8 +460,29 @@ export class CharBuilderSummary {
 			});
 		});
 
+		out.push(...this._getFeatsCustom().map(({id, feat, abilityChoice}) => ({
+			feat,
+			ix: `custom_${id}`,
+			origin: "sheet",
+			customId: id,
+			abilityChosen: CharBuilderFeatAbility.getIncreases(feat, abilityChoice).increases,
+		})));
+
 		return out;
 	}
+
+	/** Feats added on the character sheet, and the abilities chosen for them to increase. */
+	_getFeatsCustom () {
+		return (this._parent.state.featuresCustom || [])
+			.map(({id, featUid, abilityChoice}) => {
+				const feat = featUid ? this._parent.getFeatByUid(featUid) : null;
+				return feat ? {id, feat, abilityChoice} : null;
+			})
+			.filter(Boolean);
+	}
+
+	/** The builder's ability scores, with the increases of feats added on the character sheet. */
+	getAbilityScoresWithFeats (scores) { return CharBuilderFeatAbility.getAbilityScores({scores, feats: this._getFeatsCustom()}); }
 
 	// endregion
 
@@ -775,6 +802,8 @@ export class CharBuilderSummary {
 					quantity,
 					html: this.constructor._getHtmlWithQuantity({html: it.htmlOne, quantity}),
 					isEquipped: this.constructor.isEquippable(it.item) ? state.isEquipped !== false : false,
+					isAttuned: CharBuilderItemEffects.isAttunable(it.item) && !!state.isAttuned,
+					marks: state.marks || [],
 					// Of one; `null` where not known (e.g. "a holy symbol" from starting equipment)
 					weight: it.item ? (Number(it.item.weight) || null) : (it.weight ?? null),
 					valueCp: it.item ? (it.item.value ?? null) : (it.valueCp ?? null),
@@ -790,9 +819,15 @@ export class CharBuilderSummary {
 		return {entries: entriesOut, coinsCp, currency};
 	}
 
-	static isEquippable (item) {
-		if (!item) return false;
-		return CharBuilderUtil.isArmor(item) || CharBuilderUtil.isShield(item) || CharBuilderUtil.isWeapon(item);
+	static isEquippable (item) { return CharBuilderItemEffects.isEquippable(item); }
+
+	/** Worn (and, where needed, attuned) magic items. */
+	_getItemsActive ({entries}) { return entries.filter(it => CharBuilderItemEffects.isActive(it)).map(it => it.item); }
+
+	/** Ability modifiers with those items, for e.g. how many spells can be prepared. */
+	getAbilityModsWithItems () {
+		const scores = CharBuilderItemEffects.getAbilityScores({scores: this._parent.getAbilityScores(), items: this._getItemsActive(this.getInventory())});
+		return Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: CharBuilderUtil.getAbilityMod(scores[ab])}));
 	}
 
 	// endregion
@@ -897,7 +932,7 @@ export class CharBuilderSummary {
 			return of ? {...base, name: of.name, origin: this._getOptionalFeatureCategory({of, optProgMetas}), entity: of} : null;
 		}
 		const name = custom.name?.trim() || "Custom Feature";
-		return {...base, name, origin: custom.category?.trim() || this.constructor.CATEGORY_OTHER, entity: {name, entries: custom.text?.trim() ? custom.text.trim().replace(/</g, "&lt;").replace(/javascript:/gi, "").split(/\n+/) : []}};
+		return {...base, name, origin: custom.category?.trim() || this.constructor.CATEGORY_OTHER, entity: {name, entries: CharBuilderUtil.getEntriesFromText(custom.text)}};
 	}
 
 	/** File an option under the class progression that grants its type (e.g. "Warlock: Eldritch Invocations"), else under the type's name. */
@@ -939,8 +974,16 @@ export class CharBuilderSummary {
 
 	// region Full summary
 
-	_getUnarmoredDefenses ({metas, race}) {
-		const out = [];
+	_getUnarmoredDefenses ({metas, race, itemsActive, effectsActive}) {
+		const out = effectsActive.filter(eff => eff.acBase).map(eff => ({name: eff.name, base: eff.acBase}));
+
+		// (E.g. a Robe of the Archmagi)
+		itemsActive.forEach(item => {
+			const {acBaseText} = CharBuilderItemEffects.getMeta(item);
+			const meta = acBaseText ? this.constructor._getNaturalArmorFromText({name: item.name, text: acBaseText}) : null;
+			if (meta) out.push(meta);
+		});
+
 		metas.forEach(meta => {
 			const {cls} = meta;
 			const features = CharBuilderUtil.getFeatures(meta);
@@ -1136,10 +1179,14 @@ export class CharBuilderSummary {
 	 *  `usesMax`, and `usesRecharge`.
 	 * @return {Array<{key: string, label: string, name: string, prefix: string, cls: ?object, ability: ?string, dc: ?number, attack: ?number, spells: Array<{sp: object, usage: string, type: string, recharge: ?string, uses: ?string, useKey: ?string, usesMax: ?number, usesRecharge: ?string}>}>}
 	 */
-	_getGrantedSpellsSummary ({level, pb, mods}) {
+	_getGrantedSpellsSummary ({level, pb, mods, itemsActive}) {
 		return this.grantedSpells.getSources()
 			.map(src => {
-				const {ability, grants} = this.grantedSpells.getResolved(src, {level});
+				const {ability, grants, block} = this.grantedSpells.getResolved(src, {level});
+				// (E.g. "You can also cast the spell using any spell slots you have")
+				const isSlotsUsable = /\bspell slots?\b/i.test(CharBuilderUtil.getEntriesText(src.ent.entries));
+				// ("You can cast the spells from this feature while you're in a Wild Shape form")
+				const isCastableInForm = src.ent.shortName === "Moon" && src.ent.source === Parser.SRC_XPHB;
 				const spells = grants
 					.filter(grant => grant.isAvailable)
 					.flatMap(grant => {
@@ -1154,11 +1201,17 @@ export class CharBuilderSummary {
 							useKey: usesMeta ? `spell__${src.key}__${grant.key}${usesMeta.isEach ? `__${this._parent.constructor.getUid(sp)}` : ""}` : null,
 							usesMax: usesMeta?.max ?? null,
 							usesRecharge: usesMeta?.recharge ?? null,
+							isCastableInForm,
+							isSlots: grant.type !== "innate" || (!!usesMeta && isSlotsUsable),
+							// (E.g. a Monk's 2 ki)
+							cost: grant.recharge === "resource" ? Number(grant.uses) || 1 : null,
+							resourceName: grant.recharge === "resource" ? block?.resourceName || null : null,
 						}));
 					})
 					.sort((a, b) => SortUtil.ascSort(a.sp.level, b.sp.level) || SortUtil.ascSortLower(a.sp.name, b.sp.name));
 				if (!spells.length) return null;
 				const abilityMod = ability ? mods[ability] || 0 : null;
+				const bonuses = CharBuilderItemEffects.getSpellBonuses(itemsActive, {className: src.cls?.name});
 				return {
 					key: src.key,
 					label: src.label,
@@ -1167,8 +1220,8 @@ export class CharBuilderSummary {
 					// (For a class's or subclass's spells)
 					cls: src.cls || null,
 					ability,
-					dc: ability ? CharBuilderUtil.getSpellSaveDc({pb, abilityMod}) : null,
-					attack: ability ? CharBuilderUtil.getSpellAttackBonus({pb, abilityMod}) : null,
+					dc: ability ? CharBuilderUtil.getSpellSaveDc({pb, abilityMod}) + bonuses.dc : null,
+					attack: ability ? CharBuilderUtil.getSpellAttackBonus({pb, abilityMod}) + bonuses.attack : null,
 					spells,
 				};
 			})
@@ -1201,7 +1254,129 @@ export class CharBuilderSummary {
 		});
 	}
 
-	/** @param [isIgnoreEffects] If effects switched on (e.g. Rage) should not apply, e.g. for an export. */
+	static _SIZE_TO_CARRY_MULT = {T: 0.5, S: 1, M: 1, L: 2, H: 4, G: 8};
+	static _COINS_PER_LB = 50;
+
+	/**
+	 * What the character carries, and can carry, and how it slows them.
+	 * @return {{weight: number, weightCoins: number, capacity: number, mode: string, status: ?string, speedPenalty: number, speedMax: ?number, isRollsPenalized: boolean}}
+	 */
+	_getEncumbrance ({inventory, scoreStr, size, race, features, effectsActive}) {
+		const mode = this._parent.state.encumbranceMode || "standard";
+
+		const weightCoins = Object.values(inventory.currency).sum() / this.constructor._COINS_PER_LB;
+		const weight = inventory.entries.map(it => (it.weight || 0) * (it.quantity || 0)).sum() + weightCoins;
+
+		// (E.g. a Goliath's Powerful Build)
+		const isLarger = this._getRaceTraits(race).some(({entity}) => /\bcount as one size larger when determining your carrying capacity\b/i.test(CharBuilderUtil.getEntriesText(entity.entries)));
+		const sizes = Object.keys(this.constructor._SIZE_TO_CARRY_MULT);
+		const sizeEffective = effectsActive.find(eff => eff.size)?.size || size;
+		const ixSize = Math.min(sizes.length - 1, Math.max(0, sizes.includes(sizeEffective) ? sizes.indexOf(sizeEffective) : sizes.indexOf("M")) + (isLarger ? 1 : 0));
+		// (A Totem Warrior's Aspect of the Bear)
+		const isDoubled = features.some(f => f.name === "Bear" && /\bcarrying capacity\b[^.]*\bis doubled\b/i.test(CharBuilderUtil.getEntriesText(f.entity.entries)));
+		const mult = this.constructor._SIZE_TO_CARRY_MULT[sizes[ixSize]] * (isDoubled ? 2 : 1);
+		const capacity = scoreStr * 15 * mult;
+
+		const out = {weight, weightCoins, capacity, mode, status: null, speedPenalty: 0, speedMax: null, isRollsPenalized: false};
+		if (mode === "off" || !scoreStr) return out;
+		if (weight > capacity) return {...out, status: "Over carrying capacity", speedMax: 5, isRollsPenalized: mode === "variant"};
+		if (mode !== "variant") return out;
+		if (weight > scoreStr * 10 * mult) return {...out, status: "Heavily encumbered", speedPenalty: 20, isRollsPenalized: true};
+		if (weight > scoreStr * 5 * mult) return {...out, status: "Encumbered", speedPenalty: 10};
+		return out;
+	}
+
+	/** @return {{speedWalk: number, speedsOther: Array, reasons: string[]}} `reasons` are what slows the character. */
+	_getSpeeds ({metas, feats, race, acMeta, scores, form, itemsActive, effectsActive, conditionsMeta, encumbrance}) {
+		const speedsItems = CharBuilderItemEffects.getSpeedMetas(itemsActive).filter(it => !it.isActivated).map(it => it.speed);
+
+		let speed = form
+			? form.speed?.walk || 0
+			: CharBuilderUtil.getSpeedWalk(race) + this._getSpeedBonusFromFeatures({metas, feats, race, acMeta, scores}) + speedsItems.map(it => it.bonus?.["*"] || 0).sum();
+		speed += effectsActive.map(eff => eff.speedBonus || 0).sum() + (this._parent.state.speedBonus || 0);
+		if (!form) speed = Math.max(speed, ...speedsItems.map(it => it.static?.walk || 0));
+
+		const mult = effectsActive.reduce((out, eff) => out * (eff.speedMult || 1), 1) * (conditionsMeta?.isSpeedHalved ? 0.5 : 1);
+		const penalty = (conditionsMeta?.speedPenalty || 0) + (encumbrance?.speedPenalty || 0);
+		const zeroReasons = [...(conditionsMeta?.speedZeroReasons || []), ...effectsActive.filter(eff => eff.isSpeedZero).map(eff => eff.name)];
+		const fnGetFinal = num => {
+			if (zeroReasons.length) return 0;
+			return Math.max(0, Math.min(Math.floor(num * mult) - penalty, encumbrance?.speedMax ?? Infinity));
+		};
+
+		const speedWalk = fnGetFinal(speed);
+		const speedsExtra = [
+			...(form ? [] : speedsItems.flatMap(it => [it.static, it.equal])),
+			...effectsActive.map(eff => eff.speeds),
+		];
+		return {
+			speedWalk,
+			speedsOther: zeroReasons.length ? [] : CharBuilderUtil.getSpeedsOther(form ? {speed: form.speed} : race, {speedWalk, speedsExtra, fnGetFinal}),
+			reasons: [
+				...zeroReasons,
+				conditionsMeta?.isSpeedHalved || conditionsMeta?.speedPenalty ? "Exhaustion" : null,
+				encumbrance?.speedPenalty || encumbrance?.speedMax != null ? encumbrance.status : null,
+				...effectsActive.filter(eff => eff.speedMult && eff.speedMult < 1).map(eff => eff.name),
+			].filter(Boolean),
+		};
+	}
+
+	/** Features which always change some rolls. (`isOne` is for those which only do so in the 2024 version.) */
+	static _FEATURE_ROLL_MODS = [
+		{name: "danger sense", rolls: ["save:dex"]},
+		{name: "war caster", rolls: ["save:concentration"]},
+		{name: "eldritch mind", rolls: ["save:concentration"]},
+		{name: "feral instinct", rolls: ["initiative"]},
+		{name: "remarkable athlete", isOne: true, rolls: ["initiative", "skill:athletics"]},
+		{name: "assassinate", isOne: true, rolls: ["initiative"]},
+		{name: "gnomish cunning", isOne: true, rolls: ["save:int", "save:wis", "save:cha"]},
+	];
+
+	/** Everything which changes the character's rolls. */
+	_getRollMods ({features, itemsEquipped, untrained, encumbrance, effectsActive, conditions, exhaustion, isRules2024, mods, form}) {
+		const rollMods = new CharBuilderRollMods();
+
+		// (Including those within others, e.g. a 2024 Champion's Remarkable Athlete)
+		const featuresByEdition = [features, features.filter(f => CharBuilderGrantedSpells.getEdition(f.entity) === "one")].map(it => CharBuilderAttacks.getFeatureNames(it));
+		this.constructor._FEATURE_ROLL_MODS.forEach(({name, isOne, rolls}) => {
+			if (featuresByEdition[isOne ? 1 : 0].has(name)) rollMods.add({type: "adv", rolls, reason: name.toTitleCase()});
+		});
+
+		const armorNoisy = itemsEquipped.find(it => CharBuilderUtil.isArmor(it) && it.stealth);
+		if (armorNoisy && !form) rollMods.add({type: "dis", rolls: ["skill:stealth"], reason: armorNoisy.name});
+
+		if (untrained.length && !form) rollMods.add({type: "dis", rolls: ["check:str", "check:dex", "save:str", "save:dex", "attack:str", "attack:dex"], reason: `Not trained with ${untrained.join(" or ")}`});
+		if (encumbrance?.isRollsPenalized) rollMods.add({type: "dis", rolls: ["check:str", "check:dex", "check:con", "attack:str", "attack:dex", "attack:con", "save:str", "save:dex", "save:con"], reason: encumbrance.status});
+
+		effectsActive.forEach(eff => (eff.rolls || []).forEach(({type, rolls, value}) => rollMods.add({type, rolls, value, reason: eff.name})));
+		// (A 2024 Circle of the Moon Druid's)
+		if (form && features.some(f => f.name === "Improved Circle Forms") && mods.wis) rollMods.add({type: "bonus", rolls: ["save:con"], value: mods.wis, reason: "Increased Toughness"});
+
+		const conditionsMeta = rollMods.addConditions({conditions, exhaustion, isRules2024});
+		return {rollMods, conditionsMeta};
+	}
+
+	/** The kinds of armor worn which the character isn't trained with, e.g. `["heavy armor"]`. */
+	static _getUntrained ({itemsEquipped, armorNorm}) {
+		const has = kind => armorNorm.has(kind) || armorNorm.has(`${kind}s`) || armorNorm.has(`${kind} armor`) || armorNorm.has("all armor");
+		return itemsEquipped
+			.map(it => {
+				switch (CharBuilderUtil.getItemTypeAbv(it)) {
+					case Parser.ITM_TYP_ABV__LIGHT_ARMOR: return has("light") ? null : "light armor";
+					case Parser.ITM_TYP_ABV__MEDIUM_ARMOR: return has("medium") ? null : "medium armor";
+					case Parser.ITM_TYP_ABV__HEAVY_ARMOR: return has("heavy") ? null : "heavy armor";
+					case Parser.ITM_TYP_ABV__SHIELD: return has("shield") ? null : "shields";
+					default: return null;
+				}
+			})
+			.filter(Boolean)
+			.unique();
+	}
+
+	/**
+	 * @param [isIgnoreEffects] If what is only so for now (e.g. Rage, conditions, Wild Shape) should not apply, e.g. for an
+	 *   export.
+	 */
 	getSummary ({isIgnoreEffects = false} = {}) {
 		const st = this._parent.state;
 		const metas = this._parent.getClassMetas();
@@ -1209,11 +1384,29 @@ export class CharBuilderSummary {
 		const background = this._parent.background;
 
 		const totalLevel = CharBuilderUtil.getTotalLevel(metas);
-		const pb = CharBuilderUtil.getProficiencyBonus(totalLevel);
-		const scores = this._parent.getAbilityScores();
-		const mods = this._parent.getAbilityMods();
+		const isRules2024 = !!metas.length && metas.every(({cls}) => cls.edition === "one");
+
+		// region Items
+		const inventory = this.getInventory();
+		inventory.entries.forEach(it => {
+			const isMagicLost = CharBuilderItemEffects.isAttunementNeeded(it.item) && !it.isAttuned;
+			it.itemEffective = isMagicLost ? CharBuilderItemEffects.getWithoutMagic(it.item) : it.item;
+		});
+		const entriesEquipped = inventory.entries.filter(it => it.item && it.isEquipped && it.quantity > 0);
+		const itemsEquipped = entriesEquipped.map(it => it.itemEffective);
+		const itemsActive = this._getItemsActive(inventory);
+		// endregion
+
+		const pb = CharBuilderUtil.getProficiencyBonus(totalLevel) + CharBuilderItemEffects.getProficiencyBonus(itemsActive);
+		const scoresBase = this._parent.getAbilityScores();
+		const scoresOwn = CharBuilderItemEffects.getAbilityScores({scores: scoresBase, items: itemsActive});
+		// In a Wild Shape form, the body's scores are the creature's
+		const form = isIgnoreEffects || !st.wildShape?.uid ? null : st.wildShape;
+		const scores = form ? {...scoresOwn, str: form.str, dex: form.dex, con: form.con} : scoresOwn;
+		const mods = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: CharBuilderUtil.getAbilityMod(scores[ab])}));
 
 		const profs = this.getProficiencies();
+		CharBuilderItemEffects.getWeaponProficiencies(itemsActive).forEach(it => profs.weaponsNorm.add(it));
 
 		const allFeatures = metas.flatMap(meta => CharBuilderUtil.getFeatures(meta).map(f => ({...f, cls: meta.cls, sc: meta.sc})));
 		const hasFeature = name => allFeatures.some(({entity}) => (entity.name || "").toLowerCase() === name);
@@ -1227,48 +1420,6 @@ export class CharBuilderSummary {
 			(isSkill ? isJackOfAllTrades : isJackOfAllTradesAnyCheck) ? Math.floor(pb / 2) : 0,
 			isRemarkableAthlete && ["str", "dex", "con"].includes(ab) ? Math.ceil(pb / 2) : 0,
 		);
-
-		// region Abilities/saves/skills
-		const abilities = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: {score: scores[ab] || 0, mod: mods[ab]}}));
-		// A Paladin's Aura of Protection includes themselves
-		const bonusSaveAura = hasFeature("aura of protection") ? Math.max(1, mods.cha) : 0;
-		const saves = Parser.ABIL_ABVS.mergeMap(ab => {
-			const isProficient = profs.saves.has(ab);
-			return {[ab]: {isProficient, bonus: mods[ab] + (isProficient ? pb : 0) + bonusSaveAura}};
-		});
-		const skills = Object.entries(Parser.SKILL_TO_ATB_ABV)
-			.sort(([a], [b]) => SortUtil.ascSortLower(a, b))
-			.mergeMap(([skill, ab]) => {
-				const isProficient = profs.skills.has(skill);
-				const isExpertise = isProficient && profs.expertise.has(skill);
-				const profMult = isExpertise ? 2 : isProficient ? 1 : 0;
-				const profBonus = profMult ? pb * profMult : getNonProfCheckBonus(ab);
-				return {[skill]: {ability: ab, isProficient, isExpertise, bonus: mods[ab] + profBonus}};
-			});
-		// endregion
-
-		// region Spellcasting
-		const slots = CharBuilderUtil.getSpellSlots(metas);
-		const spellcasting = metas
-			.map(meta => {
-				const spellMeta = CharBuilderUtil.getClassSpellcastingMeta({...meta, abilityMods: mods});
-				// (Until a chosen spellcasting ability, e.g. a Spellcaster Sidekick's, is chosen in the Spells step)
-				if (!spellMeta?.ability) return null;
-				const abilityMod = mods[spellMeta.ability] || 0;
-				return {
-					cls: meta.cls,
-					sc: meta.sc,
-					level: meta.level,
-					...spellMeta,
-					dc: CharBuilderUtil.getSpellSaveDc({pb, abilityMod}),
-					attack: CharBuilderUtil.getSpellAttackBonus({pb, abilityMod}),
-					spells: this.getChosenSpells(meta.cls).sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSortLower(a.name, b.name)),
-					uidsPrepared: this.getPreparedSpellUids(meta.cls, spellMeta.prepareMode),
-				};
-			})
-			.filter(Boolean);
-		const grantedSpells = this._getGrantedSpellsSummary({level: totalLevel, pb, mods});
-		// endregion
 
 		// region Features
 		const featuresBase = [
@@ -1301,7 +1452,9 @@ export class CharBuilderSummary {
 			}),
 			...this._getRaceTraits(race).map(({name, entity}) => ({name, origin: "Species", level: null, entity})),
 			...this._getBackgroundFeatures(background).map(({name, entity}) => ({name, origin: "Background", level: null, entity})),
-			...this.getFeats().map(({feat, category}) => ({name: CharBuilderUtil.getEntityDisplayName(feat), keyName: feat.name, origin: category || this.constructor.CATEGORY_FEAT, level: null, entity: feat, isFeat: true})),
+			...this.getFeats()
+				.filter(({customId}) => !customId)
+				.map(({feat, category}) => ({name: CharBuilderUtil.getEntityDisplayName(feat), keyName: feat.name, origin: category || this.constructor.CATEGORY_FEAT, level: null, entity: feat, isFeat: true})),
 		];
 		const optProgMetas = metas.flatMap(meta => CharBuilderUtil.getOptionalFeatureProgressions(meta).map(prog => ({meta, prog})));
 		const featuresRemoved = st.featuresRemoved || {};
@@ -1313,112 +1466,216 @@ export class CharBuilderSummary {
 				.map(custom => this._getCustomFeature(custom, {optProgMetas}))
 				.filter(Boolean),
 		]);
-		// endregion
-
-		// region Combat
+		const featureNames = CharBuilderAttacks.getFeatureNames(features);
 		// (Including those added on the character sheet, and not those removed there)
 		const feats = features.filter(f => f.isFeat).map(f => f.entity);
 		const featNamesLower = new Set(feats.map(feat => feat.name.toLowerCase()));
-
-		const hpPerLevelBonus = (st.hpPerLevelBonus || 0)
-			+ (featNamesLower.has("tough") ? 2 : 0)
-			+ this._getRaceHpPerLevel(race);
-		const hpMax = CharBuilderUtil.getMaxHp({classMetas: metas, conMod: mods.con, hpPerLevelBonus: 0, hpBonus: 0})
-			+ hpPerLevelBonus * totalLevel
-			+ this.constructor._getClassHpBonus(metas)
-			+ (featNamesLower.has("boon of fortitude") ? 40 : 0)
-			+ (st.hpBonus || 0);
-
-		const inventory = this.getInventory();
-		const itemsEquipped = inventory.entries.filter(it => it.item && it.isEquipped && it.quantity > 0).map(it => it.item);
-
-		// Initiative is a DEX check; the 2024 Alert feat adds proficiency to it, in place of e.g. Jack of All Trades
-		const alert = feats.find(feat => feat.name.toLowerCase() === "alert");
-		const isAlertPb = alert && alert.source !== Parser.SRC_PHB;
-		let initiativeBonus = mods.dex + (isAlertPb ? pb : getNonProfCheckBonus("dex", {isSkill: false})) + (st.initiativeBonus || 0);
-		if (alert && !isAlertPb) initiativeBonus += 5;
-
+		// Fighting styles, as optional features (2014) or feats (2024)
+		const hasFightingStyle = nameStyle => features.some(({name, entity}) => name === nameStyle && (entity?.featureType || entity?.category?.startsWith("FS")));
 		// endregion
 
 		// region Limited uses and effects (e.g. Rage)
-		const resources = CharBuilderResources.getResources({metas, features, mods, pb, usesSpent: st.usesSpent});
-		const effects = CharBuilderResources.getEffects({metas, features, mods, resources, itemsEquipped, effectsActive: isIgnoreEffects ? null : st.effectsActive});
+		const size = (Parser.SIZE_ABV_TO_FULL[st.size] ? st.size : null) || race?.size?.[0] || null;
+		const conditions = (st.conditions || []).filter(it => Parser.CONDITIONS.includes(it));
+		const exhaustion = Math.max(0, Math.min(6, Number(st.exhaustion) || 0));
+		const concentration = st.concentration?.name ? st.concentration : null;
+
+		const resources = CharBuilderResources.getResources({
+			metas,
+			features,
+			mods,
+			pb,
+			usesSpent: st.usesSpent,
+			usesRestsLeft: st.usesRestsLeft,
+			itemEntries: inventory.entries,
+			counters: st.counters || [],
+		});
+		const spellMetas = metas.map(meta => ({meta, spellMeta: CharBuilderUtil.getClassSpellcastingMeta({...meta, abilityMods: mods})}));
+		const effects = CharBuilderEffects.getEffects({
+			metas,
+			features,
+			race,
+			mods,
+			pb,
+			resources,
+			itemsEquipped,
+			itemsActive,
+			effectsActive: isIgnoreEffects ? null : st.effectsActive,
+			isRules2024,
+			spellAbility: spellMetas.find(({spellMeta}) => spellMeta?.ability)?.spellMeta.ability || "wis",
+		});
 		const effectsActive = effects.filter(eff => eff.isActive && !eff.blockedBy);
+		// (A War Magic Wizard's)
+		if (concentration && !isIgnoreEffects && featureNames.has("durable magic")) effectsActive.push({name: "Durable Magic", acBonus: 2, rolls: [{type: "bonus", rolls: ["save"], value: 2}]});
+
+		const untrained = this.constructor._getUntrained({itemsEquipped, armorNorm: profs.armorNorm});
+		const encumbrance = this._getEncumbrance({inventory, scoreStr: scoresOwn.str || 0, size, race, features, effectsActive});
+		const {rollMods, conditionsMeta} = this._getRollMods({
+			features,
+			itemsEquipped,
+			untrained,
+			encumbrance: form ? null : encumbrance,
+			effectsActive,
+			conditions: isIgnoreEffects ? [] : conditions,
+			exhaustion: isIgnoreEffects ? 0 : exhaustion,
+			isRules2024,
+			mods,
+			form,
+		});
+		// endregion
+
+		// region Abilities/saves/skills
+		const bonusChecks = CharBuilderItemEffects.getCheckBonus(itemsActive);
+		const abilities = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: {score: scores[ab] || 0, scoreBase: scoresBase[ab] || 0, mod: mods[ab], check: mods[ab] + bonusChecks}}));
+		// A Paladin's Aura of Protection includes themselves (while they are conscious)
+		const bonusSaveAura = hasFeature("aura of protection") && !conditionsMeta.isIncapacitated ? Math.max(1, mods.cha) : 0;
+		const saves = Parser.ABIL_ABVS.mergeMap(ab => {
+			const isProficient = profs.saves.has(ab);
+			// (A Wild Shape form's own save, if it is better)
+			const bonus = Math.max(mods[ab] + (isProficient ? pb : 0), form?.saves?.[ab] ?? -Infinity);
+			return {[ab]: {isProficient, bonus: bonus + bonusSaveAura + CharBuilderItemEffects.getSaveBonus(itemsActive, ["save", `save:${ab}`])}};
+		});
+		const deathSave = {bonus: CharBuilderItemEffects.getSaveBonus(itemsActive, ["save", "save:death"])};
+		const concentrationSave = {bonus: saves.con.bonus + CharBuilderItemEffects.getSaveBonus(itemsActive, ["save:concentration"])};
+		const skills = Object.entries(Parser.SKILL_TO_ATB_ABV)
+			.sort(([a], [b]) => SortUtil.ascSortLower(a, b))
+			.mergeMap(([skill, ab]) => {
+				const isProficient = profs.skills.has(skill);
+				const isExpertise = isProficient && profs.expertise.has(skill);
+				const profMult = isExpertise ? 2 : isProficient ? 1 : 0;
+				const profBonus = profMult ? pb * profMult : getNonProfCheckBonus(ab);
+				const bonus = Math.max(mods[ab] + profBonus, form?.skills?.[skill] ?? -Infinity);
+				return {[skill]: {ability: ab, isProficient, isExpertise, bonus: bonus + bonusChecks}};
+			});
+		// Initiative is a DEX check; the 2024 Alert feat adds proficiency to it, in place of e.g. Jack of All Trades
+		const alert = feats.find(feat => feat.name.toLowerCase() === "alert");
+		const isAlertPb = alert && alert.source !== Parser.SRC_PHB;
+		let initiativeBonus = mods.dex + bonusChecks + (isAlertPb ? pb : getNonProfCheckBonus("dex", {isSkill: false})) + (st.initiativeBonus || 0);
+		if (alert && !isAlertPb) initiativeBonus += 5;
+
+		// Advantage or disadvantage changes a passive check by 5; as does the 2014 Observant feat
+		const bonusPassive = feats.some(feat => feat.name.toLowerCase() === "observant" && feat.source === Parser.SRC_PHB) ? 5 : 0;
+		const getPassive = skill => 10 + skills[skill].bonus + 5 * rollMods.get(["d20", "check", `check:${skills[skill].ability}`, `skill:${skill}`]).mode;
+		// endregion
+
+		// region Spellcasting
+		const slots = CharBuilderUtil.getSpellSlots(metas);
+		const spellcasting = spellMetas
+			.map(({meta, spellMeta}) => {
+				// (Until a chosen spellcasting ability, e.g. a Spellcaster Sidekick's, is chosen in the Spells step)
+				if (!spellMeta?.ability) return null;
+				const abilityMod = mods[spellMeta.ability] || 0;
+				const bonuses = CharBuilderItemEffects.getSpellBonuses(itemsActive, {className: meta.cls.name});
+				const bonusDcEffects = effectsActive.map(eff => eff.spellDcBonus?.className === meta.cls.name ? eff.spellDcBonus.bonus : 0).sum();
+				return {
+					cls: meta.cls,
+					sc: meta.sc,
+					level: meta.level,
+					...spellMeta,
+					dc: CharBuilderUtil.getSpellSaveDc({pb, abilityMod}) + bonuses.dc + bonusDcEffects,
+					attack: CharBuilderUtil.getSpellAttackBonus({pb, abilityMod}) + bonuses.attack,
+					spells: this.getChosenSpells(meta.cls).sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSortLower(a.name, b.name)),
+					uidsPrepared: this.getPreparedSpellUids(meta.cls, spellMeta.prepareMode),
+				};
+			})
+			.filter(Boolean);
+		const grantedSpells = this._getGrantedSpellsSummary({level: totalLevel, pb, mods, itemsActive});
 		const grantedUses = Object.values(
 			grantedSpells
 				.flatMap(gs => gs.spells)
 				.filter(it => it.useKey)
 				.mergeMap(it => ({[it.useKey]: {key: it.useKey, max: it.usesMax, recharge: it.usesRecharge, spent: Math.max(0, Math.min(it.usesMax, Number(st.usesSpent?.[it.useKey]) || 0))}})),
 		);
+		/** Why no spells can be cast for now, or `null`. */
+		const castingBlockedBy = [
+			untrained.length && !form ? `wearing ${untrained.join(" and ")} you aren't trained with` : null,
+			effectsActive.find(eff => eff.isNoCasting)?.name,
+			conditionsMeta.isIncapacitated ? "being incapacitated" : null,
+			form && !featureNames.has("beast spells") ? "Wild Shape" : null,
+		].filter(Boolean)[0] || null;
 		// endregion
 
-		// Fighting styles, as optional features (2014) or feats (2024)
-		const hasFightingStyle = nameStyle => features.some(({name, entity}) => name === nameStyle && (entity?.featureType || entity?.category?.startsWith("FS")));
+		// region Combat
+		const hpPerLevelBonus = (st.hpPerLevelBonus || 0)
+			+ (featNamesLower.has("tough") ? 2 : 0)
+			+ this._getRaceHpPerLevel(race);
+		const hpMaxFull = CharBuilderUtil.getMaxHp({classMetas: metas, conMod: CharBuilderUtil.getAbilityMod(scoresOwn.con), hpPerLevelBonus: 0, hpBonus: 0})
+			+ hpPerLevelBonus * totalLevel
+			+ this.constructor._getClassHpBonus(metas)
+			+ (featNamesLower.has("boon of fortitude") ? 40 : 0)
+			+ (st.hpBonus || 0)
+			+ effectsActive.map(eff => eff.hpMaxBonus || 0).sum();
+		const hpMax = Math.max(totalLevel ? 1 : 0, conditionsMeta.isHpMaxHalved ? Math.floor(hpMaxFull / 2) : hpMaxFull);
 
-		// region Attacks
 		const metaMonk = metas.find(({cls}) => cls.name === "Monk");
 		const monk = metaMonk ? {level: metaMonk.level, edition: metaMonk.cls.edition === "one" ? "one" : "classic"} : null;
-		const rage = effectsActive.find(eff => eff.damageBonusStr);
-		// Dueling: a melee weapon in one hand, and no other weapons
-		const weaponsEquipped = itemsEquipped.filter(it => CharBuilderUtil.isWeapon(it));
-		const isDueling = hasFightingStyle("Dueling") && weaponsEquipped.length === 1;
-		const isThrownWeaponFighting = hasFightingStyle("Thrown Weapon Fighting");
-		const attacks = weaponsEquipped
-			.map(item => {
-				const propAbvs = CharBuilderUtil.getItemProperties(item);
-				const isDuelingWeapon = isDueling && weaponsEquipped[0] === item && !propAbvs.includes("2H");
-				const notes = [];
-				if (isDuelingWeapon) notes.push("Dueling (+2, in one hand)");
-				if (isThrownWeaponFighting && propAbvs.includes("T")) notes.push("+2 damage when thrown (Thrown Weapon Fighting)");
-				const atk = CharBuilderUtil.getWeaponAttack({
-					item,
-					abilityMods: mods,
-					pb,
-					weaponProfs: profs.weaponsNorm,
-					monkEdition: monk?.edition,
-					isIntIfProficient: effectsActive.some(eff => eff.isWeaponsUseInt),
-					bonusToHitRanged: hasFightingStyle("Archery") ? 2 : 0,
-					fnGetBonusDamage: ({ability, isRanged, isVersatileLine}) => {
-						let out = 0;
-						if (rage && ability === "str" && !isRanged) out += rage.damageBonusStr;
-						if (isDuelingWeapon && !isVersatileLine) out += 2;
-						return out;
-					},
-				});
-				if (rage && atk.ability === "str" && CharBuilderUtil.getItemTypeAbv(item) !== Parser.ITM_TYP_ABV__RANGED_WEAPON) notes.push(`Rage (+${rage.damageBonusStr})`);
-				return {item, ...atk, notes};
-			});
-		const unarmedStrike = CharBuilderUtil.getUnarmedStrike({abilityMods: mods, pb, monk, bonusDamageStr: rage ? rage.damageBonusStr : 0});
-		unarmedStrike.notes = [monk ? "Martial Arts" : null, rage && unarmedStrike.ability === "str" ? `Rage (+${rage.damageBonusStr})` : null].filter(Boolean);
-		// endregion
+		const {attacks, unarmedStrike, naturalWeapons} = CharBuilderAttacks.getAll({
+			features,
+			names: featureNames,
+			race,
+			mods,
+			pb,
+			weaponProfs: profs.weaponsNorm,
+			monk,
+			weapons: entriesEquipped.filter(it => CharBuilderUtil.isWeapon(it.item)).map(it => ({item: it.itemEffective, marks: it.marks})),
+			itemsEquipped,
+			itemsActive,
+			effectsActive,
+			hasFightingStyle,
+			form,
+		});
 
-		// region Armor class
-		const isDefenseStyle = hasFightingStyle("Defense");
-		const acMeta = CharBuilderUtil.getArmorClass({
-			items: itemsEquipped,
-			abilityMods: mods,
-			unarmoredDefenses: this._getUnarmoredDefenses({metas, race}),
-			bonus: (st.acBonus || 0) + this._getRaceAcBonus(race) + effectsActive.map(eff => eff.acBonus || 0).sum(),
-			bonusArmored: isDefenseStyle ? 1 : 0,
-			dexMaxMedium: featNamesLower.has("medium armor master") ? 3 : null,
-			isNoArmor: this._isRaceNoArmor(race),
+		const itemsAc = isRules2024 && untrained.includes("shields") ? itemsEquipped.filter(it => !CharBuilderUtil.isShield(it)) : itemsEquipped;
+		const acBonusSources = [
+			{name: "Bonus", bonus: st.acBonus || 0},
+			{name: "Species", bonus: this._getRaceAcBonus(race)},
+			...CharBuilderItemEffects.getAcBonuses(itemsActive, {isArmor: itemsAc.some(it => CharBuilderUtil.isArmor(it)), isShield: itemsAc.some(it => CharBuilderUtil.isShield(it))}),
+			...effectsActive.map(eff => ({name: eff.name, bonus: eff.acBonus || 0})),
+		].filter(it => it.bonus);
+		const acMinEffect = effectsActive.find(eff => eff.acMin);
+		const acMin = acMinEffect ? {name: acMinEffect.name, ac: acMinEffect.acMin} : null;
+		const acMeta = form
+			// (Worn items merge into the form)
+			? CharBuilderUtil.getArmorClass({
+				items: [],
+				abilityMods: mods,
+				unarmoredDefenses: [{name: form.name, base: form.ac, isDex: false}],
+				bonus: acBonusSources.filter(({name}) => name === "Bonus" || effectsActive.some(eff => eff.name === name)).map(it => it.bonus).sum(),
+				bonusSources: acBonusSources.filter(({name}) => name === "Bonus" || effectsActive.some(eff => eff.name === name)),
+				acMin,
+			})
+			: CharBuilderUtil.getArmorClass({
+				items: itemsAc,
+				abilityMods: mods,
+				unarmoredDefenses: this._getUnarmoredDefenses({metas, race, itemsActive, effectsActive}),
+				bonus: acBonusSources.map(it => it.bonus).sum(),
+				bonusSources: acBonusSources,
+				bonusArmored: hasFightingStyle("Defense") ? 1 : 0,
+				dexMaxMedium: featNamesLower.has("medium armor master") ? 3 : null,
+				isNoArmor: this._isRaceNoArmor(race),
+				acMin,
+			});
+
+		const {speedWalk, speedsOther, reasons: speedReasons} = this._getSpeeds({
+			metas,
+			feats,
+			race,
+			acMeta,
+			scores: scoresOwn,
+			form,
+			itemsActive,
+			effectsActive,
+			conditionsMeta,
+			encumbrance: isIgnoreEffects || form ? null : encumbrance,
 		});
 		// endregion
 
-		// region Speed
-		const speedWalk = effectsActive.some(eff => eff.isSpeedZero)
-			? 0
-			: CharBuilderUtil.getSpeedWalk(race)
-				+ this._getSpeedBonusFromFeatures({metas, feats, race, acMeta, scores})
-				+ effectsActive.map(eff => eff.speedBonus || 0).sum()
-				+ (st.speedBonus || 0);
-		const speedsOther = CharBuilderUtil.getSpeedsOther(race, {speedWalk});
-		// endregion
-
-		// The 2014 Observant feat
-		const bonusPassive = feats.some(feat => feat.name.toLowerCase() === "observant" && feat.source === Parser.SRC_PHB) ? 5 : 0;
-
-		const size = (Parser.SIZE_ABV_TO_FULL[st.size] ? st.size : null) || race?.size?.[0] || null;
+		const getImmRes = prop => this.constructor._getImmResDisplayable([
+			...(race?.[prop] || []),
+			...itemsActive.flatMap(it => it[prop] || []),
+			...effectsActive.flatMap(eff => eff[prop] || []),
+			...(prop === "resist" && !isIgnoreEffects && conditions.includes("petrified") ? Parser.DMG_TYPES : []),
+		].unique());
 
 		return {
 			name: st.name || "",
@@ -1446,6 +1703,7 @@ export class CharBuilderSummary {
 
 			classes: metas.map(({cls, sc, level}) => ({cls, sc, level})),
 			totalLevel,
+			isRules2024,
 			pb,
 			race,
 			background,
@@ -1453,44 +1711,55 @@ export class CharBuilderSummary {
 
 			abilities,
 			saves,
+			deathSave,
+			concentrationSave,
 			skills,
-			passivePerception: 10 + skills.perception.bonus + bonusPassive,
-			passiveInvestigation: 10 + skills.investigation.bonus + bonusPassive,
-			passiveInsight: 10 + skills.insight.bonus,
+			passivePerception: getPassive("perception") + bonusPassive,
+			passiveInvestigation: getPassive("investigation") + bonusPassive,
+			passiveInsight: getPassive("insight"),
 			isJackOfAllTrades,
+			rollMods,
 
-			hp: this._getHpMeta({hpMax: Math.max(totalLevel ? 1 : 0, hpMax), metas}),
+			hp: this._getHpMeta({hpMax, metas}),
 			ac: acMeta,
 			initiative: initiativeBonus,
 			speedWalk,
 			speedsOther,
+			speedReasons,
 			speedText: CharBuilderUtil.getSpeedText({speedWalk, speedsOther}),
+			encumbrance,
 			darkvision: race?.darkvision || null,
-			resist: this.constructor._getImmResDisplayable([
-				...(race?.resist || []),
-				...effectsActive.flatMap(eff => eff.resist || []).filter(it => !(race?.resist || []).includes(it)),
-			].unique()),
-			immune: this.constructor._getImmResDisplayable(race?.immune),
-			conditionImmune: this.constructor._getImmResDisplayable(race?.conditionImmune),
+			resist: getImmRes("resist"),
+			immune: getImmRes("immune"),
+			vulnerable: getImmRes("vulnerable"),
+			conditionImmune: getImmRes("conditionImmune"),
 
 			proficiencies: profs,
 			features,
 			spellcasting,
 			grantedSpells,
+			castingBlockedBy,
 			slots,
 			slotsSpent: Array.from({length: 9}, (_, i) => Math.max(0, Math.min(slots.slots[i] || 0, Number(st.slotsSpent?.[i]) || 0))),
 			pactSpent: Math.max(0, Math.min(slots.pact?.count || 0, Number(st.pactSlotsSpent) || 0)),
 			attacks,
 			unarmedStrike,
+			naturalWeapons,
+			weaponMarks: CharBuilderAttacks.getWeaponMarks(featureNames),
 			inventory,
+			attunement: {count: inventory.entries.filter(it => it.isAttuned && it.quantity > 0).length, max: CharBuilderItemEffects.getAttunementMax(features)},
 			resources,
 			effects,
 			grantedUses,
 
 			play: {
 				isInspired: !!st.isInspired,
-				exhaustion: Math.max(0, Math.min(6, Number(st.exhaustion) || 0)),
-				conditions: (st.conditions || []).filter(it => Parser.CONDITIONS.includes(it)),
+				exhaustion,
+				conditions,
+				concentration,
+				concentrationDcs: concentration ? st.concentrationDcs || [] : [],
+				form,
+				isIncapacitated: conditionsMeta.isIncapacitated,
 				deathSaveSuccesses: Math.max(0, Math.min(3, Number(st.deathSaveSuccesses) || 0)),
 				deathSaveFailures: Math.max(0, Math.min(3, Number(st.deathSaveFailures) || 0)),
 			},

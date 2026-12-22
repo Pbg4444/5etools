@@ -4,6 +4,15 @@ import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
 import {CharBuilderResources} from "./charbuilder-resources.js";
+import {CharBuilderAttacks} from "./charbuilder-attacks.js";
+import {CharBuilderEffects} from "./charbuilder-effects.js";
+import {CharBuilderItemEffects} from "./charbuilder-item-effects.js";
+import {CharSheetCasting} from "./charsheet-casting.js";
+import {CharSheetCounters} from "./charsheet-counters.js";
+import {CharSheetCreatures} from "./charsheet-creatures.js";
+import {CharSheetEffects} from "./charsheet-effects.js";
+import {CharSheetFeatureChoices} from "./charsheet-feature-choices.js";
+import {CharSheetRolls} from "./charsheet-rolls.js";
 import {NoteBox} from "../dmscreen/panels/dmscreen-panelapp-notebox.js";
 import {CHARBUILDER_STEP_CLASS, CHARBUILDER_STEP_SPELLS} from "./charbuilder-consts.js";
 
@@ -17,6 +26,7 @@ export class CharSheetUi {
 	static TAB_ACTIONS = "actions";
 	static TAB_SPELLS = "spells";
 	static TAB_INVENTORY = "inventory";
+	static TAB_CREATURES = "creatures";
 	static TAB_FEATURES = "features";
 	static TAB_BACKGROUND = "background";
 	static TAB_NOTES = "notes";
@@ -27,6 +37,8 @@ export class CharSheetUi {
 		{id: CharSheetUi.TAB_ACTIONS, name: "Actions", icon: "fa-swords"},
 		{id: CharSheetUi.TAB_SPELLS, name: "Spells", icon: "fa-book-sparkles"},
 		{id: CharSheetUi.TAB_INVENTORY, name: "Inventory", icon: "fa-sack"},
+		// Only shown if there is something for it; its name depends on what
+		{id: CharSheetUi.TAB_CREATURES, name: null, icon: "fa-paw"},
 		{id: CharSheetUi.TAB_FEATURES, name: "Features & Traits", icon: "fa-star"},
 		{id: CharSheetUi.TAB_BACKGROUND, name: "Biography", icon: "fa-feather"},
 		{id: CharSheetUi.TAB_NOTES, name: "Notes", icon: "fa-note-sticky"},
@@ -55,6 +67,11 @@ export class CharSheetUi {
 		this._pFnDelete = pFnDelete;
 		this._history = history;
 		this._homeUrl = homeUrl;
+
+		this._effects = new CharSheetEffects({ui});
+		this._casting = new CharSheetCasting({ui, effects: this._effects});
+		this._counters = new CharSheetCounters({ui, fnRender: () => this.doRender()});
+		this._creatures = new CharSheetCreatures({ui, fnGetPips: res => this._render_getResourcePips(res), fnRender: () => this.doRender()});
 
 		this._mediaMobile = window.matchMedia(this.constructor._MEDIA_MOBILE);
 		this._tab = this._mediaMobile.matches ? this.constructor.TAB_SKILLS : this.constructor.TAB_ACTIONS;
@@ -484,24 +501,45 @@ export class CharSheetUi {
 		this._ui.setStateObjKey("usesSpent", key, spent > 0 ? spent : undefined);
 	}
 
+	_setResourceSpent (res, spent) {
+		const usesSpent = {...(this._state.usesSpent || {}), [res.key]: spent};
+		const usesRestsLeft = {...(this._state.usesRestsLeft || {})};
+		if (spent <= 0) {
+			delete usesSpent[res.key];
+			delete usesRestsLeft[res.key];
+		} else if (res.recharge === CharBuilderResources.RECHARGE_RESTS && !usesRestsLeft[res.key]) {
+			usesRestsLeft[res.key] = CharBuilderResources.getRolledRests(res);
+		}
+		this._ui.proxyAssignSimple("state", {usesSpent, usesRestsLeft});
+	}
+
 	/** Pips for a collapsible's uses (e.g. Rage's), on its right. */
 	_doAddResourcePipsToHead (ele, resources) {
 		if (!resources.length) return;
 		const eleEnd = ele.querySelector(".ve-charbuilder__collapsible-end");
 		resources.forEach(res => {
-			const pips = this._render_getResourcePips(res);
-			pips.title = `${res.name}${res.die ? ` (${res.die})` : ""}: regained on a ${CharBuilderResources.getRechargeText(res.recharge)}`;
-			eleEnd.append(pips);
+			eleEnd.append(this._render_getResourcePips(res));
 		});
 	}
 
 	_render_getResourcePips (res) {
-		return this._render_getUsePips({
+		const pips = this._render_getUsePips({
 			total: res.max,
 			spent: res.spent,
 			title: res.name,
-			fnSet: nxt => this._setUsesSpent(res.key, nxt),
+			fnSet: nxt => this._setResourceSpent(res, nxt),
 		});
+		pips.title = `${res.name}${res.die ? ` (${res.die})` : ""}: ${CharBuilderResources.getRechargeText(res)}`;
+
+		// (Those which take longer than a Long Rest to come back)
+		if (res.restsLeft) {
+			veT`<span class="ve-small ve-muted ve-no-wrap ve-mr-1">back in ${res.restsLeft} long rest${res.restsLeft === 1 ? "" : "s"}</span>`.vee.prependTo(pips);
+		} else if (res.cooldown && res.spent) {
+			veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-mr-1 ve-print__hidden" title="It takes ${res.cooldown.rechargeRestsText} to come back this time: roll for how many"><span class="fas fa-hourglass-half"></span></button>`
+				.vee.onn("click", () => this._ui.setStateObjKey("usesRestsLeft", res.key, CharBuilderResources.getRolledRests(res.cooldown)))
+				.vee.prependTo(pips);
+		}
+		return pips;
 	}
 
 	// endregion
@@ -512,29 +550,32 @@ export class CharSheetUi {
 
 	_render_getAbilities (s) {
 		const eles = Parser.ABIL_ABVS.map(ab => {
-			const {score, mod} = s.abilities[ab];
+			const {score, scoreBase, check} = s.abilities[ab];
 			const nameFull = Parser.attAbvToFull(ab);
 
+			// (Magic items etc. may change a score: the character's own is edited)
 			const eleScore = this._isEdit
 				? this._getIptNumber({
-					value: score,
+					value: scoreBase,
 					min: 1,
 					max: 30,
 					clazz: "ve-charsheet__ipt-ability",
-					title: `${nameFull} score`,
+					title: `${nameFull} score${score === scoreBase ? "" : ` (now ${score}, with magic items and effects)`}`,
 					fnChange: nxt => this._ui.setAbilityScoreTotals({...this._ui.getAbilityScores(), [ab]: nxt}),
 				})
-				: veT`<div class="ve-charsheet__ability-score" title="${nameFull} score">${score}</div>`;
+				: veT`<div class="ve-charsheet__ability-score ${score === scoreBase ? "" : "ve-charsheet__ability-score--changed"}" title="${nameFull} score${score === scoreBase ? "" : ` (${scoreBase} without magic items and effects)`}">${score}</div>`;
 
 			return veT`<div class="ve-flex-col ve-flex-v-center ve-charsheet__ability">
 				<div class="ve-charsheet__ability-lbl" title="${nameFull}">${ab.toUpperCase()}</div>
-				<div class="ve-charsheet__ability-mod" title="Roll a ${nameFull} check">${Renderer.get().render(`{@d20 ${mod}||${nameFull} Check}`)}</div>
+				<div class="ve-charsheet__ability-mod" title="Roll a ${nameFull} check">${CharSheetRolls.getHtml({s, bonus: check, tags: CharSheetRolls.getTagsCheck(ab), name: `${nameFull} Check`})}</div>
 				${eleScore}
 			</div>`;
 		});
 
 		return veT`<div class="ve-charsheet__abilities">${eles}</div>`;
 	}
+
+	static _getSpeedTitle (s) { return [s.speedText, s.speedReasons.length ? `Slowed by: ${s.speedReasons.join(", ")}` : null].filter(Boolean).join("\n"); }
 
 	_render_getTopStats (s) {
 		const btnInspiration = veT`<button class="ve-btn ve-btn-xs ${s.play.isInspired ? "ve-btn-primary" : "ve-btn-default"} ve-charsheet__btn-inspiration" title="${s.play.isInspired ? "You have Heroic Inspiration. Click to use it." : "Click to gain Heroic Inspiration."}"><span class="fas fa-star"></span></button>`
@@ -546,9 +587,9 @@ export class CharSheetUi {
 				<div class="ve-charsheet__stat-val">${CharBuilderUtil.getSignedNumber(s.pb)}</div>
 				<div class="ve-charsheet__stat-lbl">Bonus</div>
 			</div>
-			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat" title="${s.speedText.qq()}">
+			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat" title="${this.constructor._getSpeedTitle(s).qq()}">
 				<div class="ve-charsheet__stat-lbl">Walking</div>
-				<div class="ve-charsheet__stat-val">${s.speedWalk}<span class="ve-small ve-ml-1">ft.</span></div>
+				<div class="ve-charsheet__stat-val ${s.speedReasons.length ? "ve-charsheet__stat-val--reduced" : ""}">${s.speedWalk}<span class="ve-small ve-ml-1">ft.</span></div>
 				<div class="ve-charsheet__stat-lbl">Speed</div>
 				${s.speedsOther.length ? `<div class="ve-charsheet__stat-sub">${s.speedsOther.map(({type, value}) => `${type.toTitleCase()} ${value}`).join(", ")}</div>` : ""}
 			</div>
@@ -565,8 +606,63 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	_render_getHp (s) {
+	/** The hit points in use: the character's own, or those of a (2014) Wild Shape form. */
+	static _getHpInUse (s) {
+		const {form} = s.play;
+		if (!form?.hpMax) return s.hp;
+		return {current: Math.max(0, Math.min(form.hpMax, form.hpCurrent ?? form.hpMax)), max: form.hpMax, temp: s.hp.temp, isForm: true};
+	}
+
+	_setHpInUse (hp, current) {
+		if (!hp.isForm) return this._setHpCurrent(current, hp.max);
+		this._state.wildShape = {...this._state.wildShape, hpCurrent: Math.max(0, Math.min(hp.max, Math.round(current)))};
+	}
+
+	_doHeal ({s, amount}) {
+		const hp = this.constructor._getHpInUse(s);
+		if (hp.isForm) return this._setHpInUse(hp, hp.current + amount);
+		this._ui.proxyAssignSimple("state", {
+			hpCurrent: hp.current + amount >= hp.max ? null : hp.current + amount,
+			...(hp.current === 0 ? {deathSaveSuccesses: 0, deathSaveFailures: 0} : {}),
+		});
+	}
+
+	_doDamage ({s, amount}) {
+		const {form} = s.play;
+		const hpInUse = this.constructor._getHpInUse(s);
+
+		// Temporary hit points are lost first, then a (2014) Wild Shape form's, then the character's own
+		const tempNxt = Math.max(0, s.hp.temp - amount);
+		const remainingAll = amount - (s.hp.temp - tempNxt);
+		const lostByForm = hpInUse.isForm ? Math.min(hpInUse.current, remainingAll) : 0;
+		const remaining = remainingAll - lostByForm;
+		const isFormLost = hpInUse.isForm && lostByForm === hpInUse.current;
+
 		const hp = s.hp;
+		const currentNxt = Math.max(0, hp.current - remaining);
+		// Damage taken while at 0 hit points is a failed death saving throw
+		const isDamagedWhileDown = hp.current === 0 && remaining > 0;
+		const isDown = currentNxt === 0;
+
+		this._ui.proxyAssignSimple("state", {
+			hpTemp: tempNxt,
+			...(remaining ? {hpCurrent: currentNxt} : {}),
+			...(isDamagedWhileDown ? {deathSaveFailures: Math.min(3, (this._state.deathSaveFailures || 0) + 1)} : {}),
+			...(hpInUse.isForm && !isFormLost ? {wildShape: {...form, hpCurrent: hpInUse.current - lostByForm}} : {}),
+			// (The 2024 version ends when the character is incapacitated)
+			...(form && (isFormLost || (!hpInUse.isForm && isDown)) ? {wildShape: null} : {}),
+			...this._effects.getPatchDamage({s, amount, isDown}),
+		});
+
+		if (isFormLost) JqueryUtil.doToast(`${form.name} dropped to 0 hit points: you return to your own form${remaining ? `, and take the remaining ${remaining} damage` : ""}.`);
+		if (isDamagedWhileDown) JqueryUtil.doToast({type: "warning", content: "Damage at 0 hit points: one death saving throw failure (two for a critical hit)."});
+		if (hp.max > 0 && remaining > 0 && isDown && remaining - hp.current >= hp.max) {
+			JqueryUtil.doToast({type: "danger", content: "The remaining damage equals or exceeds your hit point maximum: this is instant death!"});
+		}
+	}
+
+	_render_getHp (s) {
+		const hp = this.constructor._getHpInUse(s);
 
 		const iptAmount = veT`<input class="ve-form-control ve-input-xs ve-text-center ve-charsheet__ipt-hp-amount" type="number" inputmode="numeric" min="0" placeholder="0" title="Amount to heal or damage">`;
 
@@ -579,31 +675,14 @@ export class CharSheetUi {
 			.vee.onn("click", () => {
 				const amount = getAmount();
 				if (!amount) return iptAmount.focus();
-				const isWasDown = hp.current === 0;
-				this._ui.proxyAssignSimple("state", {
-					hpCurrent: hp.current + amount >= hp.max ? null : hp.current + amount,
-					...(isWasDown ? {deathSaveSuccesses: 0, deathSaveFailures: 0} : {}),
-				});
+				this._doHeal({s, amount});
 			});
 
 		const btnDamage = veT`<button class="ve-btn ve-btn-danger ve-btn-xs ve-w-100" title="Take damage equal to the amount entered (temporary hit points are lost first)">Damage</button>`
 			.vee.onn("click", () => {
 				const amount = getAmount();
 				if (!amount) return iptAmount.focus();
-				const tempNxt = Math.max(0, hp.temp - amount);
-				const remaining = amount - (hp.temp - tempNxt);
-				const currentNxt = Math.max(0, hp.current - remaining);
-				// Damage taken while at 0 hit points is a failed death saving throw
-				const isDamagedWhileDown = hp.current === 0 && remaining > 0;
-				this._ui.proxyAssignSimple("state", {
-					hpTemp: tempNxt,
-					hpCurrent: currentNxt >= hp.max ? null : currentNxt,
-					...(isDamagedWhileDown ? {deathSaveFailures: Math.min(3, (this._state.deathSaveFailures || 0) + 1)} : {}),
-				});
-				if (isDamagedWhileDown) JqueryUtil.doToast({type: "warning", content: "Damage at 0 hit points: one death saving throw failure (two for a critical hit)."});
-				if (hp.max > 0 && remaining > 0 && currentNxt === 0 && remaining - hp.current >= hp.max) {
-					JqueryUtil.doToast({type: "danger", content: "The remaining damage equals or exceeds your hit point maximum: this is instant death!"});
-				}
+				this._doDamage({s, amount});
 			});
 
 		iptAmount.vee.onn("keydown", evt => {
@@ -618,7 +697,7 @@ export class CharSheetUi {
 			max: hp.max,
 			clazz: "ve-charsheet__ipt-hp",
 			title: "Current hit points",
-			fnChange: nxt => this._setHpCurrent(nxt, hp.max),
+			fnChange: nxt => this._setHpInUse(hp, nxt),
 		});
 
 		const iptTemp = this._getIptNumber({
@@ -629,7 +708,7 @@ export class CharSheetUi {
 			fnChange: nxt => this._state.hpTemp = nxt,
 		});
 
-		const eleMax = this._isEdit
+		const eleMax = this._isEdit && !hp.isForm
 			? veT`<div class="ve-flex-col ve-flex-v-center">
 				<div class="ve-charsheet__hp-val">${hp.max}</div>
 				<label class="ve-flex-v-center ve-small ve-muted ve-no-wrap" title="Add to (or subtract from) your hit point maximum, e.g. for rolled hit points or magic items">\u00B1 ${this._getIptNumber({value: this._state.hpBonus || 0, clazz: "ve-charsheet__ipt-bonus ve-ml-1", fnChange: nxt => this._state.hpBonus = nxt})}</label>
@@ -650,7 +729,7 @@ export class CharSheetUi {
 				${btnDamage}
 			</div>
 			<div class="ve-flex-col ve-w-100 ve-min-w-0">
-				<div class="ve-charsheet__box-title ve-text-center">Hit Points</div>
+				<div class="ve-charsheet__box-title ve-text-center">Hit Points${hp.isForm ? ` <span class="ve-small ve-muted" title="Your own hit points, once you return to your own form">(${s.play.form.name.qq()}; own ${s.hp.current}/${s.hp.max})</span>` : ""}</div>
 				<div class="ve-flex ve-flex-h-center ve-charsheet__hp-row">
 					<div class="ve-flex-col ve-flex-v-center">
 						<div class="ve-charsheet__stat-lbl">Current</div>
@@ -699,7 +778,7 @@ export class CharSheetUi {
 			return veT`<div class="ve-flex-v-center ve-charsheet__row">
 				<div class="ve-mr-2">${eleIcon}</div>
 				<div class="ve-mr-auto">${nameFull}</div>
-				<div class="ve-charsheet__row-bonus">${Renderer.get().render(`{@d20 ${bonus}||${nameFull} Saving Throw}`)}</div>
+				<div class="ve-charsheet__row-bonus">${CharSheetRolls.getHtml({s, bonus, tags: CharSheetRolls.getTagsSave(ab), name: `${nameFull} Saving Throw`})}</div>
 			</div>`;
 		});
 
@@ -749,7 +828,7 @@ export class CharSheetUi {
 				<div class="ve-mr-2">${eleIcon}</div>
 				<div class="ve-charsheet__skill-abil ve-muted ve-small">${meta.ability.toUpperCase()}</div>
 				<div class="ve-mr-auto">${Renderer.get().render(`{@skill ${nameFull}}`)}</div>
-				<div class="ve-charsheet__row-bonus">${Renderer.get().render(`{@d20 ${meta.bonus}||${nameFull}}`)}</div>
+				<div class="ve-charsheet__row-bonus">${CharSheetRolls.getHtml({s, bonus: meta.bonus, tags: CharSheetRolls.getTagsSkill(skill, meta.ability), name: nameFull})}</div>
 			</div>`;
 		});
 
@@ -778,8 +857,7 @@ export class CharSheetUi {
 		selExhaustion.value = `${Math.min(6, s.play.exhaustion)}`;
 		selExhaustion.vee.onn("change", () => this._state.exhaustion = Number(selExhaustion.value));
 
-		// Exhaustion first, then the conditions, wrapping onto further rows only when they don't fit
-		const {btnAdd: btnAddCondition, chips: chipsConditions} = this._render_getConditions(s);
+		const spellNamesKnown = new Set(this.constructor._getSpellGroups(s).flatMap(grp => grp.spells.map(({sp}) => sp.name.toLowerCase())));
 
 		return veT`<div class="ve-flex ve-flex-wrap ve-charsheet__combat">
 			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat ve-charsheet__stat--ac" title="${acTitle.qq()}">
@@ -790,7 +868,7 @@ export class CharSheetUi {
 			</div>
 			<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat ve-charsheet__stat--init">
 				<div class="ve-charsheet__stat-lbl">Initiative</div>
-				<div class="ve-charsheet__stat-val">${Renderer.get().render(`{@initiative ${s.initiative}}`)}</div>
+				<div class="ve-charsheet__stat-val">${CharSheetRolls.getHtml({s, bonus: s.initiative, tags: CharSheetRolls.getTagsInitiative(), name: "Initiative", context: {type: "initiative"}})}</div>
 				${this._isEdit ? getBonusIpt({prop: "initiativeBonus", title: "Bonus to initiative"}) : ""}
 			</div>
 			${this._isEdit ? veT`<div class="ve-flex-col ve-flex-vh-center ve-charsheet__stat">
@@ -800,10 +878,12 @@ export class CharSheetUi {
 			</div>` : null}
 			${this._render_getDeathSaves(s)}
 			<div class="ve-flex-col ve-charsheet__box ve-charsheet__conditions">
-				<div class="ve-flex-v-center ve-charsheet__box-title">Conditions<span class="ve-ml-auto">${btnAddCondition}</span></div>
+				<div class="ve-flex-v-center ve-charsheet__box-title">Conditions &amp; Effects<span class="ve-ml-auto">${this._effects.getSelAdd({s, spellNamesKnown})}</span></div>
 				<div class="ve-flex ve-flex-wrap ve-charsheet__chips">
 					<label class="ve-flex-v-center ve-small ve-mb-0 ve-no-wrap"><span class="ve-mr-1">Exhaustion</span>${selExhaustion}</label>
-					${chipsConditions}
+					${this._creatures.getChipForm({s})}
+					${this._casting.getChipConcentration({s})}
+					${this._effects.getChips({s})}
 				</div>
 			</div>
 		</div>`;
@@ -819,31 +899,38 @@ export class CharSheetUi {
 		});
 
 		const {deathSaveSuccesses: successes, deathSaveFailures: failures} = s.play;
+		const isSettled = successes >= 3 || failures >= 3;
+		const btnRoll = veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-print__hidden" title="${isSettled ? "No more death saving throws to make" : `Roll a death saving throw${s.hp.current ? "" : ", and mark its result"}. SHIFT to roll with advantage, CTRL to roll with disadvantage.`}"><span class="fas fa-dice-d20 ve-mr-1"></span>Roll</button>`
+			.vee.onn("click", evt => this._pRollDeathSave({s, evt}));
+		if (isSettled) btnRoll.vee.attr("disabled", true);
 
 		return veT`<div class="ve-flex-col ve-charsheet__box ve-charsheet__death-saves">
-			<div class="ve-flex-v-center ve-charsheet__box-title">Death Saves <span class="ve-ml-auto ve-small">${Renderer.get().render(`{@d20 0|Roll|Death Saving Throw}`)}</span></div>
+			<div class="ve-flex-v-center ve-charsheet__box-title">Death Saves <span class="ve-ml-auto ve-small">${btnRoll}</span></div>
 			<div class="ve-flex-v-center ve-small"><span class="ve-charsheet__death-lbl">Successes</span>${getPips({prop: "deathSaveSuccesses", cnt: successes, clazz: "ve-charsheet__pip--success"})}</div>
 			<div class="ve-flex-v-center ve-small"><span class="ve-charsheet__death-lbl">Failures</span>${getPips({prop: "deathSaveFailures", cnt: failures, clazz: "ve-charsheet__pip--failure"})}</div>
 		</div>`;
 	}
 
-	_render_getConditions (s) {
-		const conditions = s.play.conditions;
+	/** Roll a death saving throw, and (at 0 hit points) mark its result. */
+	async _pRollDeathSave ({s, evt}) {
+		const getOutcome = ({natural, total}) => {
+			if (natural === 20) return {text: "<b>natural 20</b>: you regain 1 hit point", patch: {hpCurrent: 1, deathSaveSuccesses: 0, deathSaveFailures: 0}};
+			const {deathSaveSuccesses: successes, deathSaveFailures: failures} = s.play;
+			if (natural === 1) return {text: "<b>natural 1</b>: two failures", patch: {deathSaveFailures: Math.min(3, failures + 2)}};
+			if (total >= 10) return {text: "success", patch: {deathSaveSuccesses: Math.min(3, successes + 1)}};
+			return {text: "failure", patch: {deathSaveFailures: Math.min(3, failures + 1)}};
+		};
 
-		const chips = conditions.map(cond => {
-			const btnRemove = veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-charsheet__chip-remove" title="Remove"><span class="fas fa-xmark"></span></button>`
-				.vee.onn("click", () => this._state.conditions = conditions.filter(it => it !== cond));
-			return veT`<span class="ve-flex-v-center ve-charsheet__chip">${Renderer.get().render(`{@condition ${cond.toTitleCase()}}`)}${btnRemove}</span>`;
+		const res = await CharSheetRolls.pRoll({
+			s,
+			bonus: s.deathSave.bonus,
+			tags: CharSheetRolls.getTagsDeathSave(),
+			name: "Death Saving Throw",
+			evt,
+			fnGetHtmlResult: res => getOutcome(res).text,
 		});
-
-		const btnAdd = veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-print__hidden" title="Add a condition"><span class="glyphicon glyphicon-plus"></span></button>`
-			.vee.onn("click", evt => {
-				const available = Parser.CONDITIONS.filter(it => it !== "exhaustion" && !conditions.includes(it));
-				const menu = ContextUtil.getMenu(available.map(cond => new ContextUtil.Action(cond.toTitleCase(), () => this._state.conditions = [...conditions, cond])));
-				ContextUtil.pOpenMenu(evt, menu);
-			});
-
-		return {btnAdd, chips};
+		if (!res || s.hp.current > 0) return;
+		this._ui.proxyAssignSimple("state", getOutcome(res).patch);
 	}
 
 	// endregion
@@ -853,9 +940,15 @@ export class CharSheetUi {
 	// region Main: tabs
 
 	_render_getTabs (s) {
-		const wrpNav = veT`<div class="ve-flex ve-charsheet__tabs ve-print__hidden" role="tablist"></div>`;
+		const nameCreatures = this._creatures.getTabName({s, isEdit: this._isEdit});
+		const wrpNav = veT`<div class="ve-flex ve-charsheet__tabs ${nameCreatures ? "ve-charsheet__tabs--many" : ""} ve-print__hidden" role="tablist"></div>`;
 
-		this.constructor._TABS.forEach(({id, name, icon, isMobileOnly}) => {
+		if (!nameCreatures && this._tab === this.constructor.TAB_CREATURES) this._tab = this.constructor.TAB_ACTIONS;
+
+		this.constructor._TABS.forEach(({id, name: nameTab, icon, isMobileOnly}) => {
+			// (With one more tab, the names are shortened so that all fit)
+			const name = id === this.constructor.TAB_CREATURES ? nameCreatures : id === this.constructor.TAB_FEATURES && nameCreatures ? "Features" : nameTab;
+			if (!name) return;
 			veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-charsheet__tab ${isMobileOnly ? "ve-charsheet__tab--mobile" : ""} ${this._tab === id ? "ve-active" : ""}" role="tab" aria-selected="${this._tab === id}">
 				<span class="fal ${icon} ve-mr-1"></span>${name}
 			</button>`
@@ -871,6 +964,7 @@ export class CharSheetUi {
 			case this.constructor.TAB_SKILLS: eleContent = this._render_tabSkills(s); break;
 			case this.constructor.TAB_SPELLS: eleContent = this._render_tabSpells(s); break;
 			case this.constructor.TAB_INVENTORY: eleContent = this._render_tabInventory(s); break;
+			case this.constructor.TAB_CREATURES: eleContent = this._creatures.render(s); break;
 			case this.constructor.TAB_FEATURES: eleContent = this._render_tabFeatures(s); break;
 			case this.constructor.TAB_BACKGROUND: eleContent = this._render_tabBackground(s); break;
 			case this.constructor.TAB_NOTES: eleContent = this._render_tabNotes(); break;
@@ -899,30 +993,22 @@ export class CharSheetUi {
 			const props = (atk.item.property || [])
 				.map(it => Renderer.item.getProperty(typeof it === "string" ? it : it.uid, {isIgnoreMissing: true})?.name)
 				.filter(Boolean);
-			const range = atk.item.range ? `${atk.item.range} ft.` : (propAbvs.includes("R") ? "10 ft." : "5 ft.");
-			const name = `${atk.item.name}`;
-			return `<tr>
-				<td>${Renderer.get().render(`{@item ${atk.item.name}|${atk.item.source}}`)}${atk.isProficient ? "" : ` <span class="ve-muted ve-small" title="Not proficient">(not proficient)</span>`}</td>
-				<td class="ve-text-center ve-no-wrap">${range}</td>
-				<td class="ve-text-center">${Renderer.get().render(`{@hit ${atk.toHit}||${name}}`)}</td>
-				<td class="ve-no-wrap">${atk.damageRoll ? `${Renderer.get().render(`{@damage ${atk.damageRoll}||${name}}`)} ${atk.damageType ? `<span class="ve-small">${Parser.dmgTypeToFull(atk.damageType)}</span>` : ""}` : "\u2014"}${atk.damageVersatileRoll ? `<div class="ve-small ve-muted">Two-handed: ${Renderer.get().render(`{@damage ${atk.damageVersatileRoll}||${name} (two-handed)}`)}</div>` : ""}</td>
-				<td class="ve-small ve-muted ve-charsheet__cell-notes">${[...props.map(p => `${p}`.toTitleCase()), ...(atk.notes || [])].join(", ")}</td>
-			</tr>`;
+			return this.constructor._getAttackRowHtml({
+				s,
+				atk,
+				name: `${atk.item.name}`,
+				htmlName: `${Renderer.get().render(`{@item ${atk.item.name}|${atk.item.source}}`)}${atk.isProficient ? "" : ` <span class="ve-muted ve-small" title="Not proficient">(not proficient)</span>`}`,
+				range: atk.item.range ? `${atk.item.range} ft.` : (propAbvs.includes("R") ? "10 ft." : "5 ft."),
+				notes: [...props.map(p => `${p}`.toTitleCase()), ...atk.notes],
+			});
 		});
 
 		// Everyone can make an unarmed strike
-		const unarmed = s.unarmedStrike;
-		rowsWeapons.push(`<tr>
-			<td>Unarmed Strike</td>
-			<td class="ve-text-center ve-no-wrap">5 ft.</td>
-			<td class="ve-text-center">${Renderer.get().render(`{@hit ${unarmed.toHit}||Unarmed Strike}`)}</td>
-			<td>${unarmed.damageRoll ? Renderer.get().render(`{@damage ${unarmed.damageRoll}||Unarmed Strike}`) : unarmed.damage} <span class="ve-small">Bludgeoning</span></td>
-			<td class="ve-small ve-muted ve-charsheet__cell-notes">${unarmed.notes.join(", ")}</td>
-		</tr>`);
+		rowsWeapons.push(...[...s.naturalWeapons, s.unarmedStrike].map(atk => this.constructor._getAttackRowHtml({s, atk, name: atk.name, htmlName: atk.name.qq(), range: atk.range, notes: atk.notes})));
 
 		const spellAttacks = this._getSpellGroupsVisible(s).filter(grp => grp.ability).map(grp => `<div class="ve-flex-v-center ve-flex-wrap ve-charsheet__row">
 			<div class="ve-bold ve-mr-2">${grp.name.qq()}</div>
-			<div class="ve-mr-3">Spell attack ${Renderer.get().render(`{@hit ${grp.attack}||${grp.name} Spell Attack}`)}</div>
+			<div class="ve-mr-3">Spell attack ${CharSheetRolls.getHtml({s, bonus: grp.attack, tags: CharSheetRolls.getTagsSpellAttack(grp), name: `${grp.name} Spell Attack`, context: {type: "hit"}})}</div>
 			<div>Save DC <b>${grp.dc}</b> <span class="ve-muted ve-small">(${Parser.attAbvToFull(grp.ability)})</span></div>
 		</div>`);
 
@@ -933,7 +1019,7 @@ export class CharSheetUi {
 			});
 
 		return veT`<div class="ve-flex-col">
-			${this._render_getEffects(s)}
+			${this._effects.getBox({s, fnGetPips: res => this._render_getResourcePips(res)})}
 			<div class="ve-flex-col ve-charsheet__box">
 				<div class="ve-flex-v-center ve-charsheet__box-title">Attacks${btnAddWeapon}</div>
 				<div class="ve-overflow-x-auto">
@@ -952,44 +1038,19 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	/** Effects which can be switched on, e.g. Rage, and what they do while on. */
-	_render_getEffects (s) {
-		if (!s.effects.length) return null;
-
-		const rows = s.effects.map(eff => {
-			const res = eff.resourceKey ? s.resources.find(it => it.key === eff.resourceKey) : null;
-			const btn = veT`<button class="ve-btn ve-btn-xs ${eff.isActive ? "ve-btn-danger" : "ve-btn-default"} ve-charsheet__btn-effect" title="${eff.isActive ? `End ${eff.name}` : `Start ${eff.name}${res ? ` (uses one of your ${res.max - res.spent} remaining)` : ""}`}">${eff.isActive ? `<span class="fas fa-stop ve-mr-1"></span>End` : `<span class="fas fa-play ve-mr-1"></span>Start`}</button>`
-				.vee.onn("click", () => this._doToggleEffect(eff, res));
-			return veT`<div class="ve-flex-col ve-charsheet__row ${eff.isActive ? "ve-charsheet__effect--active" : ""}">
-				<div class="ve-flex-v-center ve-flex-wrap">
-					<span class="ve-bold ve-mr-2">${eff.name}</span>
-					${eff.isActive ? `<span class="ve-small ve-charsheet__effect-on ve-mr-2">Active</span>` : ""}
-					${res ? this._render_getResourcePips(res) : ""}
-					<span class="ve-ml-auto">${btn}</span>
-				</div>
-				${eff.blockedBy ? `<div class="ve-small ve-charsheet__effect-on">Gives no benefit with ${eff.blockedBy} equipped.</div>` : eff.isActive ? `<ul class="ve-small ve-mb-0 ve-mt-1 ve-pl-3">${eff.notes.map(it => `<li>${it}</li>`).join("")}</ul>` : `<div class="ve-small ve-muted">${eff.notes[0] || ""}${eff.notes.length > 1 ? "…" : ""}</div>`}
-			</div>`;
-		});
-
-		return veT`<div class="ve-flex-col ve-charsheet__box">
-			<div class="ve-charsheet__box-title">Effects</div>
-			${rows}
-		</div>`;
-	}
-
-	_doToggleEffect (eff, res) {
-		if (eff.isActive) {
-			this._ui.setStateObjKey("effectsActive", eff.id, undefined);
-			return;
-		}
-		if (res) {
-			if (res.spent >= res.max) {
-				JqueryUtil.doToast({type: "warning", content: `You have no uses of ${res.name} left. Regain them with a rest, or click a spent pip to regain one.`});
-				return;
-			}
-			this._setUsesSpent(res.key, res.spent + 1);
-		}
-		this._ui.setStateObjKey("effectsActive", eff.id, true);
+	static _getAttackRowHtml ({s, atk, name, htmlName, range, notes}) {
+		const htmlType = atk.damageType ? ` <span class="ve-small">${Parser.dmgTypeToFull(atk.damageType).toTitleCase().qq()}</span>` : "";
+		const htmlsExtra = [
+			atk.damageVersatileRoll ? `Two-handed: ${Renderer.get().render(`{@damage ${atk.damageVersatileRoll}||${name} (two-handed)}`)}` : null,
+			...(atk.damage ? atk.extraDice : []).map(({dice, type, label}) => `+${Renderer.get().render(`{@damage ${dice}||${label}}`)}${type ? ` ${type}` : ""} (${label.qq()})`),
+		].filter(Boolean);
+		return `<tr>
+			<td>${htmlName}</td>
+			<td class="ve-text-center ve-no-wrap">${range.qq()}</td>
+			<td class="ve-text-center ve-no-wrap">${CharSheetRolls.getHtml({s, bonus: atk.toHit, tags: atk.rollTags, name, context: {type: "hit"}})}</td>
+			<td class="ve-no-wrap">${atk.damage ? `${atk.damageRoll ? Renderer.get().render(`{@damage ${atk.damageRoll.qq()}||${name}}`) : `${atk.damage}`.qq()}${htmlType}` : "\u2014"}${htmlsExtra.map(it => `<div class="ve-small ve-muted">${it}</div>`).join("")}</td>
+			<td class="ve-small ve-muted ve-charsheet__cell-notes">${notes.join(", ").qq()}</td>
+		</tr>`;
 	}
 
 	static _ACTION_TYPES = [
@@ -1036,24 +1097,22 @@ export class CharSheetUi {
 		// Other limited uses, which aren't actions (e.g. Arcane Recovery)
 		const keysShown = new Set(actions.flatMap(act => act.resources.map(res => res.key)));
 		const resourcesOther = s.resources.filter(res => !keysShown.has(res.key));
-		if (resourcesOther.length) {
-			const rows = resourcesOther.map(res => {
-				const feature = res.entry
-					? null
-					: s.features.find(f => res.rxFeature?.test(f.name));
-				const ele = CharBuilderStepBase.getCollapsible({
-					title: res.name.qq(),
-					metaParts: [res.origin.qq()],
-					fnGetEntries: () => (res.entry || feature?.entity)?.entries || [],
-				});
-				this._doAddResourcePipsToHead(ele, [res]);
-				return ele;
+		const rowsOther = resourcesOther.map(res => {
+			if (res.counterId && this._counters.isEditing(res.counterId)) return this._counters.getRowEdit(res.counterId);
+			const entry = res.entry || CharBuilderResources.getEntryOfResource(s.features, res);
+			const ele = CharBuilderStepBase.getCollapsible({
+				title: res.name.qq(),
+				metaParts: [res.origin.qq()],
+				fnGetEntries: () => res.counterId ? [`Your own counter: ${CharBuilderResources.getRechargeText(res)}.`] : entry?.entries || [],
 			});
-			sections.push(veT`<div class="ve-flex-col ve-mb-2">
-				<div class="ve-charsheet__actions-head">Other</div>
-				${rows}
-			</div>`);
-		}
+			if (res.counterId) ele.querySelector(".ve-charbuilder__collapsible-end").append(this._counters.getBtnEdit(res.counterId));
+			this._doAddResourcePipsToHead(ele, [res]);
+			return ele;
+		});
+		sections.push(veT`<div class="ve-flex-col ve-mb-2">
+			<div class="ve-flex-v-center ve-charsheet__actions-head"><span class="ve-mr-auto">Other</span>${this._counters.getBtnAdd()}</div>
+			${rowsOther}
+		</div>`);
 
 		return veT`<div class="ve-flex-col ve-charsheet__box">
 			<div class="ve-charsheet__box-title">Actions in Combat</div>
@@ -1076,6 +1135,8 @@ export class CharSheetUi {
 			const grantedMerged = grantedRemaining.filter(gs => gs.cls === sc.cls && (!gs.ability || gs.ability === sc.ability));
 			grantedMerged.forEach(gs => grantedRemaining.splice(grantedRemaining.indexOf(gs), 1));
 			const spellsChosen = new Set(sc.spells);
+			// (A Warlock's Mystic Arcanum: one spell each of level 6 and up, cast once per Long Rest)
+			const isArcanum = sp => sc.cls.name === "Warlock" && sp.level > 5;
 			return {
 				key: `caster__${sc.cls.name}|${sc.cls.source}`.toLowerCase(),
 				name: sc.cls.name,
@@ -1084,7 +1145,9 @@ export class CharSheetUi {
 				attack: sc.attack,
 				dc: sc.dc,
 				spells: [
-					...sc.spells.map(sp => ({sp, usage: null})),
+					...sc.spells.map(sp => isArcanum(sp)
+						? {sp, usage: "Mystic Arcanum", useKey: `arcanum__${sp.level}`, usesMax: 1, isSlots: false}
+						: {sp, usage: null}),
 					...grantedMerged.flatMap(gs => gs.spells).filter(({sp}) => !spellsChosen.has(sp)),
 				],
 				caster: sc,
@@ -1151,7 +1214,7 @@ export class CharSheetUi {
 			<div class="ve-bold">${grp.htmlTitle}</div>
 			<div class="ve-flex ve-flex-wrap ve-flex-h-center ve-charsheet__caster-stats">
 				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${CharBuilderUtil.getSignedNumber(s.abilities[grp.ability].mod)}</div><div class="ve-charsheet__stat-lbl">${grp.ability.toUpperCase()} Mod</div></div>
-				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${Renderer.get().render(`{@hit ${grp.attack}||${grp.name} Spell Attack}`)}</div><div class="ve-charsheet__stat-lbl">Spell Attack</div></div>
+				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${CharSheetRolls.getHtml({s, bonus: grp.attack, tags: CharSheetRolls.getTagsSpellAttack(grp), name: `${grp.name} Spell Attack`, context: {type: "hit"}})}</div><div class="ve-charsheet__stat-lbl">Spell Attack</div></div>
 				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${grp.dc}</div><div class="ve-charsheet__stat-lbl">Save DC</div></div>
 			</div>
 		</div>`);
@@ -1172,7 +1235,7 @@ export class CharSheetUi {
 			.forEach(lvl => {
 				const spells = byLevel[lvl].sort((a, b) => SortUtil.ascSortLower(a.sp.name, b.sp.name));
 				veT`<div class="ve-charsheet__spell-level-head">${lvl === 0 ? "Cantrips" : `${Parser.getOrdinalForm(lvl)} Level`}</div>`.vee.appendTo(wrpLevels);
-				spells.forEach(entry => this._render_getSpellRow({...entry, isMulti}).vee.appendTo(wrpLevels));
+				spells.forEach(entry => this._render_getSpellRow({s, entry, isMulti}).vee.appendTo(wrpLevels));
 			});
 
 		if (!Object.keys(byLevel).length) {
@@ -1283,14 +1346,15 @@ export class CharSheetUi {
 
 	// endregion
 
-	_render_getSpellRow ({sp, grp, usage = null, isMulti, useKey = null, usesMax = null}) {
+	_render_getSpellRow ({s, entry, isMulti}) {
+		const {sp, grp, usage = null, useKey = null, usesMax = null} = entry;
 		const flags = [
 			sp.duration?.some(d => d.concentration) ? `<span class="ve-charsheet__spell-flag" title="Concentration">C</span>` : "",
 			sp.meta?.ritual ? `<span class="ve-charsheet__spell-flag" title="Ritual">R</span>` : "",
 		].join("");
 
 		let ptHit = "";
-		if (grp.attack != null && sp.spellAttack?.length) ptHit = Renderer.get().render(`{@hit ${grp.attack}||${sp.name}}`);
+		if (grp.attack != null && sp.spellAttack?.length) ptHit = CharSheetRolls.getHtml({s, bonus: grp.attack, tags: CharSheetRolls.getTagsSpellAttack(grp), name: sp.name, context: {type: "hit"}});
 		else if (grp.dc != null && sp.savingThrow?.length) ptHit = `${sp.savingThrow.map(it => it.slice(0, 3).toUpperCase()).join("/")} ${grp.dc}`;
 
 		let ptTime = "";
@@ -1325,17 +1389,23 @@ export class CharSheetUi {
 		});
 
 		// A Wizard's spellbook spells: prepared or not (click to change)
+		// (Spells which a class feature grants, which have a usage, are always prepared)
 		const caster = grp.caster;
+		const isPreparable = caster?.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK && !!caster.uidsPrepared && sp.level > 0 && usage == null;
+		const isPrepared = !isPreparable || caster.uidsPrepared.has(this._ui.constructor.getUid(sp));
+
+		const eleEnd = ele.querySelector(".ve-charbuilder__collapsible-end");
+		const btnCast = this._casting.getBtnCast({s, entry: {...entry, isUnprepared: !isPrepared}});
+		if (btnCast) eleEnd.append(btnCast);
+
 		// Spells cast a limited number of times, e.g. "1/day"
 		if (useKey && usesMax) {
 			const spent = Math.max(0, Math.min(usesMax, Number(this._state.usesSpent?.[useKey]) || 0));
 			const pips = this._render_getUsePips({total: usesMax, spent, title: `${sp.name} (${usage})`, fnSet: nxt => this._setUsesSpent(useKey, nxt)});
-			ele.querySelector(".ve-charbuilder__collapsible-end").append(pips);
+			eleEnd.append(pips);
 		}
 
-		// (Spells which a class feature grants, which have a usage, are always prepared)
-		if (caster?.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK && caster.uidsPrepared && sp.level > 0 && usage == null) {
-			const isPrepared = caster.uidsPrepared.has(this._ui.constructor.getUid(sp));
+		if (isPreparable) {
 			const btn = veT`<button class="ve-charsheet__pip ve-charsheet__pip--prepared ${isPrepared ? "ve-charsheet__pip--filled" : ""} ve-mr-2 ve-no-shrink" title="${isPrepared ? "Prepared (click to unprepare)" : "Not prepared (click to prepare)"}"></button>`
 				.vee.onn("click", evt => {
 					evt.stopPropagation();
@@ -1354,6 +1424,8 @@ export class CharSheetUi {
 
 	_render_tabInventory (s) {
 		const entries = s.inventory.entries;
+		const isAttunement = entries.some(entry => CharBuilderItemEffects.isAttunable(entry.item));
+		const getResource = entry => s.resources.find(res => res.itemKey === entry.key);
 
 		const rows = entries.map(entry => {
 			const cbEquipped = CharBuilderSummary.isEquippable(entry.item)
@@ -1363,6 +1435,15 @@ export class CharSheetUi {
 				cbEquipped.checked = !!entry.isEquipped;
 				cbEquipped.vee.onn("change", () => this._setItemState(entry.key, {isEquipped: cbEquipped.checked}));
 			}
+
+			const cbAttuned = CharBuilderItemEffects.isAttunable(entry.item)
+				? veT`<input type="checkbox" title="Attuned${CharBuilderItemEffects.isAttunementNeeded(entry.item) ? " (its magic only works while you are)" : ""}">`
+				: null;
+			if (cbAttuned) {
+				cbAttuned.checked = entry.isAttuned;
+				cbAttuned.vee.onn("change", () => this._setItemState(entry.key, {isAttuned: cbAttuned.checked || undefined}));
+			}
+			const cellAttuned = isAttunement ? veT`<td class="ve-text-center">${cbAttuned}</td>` : null;
 
 			const iptQuantity = this._getIptNumber({
 				value: entry.quantity,
@@ -1406,6 +1487,7 @@ export class CharSheetUi {
 
 				return veT`<tr>
 					<td class="ve-text-center"></td>
+					${cellAttuned}
 					<td>${iptName}</td>
 					<td class="ve-text-center">${iptQuantity}</td>
 					<td class="ve-text-center ve-small ve-no-wrap" title="${weightTotal != null && qty > 1 ? `${this.constructor._getWeightText(weightTotal)} in all` : ""}">${iptWeight}</td>
@@ -1418,17 +1500,32 @@ export class CharSheetUi {
 				? Renderer.get().render(`{@item ${entry.item.name}|${entry.item.source}}`)
 				: (entry.kind === "special" ? Renderer.get().render(entry.name) : entry.name.qq());
 
+			// E.g. a Kensei's chosen weapons
+			const marks = CharBuilderAttacks.getWeaponMarksForItem(s.weaponMarks, entry.item).map(({id, name, title}) => {
+				const cb = veT`<input type="checkbox" class="ve-mr-1">`;
+				cb.checked = entry.marks.includes(id);
+				cb.vee.onn("change", () => {
+					const nxt = [...entry.marks.filter(it => it !== id), ...(cb.checked ? [id] : [])];
+					this._setItemState(entry.key, {marks: nxt.length ? nxt : undefined});
+				});
+				return veT`<label class="ve-flex-v-center ve-mb-0 ve-mr-2 ve-small ve-muted ve-clickable" title="${title.qq()}">${cb}${name}</label>`;
+			});
+			const res = getResource(entry);
+
 			return veT`<tr class="${entry.isEquipped ? "ve-charsheet__row--equipped" : ""}">
 				<td class="ve-text-center">${cbEquipped}</td>
-				<td>${htmlName}</td>
+				${cellAttuned}
+				<td>
+					${htmlName}
+					${marks.length ? veT`<div class="ve-flex ve-flex-wrap">${marks}</div>` : ""}
+					${res ? veT`<div class="ve-flex-v-center ve-flex-wrap"><span class="ve-small ve-muted ve-mr-1">Charges</span>${this._render_getResourcePips(res)}</div>` : ""}
+				</td>
 				<td class="ve-text-center">${iptQuantity}</td>
 				<td class="ve-text-center ve-small ve-no-wrap" ${weightTotal != null && qty > 1 ? `title="${this.constructor._getWeightText(entry.weight)} each"` : ""}>${weightTotal != null ? this.constructor._getWeightText(weightTotal) : "\u2014"}</td>
 				<td class="ve-text-center ve-small ve-no-wrap" ${valueTotal != null && qty > 1 ? `title="${this.constructor._getValueText(entry.valueCp)} each"` : ""}>${valueTotal != null ? this.constructor._getValueText(valueTotal) : "\u2014"}</td>
 				<td class="ve-text-center ve-print__hidden">${btnRemove}</td>
 			</tr>`;
 		});
-
-		const totalWeight = entries.map(it => (it.weight || 0) * (it.quantity || 0)).sum();
 
 		const btnAdd = veT`<button class="ve-btn ve-btn-primary ve-btn-xs ve-print__hidden"><span class="glyphicon glyphicon-plus ve-mr-1"></span>Add Items</button>`
 			.vee.onn("click", async () => {
@@ -1458,12 +1555,35 @@ export class CharSheetUi {
 					${btnAddCustom}
 				</div>
 				${entries.length ? veT`<div class="ve-overflow-x-auto"><table class="ve-w-100 ve-charsheet__table ve-charsheet__table--inventory">
-					<thead><tr><th title="Equipped">Eq.</th><th class="ve-text-left">Item</th><th>Qty</th><th>Weight</th><th>Value</th><th class="ve-print__hidden"></th></tr></thead>
+					<thead><tr><th title="Equipped">Eq.</th>${isAttunement ? `<th title="Attuned: ${s.attunement.count} of ${s.attunement.max}">Att. <span class="${s.attunement.count > s.attunement.max ? "text-danger" : ""}">${s.attunement.count}/${s.attunement.max}</span></th>` : ""}<th class="ve-text-left">Item</th><th>Qty</th><th>Weight</th><th>Value</th><th class="ve-print__hidden"></th></tr></thead>
 					<tbody>${rows}</tbody>
 				</table></div>` : `<div class="ve-muted ve-italic ve-small">No equipment.</div>`}
-				<div class="ve-small ve-muted ve-mt-1 ve-text-right">Total weight: ${Math.round(totalWeight * 100) / 100} lb.${s.abilities.str.score ? ` \u2022 Carrying capacity: ${s.abilities.str.score * 15} lb.` : ""}</div>
+				${this._render_getEncumbrance(s)}
 			</div>
 		</div>`;
+	}
+
+	/** The weight carried, and whether it slows the character. */
+	_render_getEncumbrance (s) {
+		const {weight, weightCoins, capacity, mode, status} = s.encumbrance;
+
+		let selMode = null;
+		if (this._isEdit) {
+			selMode = veT`<select class="ve-form-control ve-input-xs ve-ml-2 ve-charsheet__sel-encumbrance" title="Whether the weight you carry slows you">
+				<option value="standard">Carrying capacity</option>
+				<option value="variant">Variant encumbrance</option>
+				<option value="off">Ignore weight</option>
+			</select>`;
+			selMode.value = mode;
+			selMode.vee.onn("change", () => this._state.encumbranceMode = selMode.value);
+		}
+
+		const parts = [
+			`Total weight: ${this.constructor._getWeightText(weight)}${weightCoins >= 0.01 ? ` <span title="50 coins weigh a pound">(coins ${this.constructor._getWeightText(weightCoins)})</span>` : ""}`,
+			capacity ? `Carrying capacity: ${this.constructor._getWeightText(capacity)}` : null,
+			status ? `<span class="text-danger" title="Slows you${s.encumbrance.isRollsPenalized ? ", and gives disadvantage on Strength, Dexterity, and Constitution rolls" : ""}">${status}</span>` : null,
+		].filter(Boolean);
+		return veT`<div class="ve-flex-v-center ve-flex-wrap ve-flex-h-right ve-small ve-muted ve-mt-1"><span>${parts.join(" \u2022 ")}</span>${selMode}</div>`;
 	}
 
 	static _getWeightText (lb) { return `${Math.round(lb * 100) / 100} lb.`; }
@@ -1542,6 +1662,19 @@ export class CharSheetUi {
 				// Its uses, e.g. Rage's
 				this._doAddResourcePipsToHead(ele, CharBuilderResources.getResourcesForFeature(s.resources, f));
 
+				// (An added feat's ability score increase, spells, etc.)
+				if (f.customId && f.isFeat && CharSheetFeatureChoices.hasChoices(this._ui, f.customId)) {
+					const isIncomplete = CharSheetFeatureChoices.isIncomplete(this._ui, f.customId);
+					if (this._isEdit || isIncomplete) {
+						const btnChoices = veT`<button class="ve-btn ${isIncomplete ? "ve-btn-warning" : "ve-btn-default"} ve-btn-xxs ve-print__hidden" title="${isIncomplete ? "This feat has choices still to make" : "Change what you chose for this feat"}">Choices</button>`
+							.vee.onn("click", evt => {
+								evt.stopPropagation();
+								CharSheetFeatureChoices.show(this._ui, f.customId);
+							});
+						ele.querySelector(".ve-charbuilder__collapsible-end").prepend(btnChoices);
+					}
+				}
+
 				if (!this._isEdit) return ele;
 
 				const btnRemove = veT`<button class="ve-btn ve-btn-danger ve-btn-xxs ve-ml-2 ve-charsheet__btn-feature-remove" title="Remove this feature"><span class="fas fa-trash-can"></span></button>`
@@ -1565,7 +1698,13 @@ export class CharSheetUi {
 	_doRemoveFeature (f) {
 		this._isRenderPending = true;
 		if (f.customId) {
-			this._state.featuresCustom = (this._state.featuresCustom || []).filter(it => it.id !== f.customId);
+			// (Along with the spells chosen for it)
+			const grantedSpells = {...(this._state.grantedSpells || {})};
+			delete grantedSpells[`feat__custom_${f.customId}`];
+			this._ui.proxyAssignSimple("state", {
+				featuresCustom: (this._state.featuresCustom || []).filter(it => it.id !== f.customId),
+				grantedSpells,
+			});
 			return;
 		}
 		this._state.featuresRemoved = {...(this._state.featuresRemoved || {}), [f.key]: true};
@@ -1573,7 +1712,9 @@ export class CharSheetUi {
 
 	_doAddCustomFeature (custom) {
 		this._isRenderPending = true;
-		this._state.featuresCustom = [...(this._state.featuresCustom || []), {id: CryptUtil.uid(), ...custom}];
+		const id = CryptUtil.uid();
+		this._state.featuresCustom = [...(this._state.featuresCustom || []), {id, ...custom}];
+		return id;
 	}
 
 	/** Offer the sheet's existing categories (Species, Background, Feat, each class…) plus a new one. */
@@ -1607,10 +1748,12 @@ export class CharSheetUi {
 		const pAddFromModal = async ({modalFilter, entities, fnGetCustom}) => {
 			const selected = await modalFilter.pGetUserSelection();
 			if (!selected?.length) return;
-			selected
+			const ids = selected
 				.map(li => entities.find(it => it.name === li.name && it.source === li.values.sourceJson))
 				.filter(Boolean)
-				.forEach(ent => this._doAddCustomFeature(fnGetCustom(ent)));
+				.map(ent => this._doAddCustomFeature(fnGetCustom(ent)));
+			// Its choices (e.g. of an ability to increase) are made straight away; those of several, one by one from their rows
+			if (ids.length === 1 && CharSheetFeatureChoices.hasChoices(this._ui, ids[0])) CharSheetFeatureChoices.show(this._ui, ids[0]);
 		};
 
 		const menu = this._menuAddFeature ||= ContextUtil.getMenu([
@@ -1790,6 +1933,11 @@ export class CharSheetUi {
 		const cbPact = sStart.slots.pact?.count ? veT`<input type="checkbox" class="ve-mr-2">` : null;
 		if (cbPact) cbPact.checked = true;
 
+		// Concentration may last through a rest (e.g. on Hex), unless the spell is over by then
+		const {concentration} = sStart.play;
+		const cbConcentration = concentration ? veT`<input type="checkbox" class="ve-mr-2">` : null;
+		if (cbConcentration) cbConcentration.checked = this._isSpellLongerThanShortRest(concentration);
+
 		// Uses regained, e.g. Channel Divinity, or one of a 2024 Barbarian's Rages
 		const ptRegained = this.constructor._getRegainedText({s: sStart, isLong: false});
 
@@ -1798,9 +1946,8 @@ export class CharSheetUi {
 				const sCur = this._ui.summary.getSummary();
 				this._ui.proxyAssignSimple("state", {
 					...(cbPact?.checked ? {pactSlotsSpent: 0} : {}),
-					usesSpent: CharBuilderResources.getUsesSpentAfterRest({resources: sCur.resources, grantedUses: sCur.grantedUses, usesSpent: this._state.usesSpent, isLong: false}),
-					// (Effects such as Rage last no longer than a rest)
-					effectsActive: {},
+					...CharBuilderResources.getUsesAfterRest({resources: sCur.resources, grantedUses: sCur.grantedUses, usesSpent: this._state.usesSpent, usesRestsLeft: this._state.usesRestsLeft, isLong: false}),
+					...this._getPatchEffectsAfterShortRest({isConcentrating: !!cbConcentration?.checked}),
 				});
 				doClose(true);
 				JqueryUtil.doToast("Short rest complete.");
@@ -1812,19 +1959,43 @@ export class CharSheetUi {
 			${wrpPools}
 			${wrpLog}
 			${cbPact ? veT`<label class="ve-flex-v-center ve-mt-2">${cbPact}Regain all expended Pact Magic spell slots</label>` : null}
+			${cbConcentration ? veT`<label class="ve-flex-v-center ve-mt-2">${cbConcentration}Still concentrating on ${concentration.name.qq()} afterwards</label>` : null}
 			${ptRegained ? `<div class="ve-small ve-mt-2"><b>You also regain:</b> ${ptRegained}</div>` : ""}
 			<div class="ve-flex-h-right ve-mt-3">${btnFinish}</div>
 		</div>`;
 	}
 
+	/** Whether a spell lasts longer than an hour, by itself or with a higher-level slot (as e.g. Hex does). */
+	_isSpellLongerThanShortRest ({uid, level}) {
+		const sp = this._ui.getSpellByUid(uid);
+		if (!sp) return false;
+		const isLong = (sp.duration || []).some(({duration}) => duration?.type === "day" || (duration?.type === "hour" && duration.amount > 1));
+		return isLong || (level > sp.level && /\bconcentration\b[^.]*\bup to \d+ hours\b|\bduration\b[^.]*\bhours\b/i.test(CharBuilderUtil.getEntriesText(sp.entriesHigherLevel)));
+	}
+
+	/** (Effects such as Rage last no longer than a rest; others do, e.g. Mage Armor.) */
+	_getPatchEffectsAfterShortRest ({isConcentrating}) {
+		const {effectsActive, concentration} = this._state;
+		const out = {effectsActive: CharBuilderEffects.getActiveAfterShortRest(effectsActive)};
+		if (!isConcentrating) return {...out, concentration: null, concentrationDcs: []};
+		CharBuilderEffects.getIdsForSpell(concentration)
+			.filter(id => effectsActive?.[id])
+			.forEach(id => out.effectsActive[id] = effectsActive[id]);
+		return out;
+	}
+
 	/** What a rest restores, e.g. "Channel Divinity (1), Breath Weapon". */
 	static _getRegainedText ({s, isLong}) {
-		const {RECHARGE_SHORT, RECHARGE_SHORT_ONE} = CharBuilderResources;
+		const {RECHARGE_SHORT, RECHARGE_SHORT_ONE, RECHARGE_DAWN, RECHARGE_RESTS, RECHARGE_NONE} = CharBuilderResources;
 		const parts = s.resources
 			.filter(res => res.spent)
 			.map(res => {
-				if (isLong || res.recharge === RECHARGE_SHORT) return res.name.qq();
-				if (res.recharge === RECHARGE_SHORT_ONE) return `${res.name.qq()} (1)`;
+				const name = res.name.qq();
+				if (res.restsLeft || res.recharge === RECHARGE_RESTS) return isLong && res.restsLeft === 1 ? name : null;
+				if (res.recharge === RECHARGE_NONE) return null;
+				if (res.recharge === RECHARGE_DAWN) return isLong ? `${name}${res.rechargeAmount ? ` (${res.rechargeAmount})` : ""}` : null;
+				if (isLong || res.recharge === RECHARGE_SHORT) return name;
+				if (res.recharge === RECHARGE_SHORT_ONE) return `${name} (1)`;
 				return null;
 			})
 			.filter(Boolean);
@@ -1873,8 +2044,11 @@ export class CharSheetUi {
 			hpTemp: 0,
 			slotsSpent: [],
 			pactSlotsSpent: 0,
-			usesSpent: {},
+			...CharBuilderResources.getUsesAfterRest({resources: s.resources, usesSpent: this._state.usesSpent, usesRestsLeft: this._state.usesRestsLeft, isLong: true}),
 			effectsActive: {},
+			concentration: null,
+			concentrationDcs: [],
+			wildShape: null,
 			hitDiceSpent,
 			deathSaveSuccesses: 0,
 			deathSaveFailures: 0,

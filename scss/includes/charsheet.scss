@@ -253,6 +253,7 @@
 		}
 
 		&__ability {
+			position: relative;
 			padding: 4px 4px 6px;
 			border: 1px solid vars.$rgb-border-grey;
 			border-radius: 8px;
@@ -305,7 +306,50 @@
 			border: 1px solid vars.$rgb-border-grey;
 			border-radius: 10px;
 			background-color: vars.$rgb-bg;
+
+			// By a magic item, or a Wild Shape form
+			&--changed {
+				border-color: vars.$rgb-active-blue;
+				color: vars.$rgb-active-blue;
+			}
 		}
+
+		// region What changes a roll, e.g. disadvantage from being poisoned
+		&__roll-mod {
+			display: inline-flex;
+			align-items: center;
+			gap: 2px;
+			margin-right: 4px;
+			font-size: 11px;
+			font-weight: normal;
+			color: vars.$rgb-font--muted;
+			cursor: help;
+
+			&--adv {
+				color: #2e7d32;
+			}
+
+			&--dis {
+				color: #c62828;
+			}
+		}
+
+		// (In the corner of its box, so that the number stays centred)
+		&__ability &__roll-mod,
+		&__stat--init &__roll-mod {
+			position: absolute;
+			top: 5px;
+			right: 4px;
+			margin: 0;
+		}
+
+		&__ability &__roll-mod {
+			top: 22px;
+			flex-direction: column;
+			gap: 0;
+			font-size: 9px;
+		}
+		// endregion
 
 		&__ipt-ability {
 			width: 52px !important;
@@ -336,6 +380,11 @@
 
 			&--sm {
 				font-size: 1.2em;
+			}
+
+			// (E.g. a speed, by exhaustion)
+			&--reduced {
+				color: #c62828;
 			}
 		}
 
@@ -513,9 +562,39 @@
 			margin: 0 4px;
 		}
 
+		// (At the left of the area whose right the pips are on)
+		&__btn-cast {
+			margin-right: auto;
+		}
+
+		&__counter-edit {
+			gap: 4px;
+		}
+
+		// (A creature's)
+		&__stat-block {
+			max-width: 560px;
+			overflow-x: auto;
+		}
+
+		&__ipt-counter-name {
+			flex: 1 1 140px;
+			max-width: 260px;
+		}
+
+		&__sel-recharge,
+		&__sel-encumbrance,
+		&__sel-feat-ability {
+			width: auto !important;
+		}
+
 		&__effect--active {
 			border-left: 3px solid #c62828;
-			padding-left: 6px;
+			padding-left: 6px !important;
+
+			ul {
+				padding-left: 18px !important;
+			}
 		}
 
 		&__effect-on {
@@ -568,6 +647,10 @@
 		&__stat--ac,
 		&__stat--init {
 			flex: 0 0 auto;
+		}
+
+		&__stat--init {
+			position: relative;
 		}
 
 		&__ipt-bonus {
@@ -668,6 +751,33 @@
 			border-radius: 4px;
 			font-size: 0.9em;
 			line-height: 1.3;
+
+			&--effect {
+				border-color: #2e7d32;
+			}
+
+			&--penalty {
+				border-color: #c62828;
+			}
+
+			&--concentration {
+				border-color: #7e57c2;
+			}
+		}
+
+		// The browser's own dropdown, over a small button
+		&__sel-add {
+			position: relative;
+			overflow: hidden;
+
+			select {
+				position: absolute;
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				opacity: 0;
+				cursor: pointer;
+			}
 		}
 
 		// A small cross, centred beside the name
@@ -703,6 +813,11 @@
 			border-bottom: 2px solid vars.$rgb-name-red;
 			margin-bottom: 8px;
 			scrollbar-width: thin;
+
+			&--many .ve-charsheet__tab {
+				padding-left: 7px;
+				padding-right: 7px;
+			}
 		}
 
 		&__tab {

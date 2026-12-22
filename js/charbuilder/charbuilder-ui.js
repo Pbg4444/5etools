@@ -26,6 +26,7 @@ import {CharBuilderStepEquipment} from "./charbuilder-step-equipment.js";
 import {CharBuilderStepDetails} from "./charbuilder-step-details.js";
 import {CharBuilderStepOverview} from "./charbuilder-step-overview.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
+import {CharBuilderSavedState} from "./charbuilder-saved-state.js";
 
 export class CharBuilderUi extends BaseComponent {
 	// The stat generator shows a "Mode" dropdown (as in Plutonium), whose first option is "Select..."
@@ -76,6 +77,7 @@ export class CharBuilderUi extends BaseComponent {
 
 		this._lockBaseline = null;
 		this._isForceEdit = false;
+		this._isLocksSuspended = false;
 		this._statGenUi.setFnIsLocked(({kind, namespace, ix}) => this.isLocked(({builder, statgen}) => {
 			switch (kind) {
 				// The ability score method and the base scores (and species/background bonuses)
@@ -283,7 +285,8 @@ export class CharBuilderUi extends BaseComponent {
 
 	getAbilityScores () {
 		const totals = this._statGenUi.getTotals();
-		return totals.totals[totals.mode] || Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: 0}));
+		const scores = totals.totals[totals.mode] || {};
+		return this._summary.getAbilityScoresWithFeats(Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: Number(scores[ab]) || 0})));
 	}
 
 	static _IX_STATGEN_TAB_MANUAL = 4;
@@ -376,11 +379,21 @@ export class CharBuilderUi extends BaseComponent {
 	 * @param fnIsSetInBaseline `({builder, statgen}) => boolean`, given the states the character was opened with.
 	 */
 	isLocked (fnIsSetInBaseline) {
-		if (this._isForceEdit || !this._lockBaseline) return false;
+		if (this._isForceEdit || this._isLocksSuspended || !this._lockBaseline) return false;
 		return !!fnIsSetInBaseline({
 			builder: this._lockBaseline.builder?.state || {},
 			statgen: this._lockBaseline.statgen?.state || {},
 		});
+	}
+
+	/** Call a function which renders choices, without any of them being locked (e.g. for those made on the character sheet). */
+	withoutLocks (fn) {
+		this._isLocksSuspended = true;
+		try {
+			return fn();
+		} finally {
+			this._isLocksSuspended = false;
+		}
 	}
 	// endregion
 
@@ -700,8 +713,9 @@ export class CharBuilderUi extends BaseComponent {
 		if (saved.statgen) this._setStatGenStateFrom(saved.statgen, isOverwrite);
 		if (saved.builder) {
 			const cpy = MiscUtil.copyFast(saved.builder);
-			const validKeys = new Set(Object.keys(this._getDefaultState()));
-			Object.keys(cpy.state || {}).filter(k => !validKeys.has(k)).forEach(k => delete cpy.state[k]);
+			const stateDefault = this._getDefaultState();
+			Object.keys(cpy.state || {}).filter(k => !(k in stateDefault)).forEach(k => delete cpy.state[k]);
+			if (cpy.state) cpy.state = CharBuilderSavedState.getBuilderState(cpy.state, stateDefault);
 			// Saved before the stat generator gained its "Select..." mode, which shifted the other modes up by one
 			if (cpy.state && cpy.state.isStatgenModeSelect == null) {
 				cpy.state.statgenIxTab = (cpy.state.statgenIxTab ?? 2) + 1;
@@ -726,7 +740,8 @@ export class CharBuilderUi extends BaseComponent {
 
 		// Back-fill any missing props with defaults, as saved/linked states may be partial
 		const cpy = MiscUtil.copyFast(saved);
-		cpy.state = {...this._statGenUi._getDefaultState(), ...(cpy.state || {})};
+		const stateDefault = this._statGenUi._getDefaultState();
+		cpy.state = {...stateDefault, ...CharBuilderSavedState.getOfDefaultTypes(cpy.state || {}, stateDefault)};
 		this._statGenUi.setStateFrom(cpy, true);
 	}
 
@@ -861,8 +876,23 @@ export class CharBuilderUi extends BaseComponent {
 			featuresCustom: [],
 			/** Limited uses spent, e.g. of Rage or a species' 1/day spell: resource key → number spent. See `CharBuilderResources`. */
 			usesSpent: {},
-			/** Effects switched on, e.g. Rage: effect ID → `true`. */
+			/** Long Rests left until uses which take longer (e.g. "7 days") are regained: resource key → number. */
+			usesRestsLeft: {},
+			/** The user's own counters: `{id, name, max, recharge}`. */
+			counters: [],
+			/** Effects switched on, e.g. Rage: effect ID → `true`, or `{level}` for a spell. See `CharBuilderEffects`. */
 			effectsActive: {},
+			/** The spell being concentrated on, as `{uid, name, level}`, and the DCs of the saves still to make to keep it. */
+			concentration: null,
+			concentrationDcs: [],
+			/** How carried weight slows the character: "standard", "variant", or "off". */
+			encumbranceMode: "standard",
+			/** Wild Shape forms known: creature UIDs. */
+			wildShapeForms: [],
+			/** The form taken with Wild Shape, with the parts of its stat block the sheet needs. See `CharBuilderCreatures`. */
+			wildShape: null,
+			/** Companions, e.g. a familiar: `{id, uid, name, level, hpMax, hpCurrent}`. */
+			companions: [],
 			/** Spellcasting sources hidden on the sheet: group key → `true`. */
 			spellGroupsHidden: {},
 			// endregion

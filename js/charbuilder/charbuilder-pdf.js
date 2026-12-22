@@ -126,6 +126,9 @@ class CharBuilderPdfMaps {
 		[248],
 	].map(arr => arr.map(n => `Check Box${n}`));
 
+	/** "Magic Item Attunement" rows. */
+	static S24_ATTUNEMENT = [{name: "Text101", cb: "Check Box249"}, {name: "Text102", cb: "Check Box250"}, {name: "Text103", cb: "Check Box251"}];
+
 	static S24_COINS = {cp: "Text226", sp: "Text267", ep: "Text268", gp: "Text269", pp: "Text270"};
 
 	static _getS24SpellRows () {
@@ -258,10 +261,11 @@ export class CharBuilderPdf {
 		].filter(Boolean).join("\n");
 	}
 
-	static _getEquipmentText (s) {
+	/** @param [opts.attunedElsewhere] Entries which the sheet has another place for, as attuned. */
+	static _getEquipmentText (s, {attunedElsewhere = []} = {}) {
 		return s.inventory.entries
 			.filter(it => it.quantity > 0)
-			.map(it => `${it.quantity > 1 ? `${it.quantity}x ` : ""}${it.name}${it.isEquipped ? " (equipped)" : ""}`)
+			.map(it => `${it.quantity > 1 ? `${it.quantity}x ` : ""}${it.name}${it.isEquipped ? " (equipped)" : ""}${it.isAttuned && !attunedElsewhere.includes(it) ? " (attuned)" : ""}`)
 			.join(", ");
 	}
 
@@ -471,6 +475,7 @@ export class CharBuilderPdf {
 
 		const isMulti = s.classes.length > 1;
 		const hdSpent = s.hp.hitDicePools.map(it => it.spent).sum();
+		const attuned = s.inventory.entries.filter(it => it.isAttuned && it.quantity > 0).slice(0, maps.S24_ATTUNEMENT.length);
 
 		Object.assign(text, {
 			"Text1": s.name,
@@ -506,7 +511,11 @@ export class CharBuilderPdf {
 			].filter(Boolean).join("\n"),
 			"Text100": s.alignment ? CharBuilderUtil.getAlignmentDisplay(s.alignment) : "",
 			"Text98": [...s.proficiencies.languages].map(it => it.toTitleCase()).join(", "),
-			"Text99": this._getEquipmentText(s),
+			"Text99": this._getEquipmentText(s, {attunedElsewhere: attuned}),
+		});
+		maps.S24_ATTUNEMENT.forEach(({name, cb}, i) => {
+			text[name] = attuned[i]?.name || "";
+			checks[cb] = !!attuned[i];
 		});
 
 		Object.entries(maps.S24_COINS).forEach(([abv, field]) => text[field] = `${s.inventory.currency[abv] || 0}`);
@@ -795,7 +804,11 @@ export class CharBuilderPdf {
 	}
 
 	/** Parse an equipment line, e.g. "2x Dagger", "Dagger (2)", "Torch x10". */
-	static _getParsedItem (str, {itemNamesKnown = null} = {}) {
+	static _getParsedItem (str, opts = {}) {
+		return {...this._getParsedItemName(str, opts), isAttuned: /\(attuned\)/i.test(str)};
+	}
+
+	static _getParsedItemName (str, {itemNamesKnown = null} = {}) {
 		const name = str.replace(/\s*\((?:equipped|worn|attuned)\)\s*/ig, " ").trim();
 
 		const mPrefix = /^(\d+)\s*[x\u00D7]?\s+(.+)$/i.exec(name);
@@ -873,12 +886,18 @@ export class CharBuilderPdf {
 		const weaponMaps = is2014 ? maps.S14_WEAPONS : maps.S24_WEAPONS;
 		const itemNamesKnown = new Set(ui.items.map(it => it.name.toLowerCase()));
 		const itemNames = new Set();
+		const namesAttuned = new Set(is2014 ? [] : maps.S24_ATTUNEMENT.map(({name}) => (text[name] || "").trim().toLowerCase()).filter(Boolean));
 		this._getSplitList(is2014 ? text["Equipment"] : text["Text99"])
 			.map(it => this._getParsedItem(it, {itemNamesKnown}))
-			.forEach(({name, quantity}) => {
+			.forEach(({name, quantity, isAttuned}) => {
 				itemNames.add(name.toLowerCase());
-				addItem("loot", name, {quantity});
+				addItem("loot", name, {quantity, attuned: isAttuned || namesAttuned.has(name.toLowerCase())});
 			});
+		namesAttuned.forEach(name => {
+			if (itemNames.has(name)) return;
+			itemNames.add(name);
+			addItem("loot", name.toTitleCase(), {quantity: 1, attuned: true});
+		});
 		weaponMaps
 			.map(meta => (text[meta.name] || "").trim())
 			.filter(name => name && !itemNames.has(name.toLowerCase()))
@@ -901,6 +920,11 @@ export class CharBuilderPdf {
 			.forEach(({name, level}) => addItem("spell", name.trim(), {level: level ?? 0, preparation: {mode: "prepared"}}));
 		// endregion
 
+		// (With Pact Magic slots among those of their level)
+		const slots = Object.fromEntries(Array.from({length: 9}, (_, i) => [`spell${i + 1}`, {
+			spent: is2014 ? this._getNum(text[`SlotsRemaining ${19 + i}`]) || 0 : maps.S24_SLOT_EXPENDED[i].filter(cb => checks[cb]).length,
+		}]));
+
 		const languages = is2014
 			? this._getProfLineFromProfText(text["ProficienciesLang"], "languages?")
 			: this._getSplitList(text["Text98"]);
@@ -916,6 +940,7 @@ export class CharBuilderPdf {
 			system: {
 				abilities,
 				skills,
+				spells: slots,
 				currency,
 				attributes: {
 					hp: {
@@ -1005,7 +1030,7 @@ export class CharBuilderPdf {
 
 		const {text, checks} = fieldValues;
 		const actor = this._getPseudoActor({ui, text, checks, sheetType});
-		const warnings = CharBuilderFoundry.doImportActor(ui, actor);
+		const warnings = CharBuilderFoundry.doImportActor(ui, actor, {isScoresWithItems: true});
 
 		if (sheetType === this.SHEET_2014) {
 			ui.proxyAssignSimple("state", {

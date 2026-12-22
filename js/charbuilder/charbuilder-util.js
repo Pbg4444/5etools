@@ -25,6 +25,22 @@ export class CharBuilderUtil {
 	/** (Without the extension.) */
 	static getSafeFilename (name) { return (name || "").replace(/[^-\w ]+/g, "").trim() || "character"; }
 
+	/**
+	 * Paragraphs of the user's own text, which may contain tags (e.g. `{@spell fireball}`), but no HTML, or links which run
+	 * code (a character may come from someone else).
+	 */
+	static getEntriesFromText (text) {
+		return `${text || ""}`
+			.trim()
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			// (Browsers ignore control characters, e.g. tabs, within a link's "javascript:")
+			.replace(/(?!\n)\p{Cc}/gu, " ")
+			.replace(/((?:java|vb)script)\s*:/gi, "$1 ")
+			.split(/\n+/)
+			.filter(it => it.trim());
+	}
+
 	static getSignedNumber (num) {
 		return num >= 0 ? `+${num}` : `${num}`;
 	}
@@ -701,6 +717,11 @@ export class CharBuilderUtil {
 		return [Parser.ITM_TYP_ABV__MELEE_WEAPON, Parser.ITM_TYP_ABV__RANGED_WEAPON].includes(this.getItemTypeAbv(item)) || !!item?.weapon;
 	}
 
+	/** E.g. "longsword" for a +1 Longsword. */
+	static getBaseItemName (item) {
+		return `${item.baseItem ? item.baseItem.split("|")[0] : item._baseName || item.name || ""}`.toLowerCase();
+	}
+
 	static getItemProperties (item) {
 		return (item?.property || []).map(it => (typeof it === "string" ? it : it.uid || "").split("|")[0]);
 	}
@@ -727,9 +748,11 @@ export class CharBuilderUtil {
 	 * @param [bonusArmored] Bonus while wearing armor (e.g. the Defense fighting style).
 	 * @param [dexMaxMedium] The most DEX which counts in medium armor (e.g. 3 with Medium Armor Master).
 	 * @param [isNoArmor] If worn armor gives no benefit (e.g. a Tortle's shell).
-	 * @return {{ac: number, armor: ?object, shield: ?object, isUnarmored: boolean, unarmoredDefenseAbilities?: string[], unarmoredDefenseName?: string, bonusArmored?: number, bonus: number}}
+	 * @param [bonusSources] What the bonus is made of (e.g. magic items), as `{name, bonus}`, for a tooltip.
+	 * @param [acMin] The least the AC can be before the bonus, e.g. from Barkskin, as `{name, ac}`.
+	 * @return {{ac: number, armor: ?object, shield: ?object, isUnarmored: boolean, unarmoredDefenseAbilities?: string[], unarmoredDefenseName?: string, bonusArmored?: number, bonus: number, bonusSources: Array, acMinName: ?string}}
 	 */
-	static getArmorClass ({items, abilityMods, unarmoredDefenses = [], bonus = 0, bonusArmored = 0, dexMaxMedium = null, isNoArmor = false}) {
+	static getArmorClass ({items, abilityMods, unarmoredDefenses = [], bonus = 0, bonusArmored = 0, dexMaxMedium = null, isNoArmor = false, bonusSources = [], acMin = null}) {
 		const dexMod = abilityMods.dex || 0;
 
 		const armors = isNoArmor ? [] : (items || []).filter(it => this.isArmor(it));
@@ -759,7 +782,8 @@ export class CharBuilderUtil {
 		];
 
 		const best = candidates.sort((a, b) => SortUtil.ascSort(b.ac, a.ac))[0];
-		return {...best, ac: best.ac + bonus, bonus};
+		const isMin = !!acMin && acMin.ac > best.ac + bonus;
+		return {...best, ac: isMin ? acMin.ac : best.ac + bonus, bonus, bonusSources, acMinName: isMin ? acMin.name : null};
 	}
 
 	/** Find an entry by name (case-insensitive) within an entity, including the entries nested within it. */
@@ -798,6 +822,8 @@ export class CharBuilderUtil {
 			acMeta.armor ? `Armor: ${acMeta.armor.name}` : acMeta.unarmoredDefenseName ? `Unarmored: ${acMeta.unarmoredDefenseName}` : "Unarmored",
 			acMeta.shield ? `Shield: ${acMeta.shield.name}` : null,
 			acMeta.bonusArmored ? `${UiUtil.intToBonus(acMeta.bonusArmored)} while wearing armor` : null,
+			...(acMeta.bonusSources || []).filter(it => it.bonus).map(({name, bonus}) => `${UiUtil.intToBonus(bonus)} ${name}`),
+			acMeta.acMinName ? `At least ${acMeta.ac}: ${acMeta.acMinName}` : null,
 		].filter(Boolean).join("; ");
 	}
 
@@ -810,8 +836,7 @@ export class CharBuilderUtil {
 		const props = this.getItemProperties(item);
 		const category = (item.weaponCategory || "").toLowerCase();
 		if (edition === "one") return category === "simple" || (category === "martial" && props.includes("L"));
-		const nameLower = (item.baseItem ? item.baseItem.split("|")[0] : item.name).toLowerCase();
-		return nameLower === "shortsword" || (category === "simple" && !props.includes("2H") && !props.includes("H"));
+		return this.getBaseItemName(item) === "shortsword" || (category === "simple" && !props.includes("2H") && !props.includes("H"));
 	}
 
 	/** The die of a Monk's Martial Arts, by Monk level. */
@@ -856,11 +881,21 @@ export class CharBuilderUtil {
 		});
 	}
 
-	static _getDamageText (dice, bonus, {isRoll = false} = {}) {
+	static getDamageText (dice, bonus, {isRoll = false} = {}) {
 		if (!bonus) return dice;
 		return isRoll
 			? `${dice}${bonus > 0 ? "+" : "-"}${Math.abs(bonus)}`
 			: `${dice} ${bonus > 0 ? "+" : "\u2212"} ${Math.abs(bonus)}`;
+	}
+
+	static _getDiceAverage (dice) {
+		const m = /^(\d*)d(\d+)$/.exec(`${dice || ""}`.trim());
+		return m ? (Number(m[1]) || 1) * (Number(m[2]) + 1) / 2 : Number(dice) || 0;
+	}
+
+	/** The better of a weapon's own damage dice, and others which may be rolled instead (e.g. Martial Arts). */
+	static _getDiceBest (...dice) {
+		return dice.filter(Boolean).reduce((best, it) => best == null || this._getDiceAverage(it) > this._getDiceAverage(best) ? it : best, null);
 	}
 
 	/**
@@ -868,68 +903,107 @@ export class CharBuilderUtil {
 	 * @param abilityMods Ability modifiers.
 	 * @param pb Proficiency bonus.
 	 * @param weaponProfs Set of normalized weapon proficiency names (e.g. `"simple"`, `"martial"`, `"longsword"`).
-	 * @param [monkEdition] The edition of the character's Monk class, if any, whose Martial Arts allows DEX with Monk weapons.
-	 * @param [isIntIfProficient] If INT can be used with weapons the character is proficient with (a 2024 Bladesinger's Bladesong).
+	 * @param [monk] `{level, edition}` of the character's Monk class, if any, whose Martial Arts allows DEX (and its die)
+	 *   with Monk weapons.
+	 * @param [isMonkWeapon] If the weapon is a Monk weapon whatever its kind, e.g. a kensei weapon.
+	 * @param [isProficient] If the character is proficient whatever its kind, e.g. a kensei weapon.
+	 * @param [abilitiesExtra] Abilities which may be used in place of STR or DEX, e.g. CHA for a pact weapon.
+	 * @param [abilitiesExtraIfProficient] As above, only with weapons the character is proficient with (e.g. INT for a 2024
+	 *   Bladesinger's Bladesong).
+	 * @param [damageDice] Dice which may be rolled in place of the weapon's, e.g. from Shillelagh.
+	 * @param [bonusToHit] E.g. from Sacred Weapon.
 	 * @param [bonusToHitRanged] Bonus to hit with ranged weapons, e.g. from the Archery fighting style.
+	 * @param [bonusDamage] E.g. from Bracers of Archery.
+	 * @param [fnGetBonusDamage] Bonus damage which depends on how the weapon is used, e.g. from Rage.
 	 */
-	static getWeaponAttack ({item, abilityMods, pb, weaponProfs, monkEdition = null, isIntIfProficient = false, bonusToHitRanged = 0, fnGetBonusDamage = null}) {
+	static getWeaponAttack (
+		{
+			item,
+			abilityMods,
+			pb,
+			weaponProfs,
+			monk = null,
+			isMonkWeapon = false,
+			isProficient = false,
+			abilitiesExtra = [],
+			abilitiesExtraIfProficient = [],
+			damageDice = null,
+			bonusToHit = 0,
+			bonusToHitRanged = 0,
+			bonusDamage = 0,
+			fnGetBonusDamage = null,
+		},
+	) {
 		const props = this.getItemProperties(item);
 		const isRanged = this.getItemTypeAbv(item) === Parser.ITM_TYP_ABV__RANGED_WEAPON;
-		const isDexAllowed = props.includes("F") || (monkEdition && this.isMonkWeapon(item, {edition: monkEdition}));
-
-		const strMod = abilityMods.str || 0;
-		const dexMod = abilityMods.dex || 0;
-		const nameLower = (item.baseItem ? item.baseItem.split("|")[0] : item.name).toLowerCase();
-		const isProficient = weaponProfs.has(nameLower)
-			|| (item.weaponCategory && weaponProfs.has(item.weaponCategory.toLowerCase()))
+		isMonkWeapon = !!monk && (isMonkWeapon || this.isMonkWeapon(item, monk));
+		const nameLower = this.getBaseItemName(item);
+		isProficient = isProficient
+			|| weaponProfs.has(nameLower)
+			|| (!!item.weaponCategory && weaponProfs.has(item.weaponCategory.toLowerCase()))
 			|| weaponProfs.has(`${nameLower}s`)
 			|| this._isProficientByProperty({item, props, weaponProfs});
 
-		const intMod = isIntIfProficient && isProficient ? abilityMods.int || 0 : -Infinity;
-		const abilityMod = Math.max(isRanged ? -Infinity : strMod, isRanged || isDexAllowed ? dexMod : -Infinity, intMod);
-		const ability = abilityMod === strMod && !isRanged ? "str" : abilityMod === intMod ? "int" : "dex";
+		const abilities = [
+			...(isRanged ? [] : ["str"]),
+			...(isRanged || props.includes("F") || isMonkWeapon ? ["dex"] : []),
+			...abilitiesExtra,
+			...(isProficient ? abilitiesExtraIfProficient : []),
+		];
+		// (The first of those which are as good)
+		const ability = abilities.reduce((best, ab) => (abilityMods[ab] || 0) > (abilityMods[best] || 0) ? ab : best);
+		const abilityMod = abilityMods[ability] || 0;
 
 		const bonusWeapon = Number(item.bonusWeapon) || 0;
-		const toHit = abilityMod + (isProficient ? pb : 0) + bonusWeapon + (Number(item.bonusWeaponAttack) || 0) + (isRanged ? bonusToHitRanged : 0);
-		const dmgBonusBase = abilityMod + bonusWeapon + (Number(item.bonusWeaponDamage) || 0);
+		const toHit = abilityMod + (isProficient ? pb : 0) + bonusWeapon + (Number(item.bonusWeaponAttack) || 0) + bonusToHit + (isRanged ? bonusToHitRanged : 0);
+		const dmgBonusBase = abilityMod + bonusWeapon + (Number(item.bonusWeaponDamage) || 0) + bonusDamage;
 		// E.g. Rage, or the Dueling fighting style (which only applies when wielded in one hand)
 		const dmgBonus = dmgBonusBase + (fnGetBonusDamage?.({ability, isRanged, isVersatileLine: false}) || 0);
 		const dmgBonusVersatile = dmgBonusBase + (fnGetBonusDamage?.({ability, isRanged, isVersatileLine: true}) || 0);
-		const dmg2 = item.dmg2 && props.includes("V") ? item.dmg2 : null;
+
+		const dieMonk = isMonkWeapon ? `1d${this.getMartialArtsDie(monk)}` : null;
+		const dmg1 = item.dmg1 ? this._getDiceBest(item.dmg1, dieMonk, damageDice) : null;
+		const dmg2Raw = item.dmg2 && props.includes("V") ? this._getDiceBest(item.dmg2, dieMonk, damageDice) : null;
+		// (Not when two hands are no better, e.g. with Shillelagh)
+		const dmg2 = dmg2Raw && (dmg2Raw !== dmg1 || dmgBonusVersatile !== dmgBonus) ? dmg2Raw : null;
 
 		return {
 			toHit,
 			isProficient,
+			isRanged,
 			abilityMod,
 			ability,
-			damage: item.dmg1 ? this._getDamageText(item.dmg1, dmgBonus) : null,
-			damageVersatile: dmg2 ? this._getDamageText(dmg2, dmgBonusVersatile) : null,
+			damage: dmg1 ? this.getDamageText(dmg1, dmgBonus) : null,
+			damageVersatile: dmg2 ? this.getDamageText(dmg2, dmgBonusVersatile) : null,
 			damageType: item.dmgType || null,
-			damageRoll: item.dmg1 ? this._getDamageText(item.dmg1, dmgBonus, {isRoll: true}) : null,
-			damageVersatileRoll: dmg2 ? this._getDamageText(dmg2, dmgBonusVersatile, {isRoll: true}) : null,
+			damageRoll: dmg1 ? this.getDamageText(dmg1, dmgBonus, {isRoll: true}) : null,
+			damageVersatileRoll: dmg2 ? this.getDamageText(dmg2, dmgBonusVersatile, {isRoll: true}) : null,
 		};
 	}
 
 	/**
 	 * An unarmed strike: 1 + STR damage, or a Monk's Martial Arts die + STR or DEX.
 	 * @param [monk] `{level, edition}` of the character's Monk class, if any.
+	 * @param [damageDice] Dice in place of the 1, e.g. from the Unarmed Fighting style, or a species' claws.
+	 * @param [abilityExtra] An ability which may be used in place of STR, e.g. WIS with the Arms of the Astral Self.
+	 * @param [bonusToHit] E.g. from Wraps of Unarmed Power.
+	 * @param [bonusDamage] As above.
+	 * @param [bonusDamageStr] Bonus damage when using STR, e.g. from Rage.
 	 */
-	static getUnarmedStrike ({abilityMods, pb, monk = null, bonusDamageStr = 0}) {
-		const strMod = abilityMods.str || 0;
-		if (!monk) {
-			const dmg = Math.max(0, 1 + strMod + bonusDamageStr);
-			return {toHit: strMod + pb, ability: "str", abilityMod: strMod, damage: `${dmg}`, damageRoll: null};
-		}
-		const abilityMod = Math.max(strMod, abilityMods.dex || 0);
-		const ability = abilityMod === strMod ? "str" : "dex";
-		const dmgBonus = abilityMod + (ability === "str" ? bonusDamageStr : 0);
-		const die = `1d${this.getMartialArtsDie(monk)}`;
+	static getUnarmedStrike ({abilityMods, pb, monk = null, damageDice = null, abilityExtra = null, bonusToHit = 0, bonusDamage = 0, bonusDamageStr = 0}) {
+		const ability = ["str", ...(monk ? ["dex"] : []), ...(abilityExtra ? [abilityExtra] : [])]
+			.reduce((best, ab) => (abilityMods[ab] || 0) > (abilityMods[best] || 0) ? ab : best);
+		const abilityMod = abilityMods[ability] || 0;
+		const toHit = abilityMod + pb + bonusToHit;
+		const dmgBonus = abilityMod + bonusDamage + (ability === "str" ? bonusDamageStr : 0);
+		const dice = this._getDiceBest(monk ? `1d${this.getMartialArtsDie(monk)}` : null, damageDice);
+		if (!dice) return {toHit, ability, abilityMod, damage: `${Math.max(0, 1 + dmgBonus)}`, damageRoll: null};
 		return {
-			toHit: abilityMod + pb,
+			toHit,
 			ability,
 			abilityMod,
-			damage: this._getDamageText(die, dmgBonus),
-			damageRoll: this._getDamageText(die, dmgBonus, {isRoll: true}),
+			damage: this.getDamageText(dice, dmgBonus),
+			damageRoll: this.getDamageText(dice, dmgBonus, {isRoll: true}),
 		};
 	}
 
@@ -951,15 +1025,20 @@ export class CharBuilderUtil {
 	 * Speeds other than walking, e.g. a flying speed.
 	 * @param race The species.
 	 * @param speedWalk The walking speed, which e.g. "a swimming speed equal to your walking speed" uses.
+	 * @param [speedsExtra] Speeds from elsewhere (e.g. magic items), such as `{swim: 40}` or `{fly: "walk"}`.
+	 * @param [fnGetFinal] Applies e.g. conditions to a speed (other than those equal to the walking speed).
 	 * @return {Array<{type: string, value: number}>}
 	 */
-	static getSpeedsOther (race, {speedWalk}) {
-		const speed = race?.speed;
-		if (!speed || typeof speed !== "object") return [];
+	static getSpeedsOther (race, {speedWalk, speedsExtra = [], fnGetFinal = null}) {
+		const speeds = [race?.speed, ...speedsExtra].filter(it => it && typeof it === "object");
 		return this._SPEED_TYPES_OTHER
 			.map(type => {
-				const raw = speed[type];
-				const value = raw === true ? speedWalk : typeof raw === "number" ? raw : typeof raw?.number === "number" ? raw.number : null;
+				const value = Math.max(0, ...speeds.map(speed => {
+					const raw = speed[type];
+					if (raw === true || raw === "walk") return speedWalk;
+					const num = Number(raw?.number ?? raw) || 0;
+					return fnGetFinal && num ? fnGetFinal(num) : num;
+				}));
 				return value ? {type, value} : null;
 			})
 			.filter(Boolean);

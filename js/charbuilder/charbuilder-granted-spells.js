@@ -31,14 +31,14 @@ export class CharBuilderGrantedSpells {
 		const out = [];
 		const getUid = ent => this._ui.constructor.getUid(ent);
 
-		const add = ({key, prefix, label = null, tag = null, ent, cls = null, level = null, abilityDefault = null, fnFilterBlock = null}) => {
+		const add = ({key, prefix, label = null, tag = null, ent, cls = null, level = null, abilityDefault = null, abilityChosen = null, fnFilterBlock = null}) => {
 			// (`expanded` spells only add to a class' spell list; see `CharBuilderSummary.getClassSpellList`)
 			const blocks = (ent?.additionalSpells || [])
 				.filter(blk => this.constructor._TYPES.some(type => blk[type]))
 				.filter(blk => !fnFilterBlock || fnFilterBlock(blk));
 			if (!blocks.length) return;
 			const name = this.constructor._getDisplayName(ent);
-			out.push({key, name, label: label || `${prefix}: ${name}`, prefix, tag, ent, blocks, cls, level, abilityDefault, isClass: !!cls});
+			out.push({key, name, label: label || `${prefix}: ${name}`, prefix, tag, ent, blocks, cls, level, abilityDefault, abilityChosen, isClass: !!cls});
 		};
 
 		const mods = this._ui.getAbilityMods();
@@ -79,10 +79,12 @@ export class CharBuilderGrantedSpells {
 
 		// A feat may be taken more than once (e.g. Magic Initiate, for different classes)
 		const cntByUid = {};
-		this._summary.getFeats().forEach(({feat}) => {
+		this._summary.getFeats().forEach(({feat, customId, abilityChosen}) => {
+			// (Added on the character sheet)
+			if (customId) return add({key: `feat__custom_${customId}`, prefix: "Feat", tag: "feat", ent: feat, abilityChosen});
 			const uid = getUid(feat);
 			const n = cntByUid[uid] = (cntByUid[uid] || 0) + 1;
-			add({key: `feat__${uid}${n > 1 ? `__${n}` : ""}`, prefix: "Feat", tag: "feat", ent: feat});
+			add({key: `feat__${uid}${n > 1 ? `__${n}` : ""}`, prefix: "Feat", tag: "feat", ent: feat, abilityChosen});
 		});
 
 		return out;
@@ -122,7 +124,7 @@ export class CharBuilderGrantedSpells {
 
 		// "inherit": the ability the feat increases
 		const isAbilityInherited = block?.ability === "inherit";
-		const abilityMeta = isAbilityInherited ? this.constructor._getInheritedAbility(src.ent) : block?.ability;
+		const abilityMeta = isAbilityInherited ? this.constructor._getInheritedAbility(src) : block?.ability;
 		const abilityOptions = abilityMeta?.choose?.length ? abilityMeta.choose : null;
 		const ability = typeof abilityMeta === "string"
 			? abilityMeta
@@ -136,13 +138,16 @@ export class CharBuilderGrantedSpells {
 	}
 
 	/** The ability (or abilities to choose from) an entity increases, e.g. Intelligence, Wisdom, or Charisma for Fey Touched. */
-	static _getInheritedAbility (ent) {
+	static _getInheritedAbility ({ent, abilityChosen}) {
 		const abs = new Set();
 		(ent.ability || []).forEach(abilMeta => {
 			Parser.ABIL_ABVS.forEach(ab => { if (abilMeta[ab] > 0) abs.add(ab); });
 			(abilMeta.choose?.from || []).forEach(ab => abs.add(ab));
 		});
 		if (abs.size === 1) return [...abs][0];
+		// (The one chosen, for the feat's increase)
+		const chosen = [...abs].filter(ab => abilityChosen?.[ab] > 0);
+		if (chosen.length === 1) return chosen[0];
 		return {choose: abs.size ? [...abs] : ["int", "wis", "cha"]};
 	}
 
@@ -194,7 +199,7 @@ export class CharBuilderGrantedSpells {
 	static _TYPES_ORDER = ["known", "prepared", "innate"];
 
 	/** Whether an entity is from the 2024 rules, which (e.g. for a 2024 feat) means the 2024 class spell lists. */
-	static _getEdition (ent) {
+	static getEdition (ent) {
 		if (ent.edition) return ent.edition;
 		return [Parser.SRC_XPHB, Parser.SRC_XDMG, Parser.SRC_XMM].includes(ent.source) ? "one" : null;
 	}
@@ -207,14 +212,14 @@ export class CharBuilderGrantedSpells {
 		}
 
 		if (item?.all) {
-			grant.spells.push(...this._summary.getSpellsMatchingFilter({filter: item.all, edition: this.constructor._getEdition(src.ent)}));
+			grant.spells.push(...this._summary.getSpellsMatchingFilter({filter: item.all, edition: this.constructor.getEdition(src.ent)}));
 			return;
 		}
 
 		if (item?.choose == null) return;
 
 		const options = typeof item.choose === "string"
-			? this._summary.getSpellsMatchingFilter({filter: item.choose, edition: this.constructor._getEdition(src.ent)})
+			? this._summary.getSpellsMatchingFilter({filter: item.choose, edition: this.constructor.getEdition(src.ent)})
 			: (item.choose.from || []).map(uid => this._ui.getSpellByUid(uid)).filter(Boolean);
 		const count = item.count || item.choose.count || 1;
 		const uidsOptions = new Set(options.map(sp => this._ui.constructor.getUid(sp)));

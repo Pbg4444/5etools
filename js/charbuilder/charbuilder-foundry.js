@@ -1,4 +1,6 @@
 import {UtilsFoundryItem} from "../foundry/foundry-utils.js";
+import {CharBuilderItemEffects} from "./charbuilder-item-effects.js";
+import {CharBuilderResources} from "./charbuilder-resources.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CHARBUILDER_SAVE_VERSION} from "./charbuilder-consts.js";
 
@@ -264,10 +266,29 @@ export class CharBuilderFoundry {
 		};
 	}
 
-	static _getFlags (ent) {
-		if (!ent?.name || !ent?.source) return {};
-		return {[CharBuilderFoundryMaps.FLAG_SCOPE]: {name: ent.name, source: ent.source}};
+	/** @param ent @param [more] What else to keep, to find this again on import: `{usesKey?, itemKey?}`. */
+	static _getFlags (ent, more = {}) {
+		const out = {
+			...(ent?.name && ent?.source ? {name: ent.name, source: ent.source} : {}),
+			...Object.fromEntries(Object.entries(more).filter(([, v]) => v)),
+		};
+		return Object.keys(out).length ? {[CharBuilderFoundryMaps.FLAG_SCOPE]: out} : {};
 	}
+
+	/** Limited uses, e.g. of Rage, or a wand's charges. */
+	static _getUses ({max, spent, recharge, rechargeAmount = null}) {
+		const per = {
+			[CharBuilderResources.RECHARGE_SHORT]: "sr",
+			// (Foundry has nothing for "one use on a Short Rest, all on a Long Rest")
+			[CharBuilderResources.RECHARGE_SHORT_ONE]: "lr",
+			[CharBuilderResources.RECHARGE_LONG]: "lr",
+			[CharBuilderResources.RECHARGE_DAWN]: "dawn",
+		}[recharge] || "charges";
+		return {value: max - spent, max: `${max}`, per, recovery: per === "dawn" ? rechargeAmount || `${max}` : ""};
+	}
+
+	/** A bonus which Foundry doesn't work out by itself, e.g. a Cloak of Protection's to saving throws. */
+	static _getBonusText (bonus) { return bonus ? UiUtil.intToBonus(bonus) : ""; }
 
 	static _getWeaponType (item) {
 		const isRanged = CharBuilderUtil.getItemTypeAbv(item) === Parser.ITM_TYP_ABV__RANGED_WEAPON;
@@ -280,7 +301,20 @@ export class CharBuilderFoundry {
 		return CharBuilderFoundryMaps.BASE_WEAPONS.has(key) ? key : "";
 	}
 
-	static _getItemDoc ({item, name, quantity, isEquipped, sourceLabel, weight = null, valueCp = null}) {
+	/**
+	 * @param opts
+	 * @param opts.item The item, or `null` for one which isn't among the site's items.
+	 * @param opts.name
+	 * @param opts.quantity
+	 * @param opts.isEquipped
+	 * @param opts.sourceLabel
+	 * @param [opts.weight]
+	 * @param [opts.valueCp]
+	 * @param [opts.isAttuned]
+	 * @param [opts.itemKey] The inventory entry's key.
+	 * @param [opts.charges] The resource with its charges, if any.
+	 */
+	static _getItemDoc ({item, name, quantity, isEquipped, sourceLabel, weight = null, valueCp = null, isAttuned = false, itemKey = null, charges = null}) {
 		const id = this.getRandomId();
 
 		if (!item) {
@@ -307,7 +341,12 @@ export class CharBuilderFoundry {
 			price: this._getPrice(item.value),
 			rarity: item.rarity && !["none", "unknown", "unknown (magic)"].includes(item.rarity) ? item.rarity.replace(/\s+/g, "") : "",
 			identified: true,
+			...(CharBuilderItemEffects.isAttunable(item)
+				? {attunement: CharBuilderItemEffects.isAttunementNeeded(item) ? "required" : "optional", attuned: !!isAttuned}
+				: {}),
+			...(charges ? {uses: this._getUses(charges)} : {}),
 		};
+		const propertiesMagic = item.rarity && item.rarity !== "none" ? ["mgc"] : [];
 
 		switch (type) {
 			case "weapon": {
@@ -316,7 +355,8 @@ export class CharBuilderFoundry {
 				const isRanged = CharBuilderUtil.getItemTypeAbv(item) === Parser.ITM_TYP_ABV__RANGED_WEAPON;
 				Object.assign(system, {
 					type: {value: this._getWeaponType(item), baseItem: this._getBaseItemKey(item)},
-					properties: props.map(p => CharBuilderFoundryMaps.ITEM_PROPERTY_TO_KEY[p]).filter(Boolean),
+					properties: [...props.map(p => CharBuilderFoundryMaps.ITEM_PROPERTY_TO_KEY[p]).filter(Boolean), ...propertiesMagic],
+					magicalBonus: Number(item.bonusWeapon) || null,
 					equipped: isEquipped,
 					actionType: isRanged ? "rwak" : "mwak",
 					range: isRanged ? this._getRange(item.range) : {value: props.includes("R") ? 10 : 5, long: null, units: "ft"},
@@ -341,15 +381,16 @@ export class CharBuilderFoundry {
 					Object.assign(system, {
 						type: {value: armorType, baseItem: ""},
 						armor: {
-							value: (item.ac || 0) + (Number(item.bonusAc) || 0),
+							value: item.ac || 0,
+							magicalBonus: Number(item.bonusAc) || null,
 							dex: armorType === "medium" ? (item.dexterityMax ?? 2) : armorType === "heavy" ? 0 : null,
 						},
 						strength: Number(item.strength) || null,
-						properties: item.stealth ? ["stealthDisadvantage"] : [],
+						properties: [...(item.stealth ? ["stealthDisadvantage"] : []), ...propertiesMagic],
 						equipped: isEquipped,
 					});
 				} else {
-					Object.assign(system, {type: {value: "trinket", baseItem: ""}, equipped: false});
+					Object.assign(system, {type: {value: "trinket", baseItem: ""}, properties: propertiesMagic, equipped: isEquipped});
 				}
 				break;
 			}
@@ -386,7 +427,7 @@ export class CharBuilderFoundry {
 			name: item.name,
 			type,
 			system,
-			flags: this._getFlags(item),
+			flags: this._getFlags(item, {itemKey, usesKey: charges?.key}),
 		};
 	}
 
@@ -469,24 +510,27 @@ export class CharBuilderFoundry {
 				...(preparation?.ability ? {ability: preparation.ability} : {}),
 				sourceClass: this.getIdentifier(cls?.name),
 			},
-			flags: this._getFlags(sp),
+			flags: this._getFlags(sp, {usesKey: preparation?.usesKey}),
 		};
 	}
 
 	/** How a spell a species, background, or feat grants is cast, as a dnd5e spell's preparation (and uses). */
-	static _getGrantedPreparation ({type, recharge, uses, pb, ability}) {
+	static _getGrantedPreparation ({type, recharge, uses, useKey, usesMax, usesRecharge, usesSpent, pb, ability}) {
 		const out = {mode: type === "innate" ? "innate" : "always", ability: ability || null};
 		if (recharge === "will") out.mode = "atwill";
 		else if (recharge === "ritual") out.mode = "ritual";
 		else if (["daily", "rest", "resource", "limited"].includes(recharge)) {
 			out.mode = "innate";
-			const max = uses === "pb" ? pb : Number(`${uses || 1}`.replace(/e$/, "")) || 1;
-			out.uses = {value: max, max: `${max}`, per: recharge === "rest" ? "sr" : recharge === "daily" ? "day" : "lr"};
+			const max = usesMax || (uses === "pb" ? pb : Number(`${uses || 1}`.replace(/e$/, "")) || 1);
+			const spent = useKey ? Math.max(0, Math.min(max, Number(usesSpent?.[useKey]) || 0)) : 0;
+			out.uses = this._getUses({max, spent, recharge: usesRecharge || (recharge === "rest" ? CharBuilderResources.RECHARGE_SHORT : CharBuilderResources.RECHARGE_LONG)});
+			out.usesKey = useKey;
 		}
 		return out;
 	}
 
-	static _getFeatureDoc ({name, entity, typeValue, requirements = ""}) {
+	/** @param [opts.res] The resource with its uses, if any. */
+	static _getFeatureDoc ({name, entity, typeValue, requirements = "", res = null}) {
 		return {
 			_id: this.getRandomId(),
 			name,
@@ -496,8 +540,9 @@ export class CharBuilderFoundry {
 				source: this._getSourceMeta(entity),
 				type: {value: typeValue, subtype: ""},
 				requirements,
+				...(res ? {uses: this._getUses(res)} : {}),
 			},
-			flags: this._getFlags(entity),
+			flags: this._getFlags(entity, {usesKey: res?.key}),
 		};
 	}
 
@@ -601,11 +646,19 @@ export class CharBuilderFoundry {
 		// endregion
 
 		// region Features and feats
+		// (Items' charges are on the items)
+		const resourcesRemaining = s.resources.filter(res => !res.itemKey);
+		const getTypeValue = origin => ({"Species": "race", "Background": "background", "Feat": "feat"}[origin] || "class");
 		s.features.forEach(f => {
-			const typeValue = f.origin === "Species" ? "race" : f.origin === "Background" ? "background" : f.origin === "Feat" ? "feat" : "class";
+			const typeValue = getTypeValue(f.origin);
 			const requirements = typeValue === "class" ? `${f.origin}${f.level ? ` ${f.level}` : ""}` : "";
-			items.push(this._getFeatureDoc({name: f.name, entity: f.entity, typeValue, requirements}));
+			const keyPrefix = CharBuilderResources.getFeatureResourceKey(f);
+			const res = resourcesRemaining.find(it => it.featureKey ? it.featureKey.startsWith(keyPrefix) : it.rxFeature?.test(f.name));
+			if (res) resourcesRemaining.splice(resourcesRemaining.indexOf(res), 1);
+			items.push(this._getFeatureDoc({name: f.name, entity: f.entity, typeValue, requirements, res}));
 		});
+		// A feature's second kind of uses, and the user's own counters
+		resourcesRemaining.forEach(res => items.push(this._getFeatureDoc({name: res.name, entity: {entries: (res.entry || CharBuilderResources.getEntryOfResource(s.features, res))?.entries || []}, typeValue: "class", requirements: res.counterId ? "" : res.origin, res})));
 		// endregion
 
 		// region Spells
@@ -618,8 +671,8 @@ export class CharBuilderFoundry {
 		});
 		// Spells from the species, background, and feats
 		s.grantedSpells.forEach(gs => {
-			gs.spells.forEach(({sp, type, recharge, uses}) => {
-				items.push(this._getSpellDoc({sp, preparation: this._getGrantedPreparation({type, recharge, uses, pb: s.pb, ability: gs.ability})}));
+			gs.spells.forEach(({sp, ...grant}) => {
+				items.push(this._getSpellDoc({sp, preparation: this._getGrantedPreparation({...grant, usesSpent: st.usesSpent, pb: s.pb, ability: gs.ability})}));
 			});
 		});
 		// endregion
@@ -632,10 +685,21 @@ export class CharBuilderFoundry {
 		s.inventory.entries.forEach(entry => {
 			// Only one suit of armor and one shield may be equipped in Foundry; use those which give the character's AC
 			let isEquipped = false;
-			if (entry.item && entry.item === armorEquipped && !isArmorEquipped) isEquipped = isArmorEquipped = true;
-			else if (entry.item && entry.item === shieldEquipped && !isShieldEquipped) isEquipped = isShieldEquipped = true;
-			else if (entry.item && CharBuilderUtil.isWeapon(entry.item)) isEquipped = !!entry.isEquipped;
-			items.push(this._getItemDoc({item: entry.item, name: entry.name || "Item", quantity: entry.quantity ?? 1, isEquipped, sourceLabel: entry.isHomebrew ? null : entry.source, weight: entry.weight, valueCp: entry.valueCp}));
+			if (entry.item && entry.itemEffective === armorEquipped && !isArmorEquipped) isEquipped = isArmorEquipped = true;
+			else if (entry.item && entry.itemEffective === shieldEquipped && !isShieldEquipped) isEquipped = isShieldEquipped = true;
+			else if (entry.item && !CharBuilderUtil.isArmor(entry.item) && !CharBuilderUtil.isShield(entry.item)) isEquipped = !!entry.isEquipped;
+			items.push(this._getItemDoc({
+				item: entry.item,
+				name: entry.name || "Item",
+				quantity: entry.quantity ?? 1,
+				isEquipped,
+				sourceLabel: entry.isHomebrew ? null : entry.source,
+				weight: entry.weight,
+				valueCp: entry.valueCp,
+				isAttuned: entry.isAttuned,
+				itemKey: entry.key,
+				charges: s.resources.find(res => res.itemKey === entry.key),
+			}));
 		});
 		// endregion
 
@@ -685,13 +749,26 @@ export class CharBuilderFoundry {
 		// endregion
 
 		// region Abilities and skills
-		const abilities = Parser.ABIL_ABVS.mergeMap(ab => ({
-			[ab]: {value: s.abilities[ab].score || 10, proficient: s.saves[ab].isProficient ? 1 : 0},
-		}));
+		// Foundry adds up modifiers and proficiency; what else gives a bonus (e.g. a magic item) is added as such
+		const pbFoundry = CharBuilderUtil.getProficiencyBonus(s.totalLevel);
+		const bonusNonProf = s.isJackOfAllTrades ? Math.floor(pbFoundry / 2) : 0;
+		const bonusCheck = Object.fromEntries(Parser.ABIL_ABVS.map(ab => [ab, s.abilities[ab].check - s.abilities[ab].mod]));
+		const abilities = Parser.ABIL_ABVS.mergeMap(ab => {
+			const {isProficient, bonus} = s.saves[ab];
+			return {
+				[ab]: {
+					value: s.abilities[ab].score || 10,
+					proficient: isProficient ? 1 : 0,
+					bonuses: {check: this._getBonusText(bonusCheck[ab]), save: this._getBonusText(bonus - s.abilities[ab].mod - (isProficient ? pbFoundry : 0))},
+				},
+			};
+		});
 		const skills = Object.entries(s.skills).mergeMap(([skill, meta]) => {
 			const key = maps.SKILL_TO_KEY[skill];
 			if (!key) return {};
-			return {[key]: {value: meta.isExpertise ? 2 : meta.isProficient ? 1 : 0, ability: meta.ability}};
+			const value = meta.isExpertise ? 2 : meta.isProficient ? 1 : 0;
+			const bonusFoundry = s.abilities[meta.ability].check + (value ? pbFoundry * value : bonusNonProf);
+			return {[key]: {value, ability: meta.ability, bonuses: {check: this._getBonusText(meta.bonus - bonusFoundry), passive: ""}}};
 		});
 		// endregion
 
@@ -713,6 +790,12 @@ export class CharBuilderFoundry {
 		const currency = s.inventory.currency;
 
 		const [firstCaster] = s.spellcasting;
+		const bonusSpells = firstCaster
+			? {
+				attack: this._getBonusText(firstCaster.attack - s.abilities[firstCaster.ability].mod - pbFoundry),
+				dc: this._getBonusText(firstCaster.dc - 8 - s.abilities[firstCaster.ability].mod - pbFoundry),
+			}
+			: {attack: "", dc: ""};
 
 		const biography = [
 			this._getTextHtml(st.backstory),
@@ -729,7 +812,7 @@ export class CharBuilderFoundry {
 				attributes: {
 					ac,
 					hp: {value: s.hp.current, max: s.hp.max, temp: s.hp.temp, tempmax: 0},
-					init: {ability: "dex", bonus: `${s.initiative - s.abilities.dex.mod}`},
+					init: {ability: "dex", bonus: `${s.initiative - s.abilities.dex.check - bonusNonProf}`},
 					movement: {walk: s.speedWalk, burrow: 0, climb: 0, fly: 0, swim: 0, ...Object.fromEntries(s.speedsOther.map(({type, value}) => [type, value])), units: "ft", hover: false},
 					senses: {darkvision: s.darkvision || 0, blindsight: 0, tremorsense: 0, truesight: 0, units: "ft", special: ""},
 					spellcasting: firstCaster?.ability || "",
@@ -769,6 +852,11 @@ export class CharBuilderFoundry {
 				skills,
 				tools,
 				spells,
+				bonuses: {
+					msak: {attack: bonusSpells.attack, damage: ""},
+					rsak: {attack: bonusSpells.attack, damage: ""},
+					spell: {dc: bonusSpells.dc},
+				},
 				currency: {pp: currency.pp || 0, gp: currency.gp || 0, ep: currency.ep || 0, sp: currency.sp || 0, cp: currency.cp || 0},
 			},
 			items,
@@ -899,6 +987,7 @@ export class CharBuilderFoundry {
 		ui.setStateFrom(saved, true);
 		const warnings = this._getWarningsChangedSinceExport(ui, json);
 		this._doImportPlayState(ui, json);
+		ui.proxyAssignSimple("state", this._getImportedUses(ui, json));
 
 		const {currency} = ui.summary.getSummary().inventory;
 		const currencyNow = Object.fromEntries(Parser.COIN_ABVS.map(abv => [abv, this._getImportedNum(json.system?.currency?.[abv])]));
@@ -936,13 +1025,36 @@ export class CharBuilderFoundry {
 		const removed = getMissing(getNames(itemsExport, this._TYPES_INVENTORY), getNames(itemsNow, this._TYPES_INVENTORY));
 		if (!added.length && !removed.length) return [];
 
-		return [`This character was changed in Foundry since it was exported from here. Its hit points, spell slots, and coins were updated, but make these changes yourself: ${[
+		return [`This character was changed in Foundry since it was exported from here. Its hit points, spell slots, uses, and coins were updated, but make these changes yourself: ${[
 			added.length ? `added ${added.join(", ")}` : null,
 			removed.length ? `removed ${removed.join(", ")}` : null,
 		].filter(Boolean).join("; ")}.`];
 	}
 
 	static _getImportedNum (val, {max = Infinity} = {}) { return Math.max(0, Math.min(max, Math.round(Number(val)) || 0)); }
+
+	/** Uses spent of features, spells, and items, and which items are attuned; for a character exported from here. */
+	static _getImportedUses (ui, json) {
+		const usesSpent = {...(ui.state.usesSpent || {})};
+		const itemState = {...(ui.state.itemState || {})};
+		(json.items || []).forEach(doc => {
+			const {usesKey, itemKey} = doc.flags?.[CharBuilderFoundryMaps.FLAG_SCOPE] || {};
+			const {uses, attuned} = doc.system || {};
+
+			const max = Number(uses?.max);
+			// (Later versions of the system keep the uses spent, rather than those which are left)
+			if (usesKey && max && (uses.value != null || uses.spent != null)) {
+				const spent = this._getImportedNum(uses.spent ?? max - uses.value, {max});
+				if (spent) usesSpent[usesKey] = spent;
+				else delete usesSpent[usesKey];
+			}
+
+			if (itemKey && typeof attuned === "boolean" && attuned !== !!itemState[itemKey]?.isAttuned) {
+				itemState[itemKey] = {...itemState[itemKey], isAttuned: attuned || undefined};
+			}
+		});
+		return {usesSpent, itemState};
+	}
 
 	/** Hit points, spell slots, and so on. */
 	static _doImportPlayState (ui, json) {
@@ -968,10 +1080,17 @@ export class CharBuilderFoundry {
 		}
 
 		// (Foundry keeps the slots which are left)
-		const getSpent = (total, meta) => total && meta?.value != null ? total - this._getImportedNum(meta.value, {max: total}) : 0;
+		const getSpent = (total, meta) => {
+			if (!total) return 0;
+			// (Official sheets, which are imported by way of this, have those spent)
+			if (meta?.spent != null) return this._getImportedNum(meta.spent, {max: total});
+			return meta?.value != null ? total - this._getImportedNum(meta.value, {max: total}) : 0;
+		};
 		const slotsSpent = slots.slots.map((total, ix) => getSpent(total, spells[`spell${ix + 1}`]));
 		toAssign.slotsSpent = slotsSpent.some(Boolean) ? slotsSpent : [];
-		toAssign.pactSlotsSpent = getSpent(slots.pact?.count, spells.pact);
+		// (Official sheets have Pact Magic slots among those of their level)
+		const spentPactLevel = slots.pact ? spells[`spell${slots.pact.level}`]?.spent : null;
+		toAssign.pactSlotsSpent = getSpent(slots.pact?.count, spentPactLevel != null ? {spent: spentPactLevel - slots.slots[slots.pact.level - 1]} : spells.pact);
 
 		const hitDiceSpent = {};
 		(json.items || []).filter(it => it.type === "class").forEach(({system}) => {
@@ -986,9 +1105,13 @@ export class CharBuilderFoundry {
 
 	/**
 	 * Apply a (non-builder) Foundry actor to the builder, which should have been reset beforehand.
+	 * @param ui The `CharBuilderUi`.
+	 * @param json
+	 * @param [opts]
+	 * @param [opts.isScoresWithItems] If the ability scores include what magic items give, as on an official sheet.
 	 * @return {string[]} Warnings for anything which could not be imported.
 	 */
-	static doImportActor (ui, json) {
+	static doImportActor (ui, json, {isScoresWithItems = false} = {}) {
 		const warnings = [];
 		const maps = CharBuilderFoundryMaps;
 		const sys = json.system || {};
@@ -1080,7 +1203,12 @@ export class CharBuilderFoundry {
 				const quantity = doc.system?.quantity == null ? 1 : Math.max(0, Number(doc.system.quantity) || 0);
 				const id = CryptUtil.uid();
 				if (item) {
-					if (doc.system?.equipped === false) itemState[`custom__${id}`] = {isEquipped: false};
+					const state = {
+						...(doc.system?.equipped === false ? {isEquipped: false} : {}),
+						// (Older versions of the system have a number)
+						...(doc.system?.attuned === true || doc.system?.attunement === 2 ? {isAttuned: true} : {}),
+					};
+					if (Object.keys(state).length) itemState[`custom__${id}`] = state;
 					return customItems.push({id, uid: ui.constructor.getUid(item), quantity});
 				}
 				// Items not found (e.g. homebrew) are kept as custom items, with their weight and value
@@ -1132,7 +1260,14 @@ export class CharBuilderFoundry {
 
 		// region Ability scores
 		// Foundry's scores are final values; the builder accounts for any species/background bonuses
-		ui.setAbilityScoreTotals(Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: Number(sys.abilities?.[ab]?.value) || 10})));
+		const scores = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: Number(sys.abilities?.[ab]?.value) || 10}));
+		ui.setAbilityScoreTotals(scores);
+		if (isScoresWithItems) {
+			const {abilities} = ui.summary.getSummary({isIgnoreEffects: true});
+			if (Parser.ABIL_ABVS.some(ab => abilities[ab].score !== scores[ab])) {
+				ui.setAbilityScoreTotals(Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: scores[ab] - (abilities[ab].score - scores[ab])})));
+			}
+		}
 		// endregion
 
 		// region Optional features (e.g. fighting styles, invocations)

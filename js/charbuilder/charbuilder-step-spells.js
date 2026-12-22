@@ -1,11 +1,11 @@
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CHARBUILDER_STATUS_COMPLETE, CHARBUILDER_STATUS_INCOMPLETE} from "./charbuilder-consts.js";
-import {CharBuilderGrantedSpells} from "./charbuilder-granted-spells.js";
+import {CharBuilderGrantedSpellsUi} from "./charbuilder-granted-spells-ui.js";
 
 export class CharBuilderStepSpells extends CharBuilderStepBase {
 	_getCasterMetas () {
-		const mods = this._parent.getAbilityMods();
+		const mods = this._parent.summary.getAbilityModsWithItems();
 		return this._parent.getClassMetas()
 			.map(meta => {
 				const spellMeta = CharBuilderUtil.getClassSpellcastingMeta({...meta, abilityMods: mods});
@@ -146,46 +146,10 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 
 		const level = this._parent.getTotalLevel();
 		const pb = CharBuilderUtil.getProficiencyBonus(level);
-		const mods = this._parent.getAbilityMods();
+		const mods = this._parent.summary.getAbilityModsWithItems();
 
 		sources.forEach(src => {
 			const resolved = this._granted.getResolved(src, {level});
-			const isLockedSaved = fn => this._parent.isLocked(({builder}) => fn(builder.grantedSpells?.[src.key] || {}));
-
-			const doUpdate = toAssign => {
-				this._granted.doUpdateSaved(src.key, toAssign);
-				this._parent.doRenderActiveStep();
-			};
-
-			const rowsTop = [];
-
-			if (resolved.isBlockChoice) {
-				const sel = CharBuilderStepBase.getSelSearchable({
-					values: src.blocks.map((_, ix) => ix),
-					value: resolved.ixBlock,
-					fnDisplay: ix => CharBuilderGrantedSpells.getBlockName(src.blocks[ix], ix),
-					nullDisplay: "(Choose)",
-					fnChange: ixBlock => doUpdate({ixBlock, ability: null, picks: {}}),
-					isLocked: resolved.ixBlock != null && isLockedSaved(saved => saved.ixBlock === resolved.ixBlock),
-					clazz: "ve-charbuilder__sel-granted",
-				});
-				rowsTop.push(veT`<div class="ve-flex-v-center ve-mb-1"><span class="ve-bold ve-mr-2 ve-no-wrap">Spells:</span>${sel}</div>`);
-			}
-
-			if (resolved.abilityOptions) {
-				const sel = CharBuilderStepBase.getSelSearchable({
-					values: resolved.abilityOptions,
-					value: resolved.ability,
-					fnDisplay: ab => Parser.attAbvToFull(ab),
-					nullDisplay: "(Choose)",
-					fnChange: ability => doUpdate({ability}),
-					isLocked: resolved.ability != null && isLockedSaved(saved => saved.ability === resolved.ability),
-					clazz: "ve-charbuilder__sel-granted",
-				});
-				const htmlNote = resolved.isAbilityInherited ? `<span class="ve-small ve-muted ve-ml-2">The ability this feat increases</span>` : "";
-				rowsTop.push(veT`<div class="ve-flex-v-center ve-flex-wrap ve-mb-1"><span class="ve-bold ve-mr-2 ve-no-wrap">Spellcasting Ability:</span>${sel}${htmlNote}</div>`);
-			}
-
 			const abilityMod = resolved.ability ? mods[resolved.ability] || 0 : null;
 			const htmlCasting = resolved.ability
 				? `<div class="ve-small">
@@ -195,8 +159,6 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 				</div>`
 				: "";
 
-			const rowsGrants = resolved.grants.map(grant => this._render_granted_getGrant({src, grant, pb}));
-
 			// Closed unless there's something to choose
 			const isComplete = !this._granted.getSourceMissingMessage(src, {level, resolved});
 			const {wrp: wrpSection, setIsComplete} = this._getSection({
@@ -204,60 +166,11 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 				htmlTitle: src.tag ? `${src.prefix}: ${Renderer.get().render(`{@${src.tag} ${src.ent.name}|${src.ent.source}|${src.name}}`)}` : src.label.qq(),
 				htmlMeta: htmlCasting,
 				isOpenDefault: !isComplete,
-				body: [
-					...rowsTop,
-					...(resolved.block ? rowsGrants : [veT`<div class="ve-italic ve-muted ve-small">Choose which spells to gain.</div>`]),
-				],
+				body: CharBuilderGrantedSpellsUi.getRows({ui: this._parent, src, resolved, pb, fnRerender: () => this._parent.doRenderActiveStep()}),
 			});
 			setIsComplete(isComplete);
 			wrpSection.vee.appendTo(wrp);
 		});
-	}
-
-	static _getLevelReqText (src, levelReq) {
-		if (levelReq <= 1) return "";
-		return src.isClass ? `From ${src.prefix} level ${levelReq}` : `From level ${levelReq}`;
-	}
-
-	_render_granted_getGrant ({src, grant, pb}) {
-		const usage = CharBuilderGrantedSpells.getUsageText({...grant, pb});
-		const ptLevel = this.constructor._getLevelReqText(src, grant.levelReq);
-		const clsMuted = grant.isAvailable ? "" : "ve-muted";
-		const titleMuted = grant.isAvailable ? "" : `title="Gained at ${CharBuilderGrantedSpells.getLevelReqText(src, grant.levelReq).qq()}"`;
-
-		if (!grant.choice) {
-			return veT`<div class="ve-flex-v-center ve-flex-wrap ve-py-1 ve-charbuilder__spell-row ${clsMuted}" ${titleMuted}>
-				<div class="ve-col-6">${grant.spells.map(sp => Renderer.get().render(`{@spell ${sp.name}|${sp.source}}`)).join(", ")}</div>
-				<div class="ve-col-3 ve-small">${usage}</div>
-				<div class="ve-col-3 ve-small ve-muted ve-text-right">${ptLevel}</div>
-			</div>`;
-		}
-
-		const {count, options, picks} = grant.choice;
-		const ptLevelSpells = [...new Set(options.map(sp => sp.level))].sort(SortUtil.ascSort);
-		const ptWhat = ptLevelSpells.length === 1
-			? ptLevelSpells[0] === 0 ? `cantrip${count === 1 ? "" : "s"}` : `${Parser.getOrdinalForm(ptLevelSpells[0])}-level spell${count === 1 ? "" : "s"}`
-			: `spell${count === 1 ? "" : "s"}`;
-		const title = `Choose ${count === 1 ? "a" : count} ${ptWhat} <span class="ve-small ve-muted">(${[usage, ptLevel].filter(Boolean).join("; ")})</span>`;
-
-		const list = CharBuilderStepBase.getChoiceList({
-			title,
-			count: Math.min(count, options.length),
-			options: options.map(sp => ({
-				uid: this._parent.constructor.getUid(sp),
-				html: `${Renderer.get().render(`{@spell ${sp.name}|${sp.source}}`)} <span class="ve-small ve-muted">${sp.level === 0 ? "Cantrip" : Parser.getOrdinalForm(sp.level)}</span>`,
-				source: sp.source,
-			})),
-			picks,
-			// (As with class spells, picks can be swapped, e.g. a High Elf's cantrip after a Long Rest)
-			fnIsLocked: () => false,
-			fnSetPicks: uids => {
-				this._granted.doSetPicks(src.key, grant.key, uids);
-				this._parent.doRenderActiveStep();
-			},
-		});
-		if (!grant.isAvailable) list.title = `Gained at ${CharBuilderGrantedSpells.getLevelReqText(src, grant.levelReq)}`;
-		return veT`<div class="ve-flex-col ve-mt-1 ${clsMuted}">${list}</div>`;
 	}
 
 	// endregion

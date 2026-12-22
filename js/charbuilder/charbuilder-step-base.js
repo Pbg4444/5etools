@@ -107,17 +107,17 @@ export class CharBuilderStepBase {
 
 	/**
 	 * Render a collapsible block for an entity (feature, trait, feat).
-	 * @param title Display title (HTML).
-	 * @param fnGetEntries Function returning the entity/entries to render on expansion.
-	 * @param [htmlMeta] Additional HTML to show on the right of the title.
-	 */
-	/**
 	 * @param opts
+	 * @param opts.title Display title (HTML).
+	 * @param [opts.fnGetEntries] Function returning the entity/entries to render on expansion.
+	 * @param [opts.fnGetBody] Instead, function returning an element to show on expansion.
+	 * @param [opts.isOpen]
+	 * @param [opts.fnOnToggle] Called with whether it is open, when the user opens or closes it.
 	 * @param [opts.htmlMeta] A label shown on the right.
 	 * @param [opts.metaParts] Instead, labels (HTML) shown between the title and an (initially empty) area on the right
 	 *  (`.ve-charbuilder__collapsible-end`, e.g. for pips); some may be hidden to fit (see the character sheet).
 	 */
-	static getCollapsible ({title, fnGetEntries, htmlMeta = "", metaParts = null, isOpen = false}) {
+	static getCollapsible ({title, fnGetEntries, fnGetBody = null, htmlMeta = "", metaParts = null, isOpen = false, fnOnToggle = null}) {
 		const wrpBody = veT`<div class="ve-charbuilder__collapsible-body ve-px-2 ve-pb-1"></div>`.vee.hide();
 		let isRendered = false;
 		let isExpanded = false;
@@ -138,8 +138,11 @@ export class CharBuilderStepBase {
 			isExpanded = nxt ?? !isExpanded;
 			if (isExpanded && !isRendered) {
 				isRendered = true;
-				const toRender = fnGetEntries();
-				wrpBody.vee.html(Renderer.get().setFirstSection(true).render({type: "entries", entries: toRender instanceof Array ? toRender : [toRender]}));
+				if (fnGetBody) wrpBody.append(fnGetBody());
+				else {
+					const toRender = fnGetEntries();
+					wrpBody.vee.html(Renderer.get().setFirstSection(true).render({type: "entries", entries: toRender instanceof Array ? toRender : [toRender]}));
+				}
 			}
 			wrpBody.vee.toggle(isExpanded);
 			icn.vee.toggleClass("glyphicon-chevron-right", !isExpanded).vee.toggleClass("glyphicon-chevron-down", isExpanded);
@@ -149,6 +152,7 @@ export class CharBuilderStepBase {
 			// Allow links within the title to be clicked
 			if (evt.target.closest("a")) return;
 			doToggle();
+			fnOnToggle?.(isExpanded);
 		});
 
 		if (isOpen) doToggle(true);

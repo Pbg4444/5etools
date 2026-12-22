@@ -2989,7 +2989,7 @@ Renderer.getRollableEntryDice = function (
 
 	const rollableTitlePart = isAddHandlers ? Renderer.getEntryDiceTitle(toPack.subType) : null;
 	const titlePart = isAddHandlers
-		? `title="${[name, rollableTitlePart].filter(Boolean).join(". ").qq()}" ${name ? `data-roll-name="${name}"` : ""}`
+		? `title="${[name, rollableTitlePart].filter(Boolean).join(". ").qq()}" ${name ? `data-roll-name="${name.qq()}"` : ""}`
 		: name ? `title="${name.qq()}" data-roll-name="${name.qq()}"` : "";
 
 	const additionalDataPart = (pluginResults || [])
