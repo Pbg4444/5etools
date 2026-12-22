@@ -234,7 +234,14 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 			veT`<div class="ve-small text-danger ve-mb-1"><span class="fas fa-triangle-exclamation ve-mr-1"></span>This character's class &quot;${decodeURIComponent(metaRaw.classHash).qq()}&quot; isn't loaded (e.g. its homebrew or prerelease content isn't). Load it, or choose another class.</div>`.vee.appendTo(wrpRows);
 		}
 
+		// (Each class is only taken once, whichever its edition)
+		const namesOther = new Set((this._state.classes || []).filter((_, i) => i !== ix).map(it => this._parent.getClassByHash(it.classHash)?.name).filter(Boolean));
+
 		const doSetClass = ({cls: nxtCls, sc: nxtSc}) => {
+			if (namesOther.has(nxtCls?.name)) {
+				JqueryUtil.doToast({type: "warning", content: `Your character is already a ${nxtCls.name}; raise its level instead.`});
+				return;
+			}
 			const classHash = nxtCls ? this._parent.constructor.getClassHash(nxtCls) : null;
 			const scKey = nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null;
 			const level = metaRaw?.level || 1;
@@ -287,7 +294,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		// endregion
 
 		const selClass = CharBuilderStepBase.getSelSearchable({
-			values: classes,
+			values: classes.filter(it => it === cls || !namesOther.has(it.name)),
 			value: cls,
 			fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it),
 			nullDisplay: "Select a class\u2026",

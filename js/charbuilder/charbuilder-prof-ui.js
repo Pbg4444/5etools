@@ -86,7 +86,7 @@ export class CharBuilderProfUi {
 
 		let selSet = null;
 		if (src.blocks.length > 1) {
-			selSet = CharBuilderStepBase.getSelect({
+			selSet = CharBuilderStepBase.getSelSearchable({
 				isLocked: ui.isLocked(({builder}) => builder.profSetIxs?.[src.key] != null),
 				values: src.blocks.map((_, i) => i),
 				value: ixSet,

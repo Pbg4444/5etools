@@ -93,11 +93,6 @@
 			color: #d08a00;
 		}
 
-		&__sel-character {
-			min-width: 200px;
-			max-width: 320px;
-		}
-
 		&__nav {
 			gap: 4px;
 		}
@@ -183,10 +178,6 @@
 			max-width: 280px;
 		}
 
-		&__sel-level {
-			width: 100px;
-		}
-
 		// 5etools searchable dropdowns fill their container by default; size them as per the selects they replace
 		&__sel-searchable {
 			flex: 0 1 auto;
@@ -218,20 +209,10 @@
 			gap: 3px;
 		}
 
-		&__sel-level.ve-ui-sel2__wrp {
-			width: 110px !important;
-		}
-
 		&__sel-subclass,
-		&__sel-optfeature,
 		&__sel-equip {
 			min-width: 200px;
 			max-width: 320px;
-		}
-
-		&__sel-prof {
-			min-width: 160px;
-			max-width: 240px;
 		}
 
 		// region Class picker: the class and subclass dropdowns, with one "Filter" button to their right
@@ -363,7 +344,6 @@
 			font-size: 0.75em;
 		}
 
-		&__skill-row,
 		&__spell-row {
 			border-bottom: 1px solid vars.$rgb-border-grey--muted;
 			margin-bottom: 0;
@@ -584,17 +564,11 @@
 		// Inputs of at least 16px stop mobile browsers zooming in on focus
 		.ve-charbuilder input:not([type="checkbox"], [type="radio"]),
 		.ve-charbuilder select,
-		.ve-charbuilder textarea,
-		.ve-charbuilder__toolbar select {
+		.ve-charbuilder textarea {
 			font-size: 16px;
 		}
 
 		.ve-charbuilder {
-			&__sel-character {
-				min-width: 120px;
-				max-width: none;
-			}
-
 			// Keep the (icon-only) tags, so that e.g. the Foundry and PDF button groups can be told apart
 			&__toolbar-lbl {
 				display: none;
@@ -648,19 +622,13 @@
 			&__sel-entity,
 			&__sel-subclass,
 			&__sel-hp-mode,
-			&__sel-optfeature,
 			&__sel-equip,
-			&__sel-prof,
 			&__sel-granted,
 			&__sel-filter-wrp,
 			&__ipt-search {
 				min-width: 0;
 				max-width: 100%;
 				flex: 1 1 100%;
-			}
-
-			&__sel-level {
-				width: auto;
 			}
 
 			&__wrp-statgen {

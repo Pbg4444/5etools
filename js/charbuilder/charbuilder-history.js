@@ -11,12 +11,10 @@ export class CharBuilderHistory {
 	/**
 	 * @param fnGetState Returns the character's current saveable state.
 	 * @param fnSetState Applies a saveable state.
-	 * @param [fnOnChange] Called when undo/redo availability changes.
 	 */
-	constructor ({fnGetState, fnSetState, fnOnChange = null}) {
+	constructor ({fnGetState, fnSetState}) {
 		this._fnGetState = fnGetState;
 		this._fnSetState = fnSetState;
-		this._fnOnChange = fnOnChange;
 
 		this._stackUndo = [];
 		this._stackRedo = [];
@@ -137,7 +135,6 @@ export class CharBuilderHistory {
 			return true;
 		});
 		this._btnMetas.forEach(meta => this._doUpdateButtonPair(meta));
-		this._fnOnChange?.();
 	}
 
 	/**

@@ -141,7 +141,7 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 		if (resolved.kind !== "equipmentType" || !isActive) return veT`<div>${resolved.html}</div>`;
 
 		const options = summary.getEquipmentTypeOptions(resolved.equipmentType);
-		const sel = CharBuilderStepBase.getSelect({
+		const sel = CharBuilderStepBase.getSelSearchable({
 			values: options,
 			value: resolved.item ? options.find(it => this._parent.constructor.getUid(it) === resolved.uid) : null,
 			fnDisplay: it => CharBuilderStepBase.getEntityDisplayName(it),
@@ -174,12 +174,13 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 
 		const rows = items.map((meta, ix) => {
 			const item = this._parent.getItemByUid(meta.uid);
-			const iptQty = veT`<input class="ve-form-control ve-input-xs ve-text-right ve-charbuilder__ipt-num" type="number" min="1">`;
-			iptQty.vee.val(meta.quantity || 1);
+			const iptQty = veT`<input class="ve-form-control ve-input-xs ve-text-right ve-charbuilder__ipt-num" type="number" min="0">`;
+			iptQty.vee.val(meta.quantity ?? 1);
 			iptQty.vee.onn("change", () => {
 				const nxt = MiscUtil.copyFast(this._state.customItems);
-				nxt[ix].quantity = Math.max(1, Number(iptQty.vee.val()) || 1);
+				nxt[ix].quantity = Math.max(0, Math.round(Number(iptQty.vee.val())) || 0);
 				this._state.customItems = nxt;
+				this._parent.doRenderActiveStep();
 			});
 
 			const btnRemove = veT`<button class="ve-btn ve-btn-danger ve-btn-xxs ve-ml-2" title="Remove"><span class="glyphicon glyphicon-trash"></span></button>`
@@ -191,7 +192,7 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 				});
 
 			return veT`<div class="ve-flex-v-center ve-py-1 ve-charbuilder__custom-item">
-				<div class="ve-mr-auto">${meta.isHomebrew ? `${(meta.name || "(Unnamed item)").qq()} <span class="ve-small ve-muted" title="Added on the character sheet">(custom)</span>` : item ? Renderer.get().render(`{@item ${item.name}|${item.source}}`) : `<i class="ve-muted">(Unknown item: ${meta.uid})</i>`}</div>
+				<div class="ve-mr-auto">${meta.isHomebrew ? `${(meta.name || "(Unnamed item)").qq()} <span class="ve-small ve-muted" title="Added on the character sheet">(custom)</span>` : item ? Renderer.get().render(`{@item ${item.name}|${item.source}}`) : `<i class="ve-muted">(Unknown item: ${`${meta.uid}`.qq()})</i>`}</div>
 				${iptQty}
 				${btnRemove}
 			</div>`;
@@ -212,19 +213,23 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 			{prop: "coinCp", abv: "cp"},
 		];
 
+		// Coins entered on the character sheet replace the total
+		const override = this._state.coinsOverride;
 		const ipts = coins.map(({prop, abv}) => {
-			const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-right ve-charbuilder__ipt-num" type="number">`;
-			ipt.vee.val(this._state[prop] || 0);
+			const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-right ve-charbuilder__ipt-num" type="number" ${override ? `min="0"` : ""}>`;
+			ipt.vee.val((override ? override[abv] : this._state[prop]) || 0);
 			ipt.vee.onn("change", () => {
-				this._state[prop] = Number(ipt.vee.val()) || 0;
+				const nxt = Number(ipt.vee.val()) || 0;
+				if (override) this._state.coinsOverride = {...override, [abv]: Math.max(0, nxt)};
+				else this._state[prop] = nxt;
 				this._parent.doRenderActiveStep();
 			});
 			return veT`<label class="ve-flex-v-center ve-mr-3 ve-mb-1">${ipt}<span class="ve-ml-1">${abv}</span></label>`;
 		});
 
 		return veT`<div class="ve-flex-col ve-mb-2">
-			${CharBuilderStepBase.getSectionHeader("Additional Coins")}
-			<div class="ve-small ve-muted ve-italic ve-mb-1">Coins from your starting equipment are added automatically. Use these fields to adjust your total (negative values are allowed).</div>
+			${CharBuilderStepBase.getSectionHeader(override ? "Coins" : "Additional Coins")}
+			<div class="ve-small ve-muted ve-italic ve-mb-1">${override ? "Your coins, as entered on the character sheet." : "Coins from your starting equipment are added automatically. Use these fields to adjust your total (negative values are allowed)."}</div>
 			<div class="ve-flex ve-flex-wrap">${ipts}</div>
 		</div>`;
 	}

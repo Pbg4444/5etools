@@ -484,7 +484,6 @@ export class CharSheetUi {
 		this._ui.setStateObjKey("usesSpent", key, spent > 0 ? spent : undefined);
 	}
 
-	/** Pips for a resource (e.g. Rage), with its name; or just the pips. */
 	/** Pips for a collapsible's uses (e.g. Rage's), on its right. */
 	_doAddResourcePipsToHead (ele, resources) {
 		if (!resources.length) return;
@@ -918,7 +917,7 @@ export class CharSheetUi {
 			<td class="ve-text-center ve-no-wrap">5 ft.</td>
 			<td class="ve-text-center">${Renderer.get().render(`{@hit ${unarmed.toHit}||Unarmed Strike}`)}</td>
 			<td>${unarmed.damageRoll ? Renderer.get().render(`{@damage ${unarmed.damageRoll}||Unarmed Strike}`) : unarmed.damage} <span class="ve-small">Bludgeoning</span></td>
-			<td class="ve-small ve-muted ve-charsheet__cell-notes">${[unarmed.damageRoll ? "Martial Arts" : "", s.effects.some(eff => eff.isActive && eff.damageBonusStr) ? "Rage" : ""].filter(Boolean).join(", ")}</td>
+			<td class="ve-small ve-muted ve-charsheet__cell-notes">${unarmed.notes.join(", ")}</td>
 		</tr>`);
 
 		const spellAttacks = this._getSpellGroupsVisible(s).filter(grp => grp.ability).map(grp => `<div class="ve-flex-v-center ve-flex-wrap ve-charsheet__row">
@@ -968,7 +967,7 @@ export class CharSheetUi {
 					${res ? this._render_getResourcePips(res) : ""}
 					<span class="ve-ml-auto">${btn}</span>
 				</div>
-				${eff.isActive ? `<ul class="ve-small ve-mb-0 ve-mt-1 ve-pl-3">${eff.notes.map(it => `<li>${it}</li>`).join("")}</ul>` : `<div class="ve-small ve-muted">${eff.notes[0] || ""}${eff.notes.length > 1 ? "…" : ""}</div>`}
+				${eff.blockedBy ? `<div class="ve-small ve-charsheet__effect-on">Gives no benefit with ${eff.blockedBy} equipped.</div>` : eff.isActive ? `<ul class="ve-small ve-mb-0 ve-mt-1 ve-pl-3">${eff.notes.map(it => `<li>${it}</li>`).join("")}</ul>` : `<div class="ve-small ve-muted">${eff.notes[0] || ""}${eff.notes.length > 1 ? "…" : ""}</div>`}
 			</div>`;
 		});
 
@@ -1002,7 +1001,7 @@ export class CharSheetUi {
 	/** Actions, Bonus Actions, and Reactions: those anyone can take, and those the character's features give. */
 	_render_getActions (s) {
 		const actions = CharBuilderResources.getFeatureActions({features: s.features, resources: s.resources});
-		const isOne = s.classes.length ? s.classes.every(({cls}) => cls.edition === "one") : false;
+		const isOne = this._isRules2024();
 
 		const sections = this.constructor._ACTION_TYPES.map(({type, name}) => {
 			const rows = actions
@@ -1041,7 +1040,7 @@ export class CharSheetUi {
 			const rows = resourcesOther.map(res => {
 				const feature = res.entry
 					? null
-					: s.features.find(f => f.origin.startsWith(res.origin) && res.rxFeature?.test(f.name));
+					: s.features.find(f => res.rxFeature?.test(f.name));
 				const ele = CharBuilderStepBase.getCollapsible({
 					title: res.name.qq(),
 					metaParts: [res.origin.qq()],
@@ -1197,12 +1196,10 @@ export class CharSheetUi {
 		const {slots, pact} = s.slots;
 		const rows = [];
 
-		const getPips = ({total, spent, fnSet, title}) => this._render_getUsePips({total, spent, fnSet, title});
-
 		slots.forEach((total, ix) => {
 			if (!total) return;
 			const spent = s.slotsSpent[ix] || 0;
-			const pips = getPips({
+			const pips = this._render_getUsePips({
 				total,
 				spent,
 				title: `${Parser.getOrdinalForm(ix + 1)}-level slot`,
@@ -1223,7 +1220,7 @@ export class CharSheetUi {
 		if (pact?.count) {
 			rows.push(veT`<div class="ve-flex-v-center ve-charsheet__slot-row" title="Pact Magic slots are regained on a short or long rest">
 				<div class="ve-charsheet__slot-lbl">Pact (${Parser.getOrdinalForm(pact.level)})</div>
-				${getPips({total: pact.count, spent: s.pactSpent, title: "Pact Magic slot", fnSet: nxt => this._state.pactSlotsSpent = nxt})}
+				${this._render_getUsePips({total: pact.count, spent: s.pactSpent, title: "Pact Magic slot", fnSet: nxt => this._state.pactSlotsSpent = nxt})}
 				<div class="ve-small ve-muted ve-ml-2">${pact.count - s.pactSpent}/${pact.count}</div>
 			</div>`);
 		}
@@ -1359,9 +1356,7 @@ export class CharSheetUi {
 		const entries = s.inventory.entries;
 
 		const rows = entries.map(entry => {
-			const isEquippable = !!entry.item && (CharBuilderUtil.isArmor(entry.item) || CharBuilderUtil.isShield(entry.item) || CharBuilderUtil.isWeapon(entry.item));
-
-			const cbEquipped = isEquippable
+			const cbEquipped = CharBuilderSummary.isEquippable(entry.item)
 				? veT`<input type="checkbox" title="Equipped">`
 				: null;
 			if (cbEquipped) {
@@ -1401,7 +1396,7 @@ export class CharSheetUi {
 			// An item made on the sheet: its name, weight, and value (of one) are edited in place
 			if (entry.isHomebrew) {
 				const fnSet = patch => this._setCustomItem(entry.customId, patch);
-				const iptName = veT`<input class="ve-form-control ve-input-xs ve-charsheet__ipt-item-name" type="text" placeholder="Item name" title="Name" data-custom-id="${entry.customId}">`;
+				const iptName = veT`<input class="ve-form-control ve-input-xs ve-charsheet__ipt-item-name" type="text" placeholder="Item name" title="Name" data-custom-id="${`${entry.customId}`.qq()}">`;
 				iptName.value = entry.name;
 				iptName.vee.onn("change", () => fnSet({name: iptName.value.trim()}));
 				iptName.vee.onn("keydown", evt => { if (evt.key === "Enter") iptName.blur(); });
@@ -1539,18 +1534,13 @@ export class CharSheetUi {
 		Object.entries(byOrigin).forEach(([origin, features]) => {
 			const eles = features.map(f => {
 				const ele = CharBuilderStepBase.getCollapsible({
-					title: f.name,
+					title: f.name.qq(),
 					metaParts: [f.level ? `Level ${f.level}` : f.isCustom ? `<span title="Added on the character sheet">Added</span>` : null].filter(Boolean),
 					fnGetEntries: () => f.entity.entries || [],
 				});
 
 				// Its uses, e.g. Rage's
-				const resources = CharBuilderResources.getResourcesForEntry(s.resources, {
-					name: f.name,
-					text: CharBuilderResources.getFeatureEntries(f.entity, {name: f.name})[0]?.text || "",
-					featureKey: CharBuilderResources.getFeatureResourceKey(f, f.entity),
-				});
-				this._doAddResourcePipsToHead(ele, resources);
+				this._doAddResourcePipsToHead(ele, CharBuilderResources.getResourcesForFeature(s.resources, f));
 
 				if (!this._isEdit) return ele;
 
@@ -1772,7 +1762,8 @@ export class CharSheetUi {
 						if (!poolCur?.remaining) return;
 						const roll = RollerUtil.randomise(pool.faces);
 						const conMod = sCur.abilities.con.mod;
-						const healed = Math.max(0, roll + conMod);
+						// (The 2024 rules give at least 1 hit point per die)
+						const healed = Math.max(this._isRules2024() ? 1 : 0, roll + conMod);
 						const nxtCurrent = Math.min(sCur.hp.max, sCur.hp.current + healed);
 						// Regaining hit points at 0 resets death saving throws, as when healed
 						const isRevived = sCur.hp.current === 0 && nxtCurrent > 0;
@@ -1842,10 +1833,15 @@ export class CharSheetUi {
 		return parts.join(", ");
 	}
 
+	/** Whether the character's classes are all from the 2024 rules. */
+	_isRules2024 () {
+		const metas = this._ui.getClassMetas();
+		return !!metas.length && metas.every(({cls}) => cls.edition === "one");
+	}
+
 	async _pDoLongRest () {
 		// The 2024 rules restore all hit dice; the 2014 rules, half
-		const metas = this._ui.getClassMetas();
-		const isAllHitDice = !!metas.length && metas.every(({cls}) => cls.edition === "one");
+		const isAllHitDice = this._isRules2024();
 
 		const sStart = this._ui.summary.getSummary();
 		const isDown = sStart.hp.current === 0;

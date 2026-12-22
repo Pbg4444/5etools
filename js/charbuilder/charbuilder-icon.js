@@ -38,7 +38,7 @@ export class CharBuilderIcon {
 		ele.title = "Change the character's icon";
 		ele.setAttribute("tabindex", "0");
 		ele.setAttribute("role", "button");
-		const pOpen = evt => this._pShowMenu(evt, {icon, pFnSetIcon});
+		const pOpen = evt => this.pShowMenu(evt, {icon, pFnSetIcon});
 		ele.vee.onn("click", pOpen);
 		ele.vee.onn("keydown", evt => {
 			if (evt.key === "Enter" || evt.key === " ") pOpen(evt);
@@ -48,10 +48,6 @@ export class CharBuilderIcon {
 
 	/** Show the menu to change a character's icon (upload, URL, or remove), e.g. from another menu. */
 	static async pShowMenu (evt, {icon, pFnSetIcon}) {
-		return this._pShowMenu(evt, {icon, pFnSetIcon});
-	}
-
-	static async _pShowMenu (evt, {icon, pFnSetIcon}) {
 		this._MENU ||= ContextUtil.getMenu([
 			new ContextUtil.Action(`<span class="fas fa-upload ve-mr-2 ve-charbuilder__ctx-icon"></span>Upload Image\u2026`, async (evt, {userData}) => {
 				const nxt = await this._pGetUploadedIcon();

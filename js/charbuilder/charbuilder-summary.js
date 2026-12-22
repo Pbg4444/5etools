@@ -1,4 +1,5 @@
 import {CharBuilderUtil} from "./charbuilder-util.js";
+import {CharBuilderFeatureProfs} from "./charbuilder-feature-profs.js";
 import {CharBuilderGrantedSpells} from "./charbuilder-granted-spells.js";
 import {CharBuilderResources} from "./charbuilder-resources.js";
 
@@ -118,11 +119,22 @@ export class CharBuilderSummary {
 
 		this._parent.getClassMetas().forEach((meta, ix) => {
 			const profs = ix === 0 ? meta.cls.startingProficiencies : meta.cls.multiclassing?.proficienciesGained;
-			if (!profs) return;
 			const keyBase = `class_${ix}_${this._parent.constructor.getClassHash(meta.cls)}`;
 			const base = {label: `${meta.cls.name}${ix ? " (Multiclass)" : ""}`, group: this.constructor.PROF_GROUP_CLASS, classIx: ix};
-			if (profs.skills?.length) out.push({...base, key: `${keyBase}__skill`, type: CharBuilderUtil.PROF_TYPE_SKILL, blocks: profs.skills});
-			if (profs.toolProficiencies?.length) out.push({...base, key: `${keyBase}__tool`, type: CharBuilderUtil.PROF_TYPE_TOOL, blocks: profs.toolProficiencies});
+			if (profs?.skills?.length) out.push({...base, key: `${keyBase}__skill`, type: CharBuilderUtil.PROF_TYPE_SKILL, blocks: profs.skills});
+			if (profs?.toolProficiencies?.length) out.push({...base, key: `${keyBase}__tool`, type: CharBuilderUtil.PROF_TYPE_TOOL, blocks: profs.toolProficiencies});
+
+			// (e.g. a College of Lore Bard's three skills)
+			this._getClassFeatureProfs(meta).forEach(({entity, level, isSubclass, profs}) => {
+				const toBlocks = block => block ? [block] : null;
+				pushEntityProfs({
+					keyBase: `${keyBase}__${isSubclass ? "sc__" : ""}${entity.name}__${level}`.toLowerCase(),
+					label: `${meta.cls.name}: ${entity.name}`,
+					ent: {skillProficiencies: toBlocks(profs.skill), toolProficiencies: toBlocks(profs.tool), languageProficiencies: toBlocks(profs.language)},
+					group: this.constructor.PROF_GROUP_CLASS,
+					classIx: ix,
+				});
+			});
 		});
 
 		pushEntityProfs({keyBase: `race_${this._getEntityKey(this._parent.race)}`, label: `Species: ${CharBuilderUtil.getEntityDisplayName(this._parent.race)}`, ent: this._parent.race, group: this.constructor.PROF_GROUP_SPECIES});
@@ -138,6 +150,15 @@ export class CharBuilderSummary {
 		});
 
 		return out;
+	}
+
+	/** The proficiencies which a class's and subclass's features (and the options chosen for them) grant. */
+	_getClassFeatureProfs (meta) {
+		return [
+			...CharBuilderUtil.getFeatures(meta),
+			...this.getFeatureOptionMetas(meta).flatMap(({chosen, level, isSubclass}) => chosen.map(entity => ({entity, level, isSubclass}))),
+		]
+			.map(({entity, level, isSubclass}) => ({entity, level, isSubclass, profs: CharBuilderFeatureProfs.get(entity, {cls: meta.cls, pools: this.getOptionPools()})}));
 	}
 
 	/** Whether a proficiency source still has choices to make. */
@@ -251,10 +272,13 @@ export class CharBuilderSummary {
 
 		metas.forEach((meta, ix) => {
 			const profs = ix === 0 ? meta.cls.startingProficiencies : meta.cls.multiclassing?.proficienciesGained;
-			if (!profs) return;
-			addArmor(profs.armor);
-			addWeapons(profs.weapons);
-			if (!profs.toolProficiencies?.length && profs.tools?.length) toolsText.push(...profs.tools);
+			[profs, ...this._getClassFeatureProfs(meta).map(it => it.profs)]
+				.filter(Boolean)
+				.forEach(it => {
+					addArmor(it.armor);
+					addWeapons(it.weapons);
+				});
+			if (!profs?.toolProficiencies?.length && profs?.tools?.length) toolsText.push(...profs.tools);
 		});
 
 		[this._parent.race, this._parent.background, ...this.getFeats().map(({feat}) => feat)]
@@ -588,11 +612,19 @@ export class CharBuilderSummary {
 		focusSpellcastingHoly: "holy symbol",
 	};
 
+	static _getHtmlWithQuantity ({html, quantity}) { return `${quantity !== 1 ? `${quantity}\u00D7 ` : ""}${html}`; }
+
 	/**
 	 * Resolve a raw starting-equipment item reference.
 	 * @return {{kind: string, uid?: string, item?: object, name: string, quantity: number, coinsCp: number, html: string, equipmentType?: string}}
 	 */
 	resolveEquipmentRef (ref, {typeChoiceUid = null} = {}) {
+		const out = this._getResolvedEquipmentRef(ref, {typeChoiceUid});
+		return {...out, htmlOne: out.html, html: this.constructor._getHtmlWithQuantity(out)};
+	}
+
+	/** (With `html` for one of the item, however many there are.) */
+	_getResolvedEquipmentRef (ref, {typeChoiceUid}) {
 		if (typeof ref === "string") ref = {item: ref};
 
 		const quantity = ref.quantity || 1;
@@ -611,7 +643,7 @@ export class CharBuilderSummary {
 				name: displayName || item?.name || name.toTitleCase(),
 				quantity,
 				coinsCp,
-				html: `${quantity > 1 ? `${quantity}\u00D7 ` : ""}${Renderer.get().render(tag)}${ref.containsValue ? ` (containing ${this.constructor.getCurrencyDisplay(ref.containsValue)})` : ""}`,
+				html: `${Renderer.get().render(tag)}${ref.containsValue ? ` (containing ${this.constructor.getCurrencyDisplay(ref.containsValue)})` : ""}`,
 			};
 		}
 
@@ -626,7 +658,7 @@ export class CharBuilderSummary {
 				name: item?.name || `Any ${typeName}`,
 				quantity,
 				coinsCp,
-				html: `${quantity > 1 ? `${quantity}\u00D7 ` : ""}${item ? Renderer.get().render(`{@item ${item.name}|${item.source}}`) : `<i>any ${typeName}</i>`}`,
+				html: item ? Renderer.get().render(`{@item ${item.name}|${item.source}}`) : `<i>any ${typeName}</i>`,
 			};
 		}
 
@@ -636,7 +668,7 @@ export class CharBuilderSummary {
 				name: ref.special,
 				quantity,
 				coinsCp,
-				html: `${quantity > 1 ? `${quantity}\u00D7 ` : ""}${Renderer.get().render(ref.special)}${ref.containsValue ? ` (containing ${this.constructor.getCurrencyDisplay(ref.containsValue)})` : ""}`,
+				html: `${Renderer.get().render(ref.special)}${ref.containsValue ? ` (containing ${this.constructor.getCurrencyDisplay(ref.containsValue)})` : ""}`,
 			};
 		}
 
@@ -660,7 +692,7 @@ export class CharBuilderSummary {
 	}
 
 	/**
-	 * @return {{entries: Array<object>, coinsCp: number}}
+	 * @return {{entries: Array<object>, coinsCp: number, currency: object}}
 	 */
 	getInventory () {
 		const entries = [];
@@ -692,18 +724,17 @@ export class CharBuilderSummary {
 		(this._parent.state.customItems || []).forEach(({uid, quantity, id, isHomebrew, name, weight, value}) => {
 			// An item made on the character sheet, with only a name, weight, and value
 			if (isHomebrew) {
-				const nameCustom = name || "";
-				const qty = quantity ?? 1;
+				const nameCustom = `${name || ""}`;
 				entries.push({
 					kind: "custom",
 					uid: null,
 					item: null,
 					name: nameCustom,
-					quantity: qty,
+					quantity: Number(quantity ?? 1) || 0,
 					coinsCp: 0,
 					weight: Number(weight) || 0,
 					valueCp: Number(value) || 0,
-					html: `${qty > 1 ? `${qty}\u00D7 ` : ""}${(nameCustom || "(Unnamed item)").qq()}`,
+					htmlOne: (nameCustom || "(Unnamed item)").qq(),
 					source: "Added",
 					customId: id,
 					isHomebrew: true,
@@ -719,9 +750,9 @@ export class CharBuilderSummary {
 				uid,
 				item,
 				name: item.name,
-				quantity: quantity || 1,
+				quantity: Number(quantity ?? 1) || 0,
 				coinsCp: 0,
-				html: `${(quantity || 1) > 1 ? `${quantity}\u00D7 ` : ""}${Renderer.get().render(`{@item ${item.name}|${item.source}}`)}`,
+				htmlOne: Renderer.get().render(`{@item ${item.name}|${item.source}}`),
 				source: "Added",
 				customId: id,
 				key: `custom__${id}`,
@@ -742,7 +773,8 @@ export class CharBuilderSummary {
 				return {
 					...it,
 					quantity,
-					isEquipped: this.constructor._isEquippable(it.item) ? state.isEquipped !== false : false,
+					html: this.constructor._getHtmlWithQuantity({html: it.htmlOne, quantity}),
+					isEquipped: this.constructor.isEquippable(it.item) ? state.isEquipped !== false : false,
 					// Of one; `null` where not known (e.g. "a holy symbol" from starting equipment)
 					weight: it.item ? (Number(it.item.weight) || null) : (it.weight ?? null),
 					valueCp: it.item ? (it.item.value ?? null) : (it.valueCp ?? null),
@@ -758,7 +790,7 @@ export class CharBuilderSummary {
 		return {entries: entriesOut, coinsCp, currency};
 	}
 
-	static _isEquippable (item) {
+	static isEquippable (item) {
 		if (!item) return false;
 		return CharBuilderUtil.isArmor(item) || CharBuilderUtil.isShield(item) || CharBuilderUtil.isWeapon(item);
 	}
@@ -858,14 +890,14 @@ export class CharBuilderSummary {
 		const base = {key: `custom__${custom.id}`, customId: custom.id, level: null, isCustom: true};
 		if (custom.featUid) {
 			const feat = this._parent.getFeatByUid(custom.featUid);
-			return feat ? {...base, name: feat.name, origin: this.constructor.CATEGORY_FEAT, entity: feat} : null;
+			return feat ? {...base, name: feat.name, origin: this.constructor.CATEGORY_FEAT, entity: feat, isFeat: true} : null;
 		}
 		if (custom.optFeatureUid) {
 			const of = this._parent.getOptionalfeatureByUid(custom.optFeatureUid);
 			return of ? {...base, name: of.name, origin: this._getOptionalFeatureCategory({of, optProgMetas}), entity: of} : null;
 		}
 		const name = custom.name?.trim() || "Custom Feature";
-		return {...base, name, origin: custom.category?.trim() || this.constructor.CATEGORY_OTHER, entity: {name, entries: custom.text?.trim() ? custom.text.trim().split(/\n+/) : []}};
+		return {...base, name, origin: custom.category?.trim() || this.constructor.CATEGORY_OTHER, entity: {name, entries: custom.text?.trim() ? custom.text.trim().replace(/</g, "&lt;").replace(/javascript:/gi, "").split(/\n+/) : []}};
 	}
 
 	/** File an option under the class progression that grants its type (e.g. "Warlock: Eldritch Invocations"), else under the type's name. */
@@ -997,16 +1029,6 @@ export class CharBuilderSummary {
 			.map(({f}) => f);
 	}
 
-	/** AC from effects switched on, e.g. Bladesong (only without medium or heavy armor, or a shield). */
-	static _getEffectsAcBonus ({effectsActive, inventory}) {
-		const equipped = inventory.entries.filter(it => it.isEquipped && it.item).map(it => it.item);
-		const isMediumHeavyOrShield = equipped.some(it => CharBuilderUtil.isShield(it) || [Parser.ITM_TYP_ABV__MEDIUM_ARMOR, Parser.ITM_TYP_ABV__HEAVY_ARMOR].includes(CharBuilderUtil.getItemTypeAbv(it)));
-		return effectsActive
-			.filter(eff => !(eff.isNoMediumHeavyOrShield && isMediumHeavyOrShield))
-			.map(eff => eff.acBonus || 0)
-			.sum();
-	}
-
 	/** Saving throw proficiencies from class features, e.g. a Monk's Diamond Soul or a Rogue's Slippery Mind. */
 	static _getClassFeatureSaves ({cls, sc, level, featuresOptional}) {
 		const names = new Set(CharBuilderUtil.getFeatures({cls, sc, level, featuresOptional}).map(({entity}) => (entity.name || "").toLowerCase()));
@@ -1018,7 +1040,7 @@ export class CharBuilderSummary {
 
 	/** Speed from feats (e.g. Mobile), class features (e.g. a Monk's Unarmored Movement), and heavy armor. */
 	_getSpeedBonusFromFeatures ({metas, feats, race, acMeta, scores}) {
-		let out = feats.map(({feat}) => this.constructor._getFeatSpeedBonus(feat)).sum();
+		let out = feats.map(feat => this.constructor._getFeatSpeedBonus(feat)).sum();
 
 		const isHeavyArmor = acMeta.armor && CharBuilderUtil.getItemTypeAbv(acMeta.armor) === Parser.ITM_TYP_ABV__HEAVY_ARMOR;
 
@@ -1179,7 +1201,8 @@ export class CharBuilderSummary {
 		});
 	}
 
-	getSummary () {
+	/** @param [isIgnoreEffects] If effects switched on (e.g. Rage) should not apply, e.g. for an export. */
+	getSummary ({isIgnoreEffects = false} = {}) {
 		const st = this._parent.state;
 		const metas = this._parent.getClassMetas();
 		const race = this._parent.race;
@@ -1191,8 +1214,6 @@ export class CharBuilderSummary {
 		const mods = this._parent.getAbilityMods();
 
 		const profs = this.getProficiencies();
-		const feats = this.getFeats();
-		const featNamesLower = new Set(feats.map(({feat}) => feat.name.toLowerCase()));
 
 		const allFeatures = metas.flatMap(meta => CharBuilderUtil.getFeatures(meta).map(f => ({...f, cls: meta.cls, sc: meta.sc})));
 		const hasFeature = name => allFeatures.some(({entity}) => (entity.name || "").toLowerCase() === name);
@@ -1224,27 +1245,6 @@ export class CharBuilderSummary {
 				const profBonus = profMult ? pb * profMult : getNonProfCheckBonus(ab);
 				return {[skill]: {ability: ab, isProficient, isExpertise, bonus: mods[ab] + profBonus}};
 			});
-		// endregion
-
-		// region Combat
-		const hpPerLevelBonus = (st.hpPerLevelBonus || 0)
-			+ (featNamesLower.has("tough") ? 2 : 0)
-			+ this._getRaceHpPerLevel(race);
-		const hpMax = CharBuilderUtil.getMaxHp({classMetas: metas, conMod: mods.con, hpPerLevelBonus: 0, hpBonus: 0})
-			+ hpPerLevelBonus * totalLevel
-			+ this.constructor._getClassHpBonus(metas)
-			+ (featNamesLower.has("boon of fortitude") ? 40 : 0)
-			+ (st.hpBonus || 0);
-
-		const inventory = this.getInventory();
-		const inventoryItems = inventory.entries.map(it => it.item).filter(Boolean);
-
-		// Initiative is a DEX check; the 2024 Alert feat adds proficiency to it, in place of e.g. Jack of All Trades
-		const alert = feats.find(({feat}) => feat.name.toLowerCase() === "alert");
-		const isAlertPb = alert && alert.feat.source !== Parser.SRC_PHB;
-		let initiativeBonus = mods.dex + (isAlertPb ? pb : getNonProfCheckBonus("dex", {isSkill: false})) + (st.initiativeBonus || 0);
-		if (alert && !isAlertPb) initiativeBonus += 5;
-
 		// endregion
 
 		// region Spellcasting
@@ -1301,7 +1301,7 @@ export class CharBuilderSummary {
 			}),
 			...this._getRaceTraits(race).map(({name, entity}) => ({name, origin: "Species", level: null, entity})),
 			...this._getBackgroundFeatures(background).map(({name, entity}) => ({name, origin: "Background", level: null, entity})),
-			...feats.map(({feat, category}) => ({name: CharBuilderUtil.getEntityDisplayName(feat), keyName: feat.name, origin: category || this.constructor.CATEGORY_FEAT, level: null, entity: feat})),
+			...this.getFeats().map(({feat, category}) => ({name: CharBuilderUtil.getEntityDisplayName(feat), keyName: feat.name, origin: category || this.constructor.CATEGORY_FEAT, level: null, entity: feat, isFeat: true})),
 		];
 		const optProgMetas = metas.flatMap(meta => CharBuilderUtil.getOptionalFeatureProgressions(meta).map(prog => ({meta, prog})));
 		const featuresRemoved = st.featuresRemoved || {};
@@ -1315,10 +1315,35 @@ export class CharBuilderSummary {
 		]);
 		// endregion
 
+		// region Combat
+		// (Including those added on the character sheet, and not those removed there)
+		const feats = features.filter(f => f.isFeat).map(f => f.entity);
+		const featNamesLower = new Set(feats.map(feat => feat.name.toLowerCase()));
+
+		const hpPerLevelBonus = (st.hpPerLevelBonus || 0)
+			+ (featNamesLower.has("tough") ? 2 : 0)
+			+ this._getRaceHpPerLevel(race);
+		const hpMax = CharBuilderUtil.getMaxHp({classMetas: metas, conMod: mods.con, hpPerLevelBonus: 0, hpBonus: 0})
+			+ hpPerLevelBonus * totalLevel
+			+ this.constructor._getClassHpBonus(metas)
+			+ (featNamesLower.has("boon of fortitude") ? 40 : 0)
+			+ (st.hpBonus || 0);
+
+		const inventory = this.getInventory();
+		const itemsEquipped = inventory.entries.filter(it => it.item && it.isEquipped && it.quantity > 0).map(it => it.item);
+
+		// Initiative is a DEX check; the 2024 Alert feat adds proficiency to it, in place of e.g. Jack of All Trades
+		const alert = feats.find(feat => feat.name.toLowerCase() === "alert");
+		const isAlertPb = alert && alert.source !== Parser.SRC_PHB;
+		let initiativeBonus = mods.dex + (isAlertPb ? pb : getNonProfCheckBonus("dex", {isSkill: false})) + (st.initiativeBonus || 0);
+		if (alert && !isAlertPb) initiativeBonus += 5;
+
+		// endregion
+
 		// region Limited uses and effects (e.g. Rage)
 		const resources = CharBuilderResources.getResources({metas, features, mods, pb, usesSpent: st.usesSpent});
-		const effects = CharBuilderResources.getEffects({metas, features, mods, resources, effectsActive: st.effectsActive});
-		const effectsActive = effects.filter(eff => eff.isActive);
+		const effects = CharBuilderResources.getEffects({metas, features, mods, resources, itemsEquipped, effectsActive: isIgnoreEffects ? null : st.effectsActive});
+		const effectsActive = effects.filter(eff => eff.isActive && !eff.blockedBy);
 		const grantedUses = Object.values(
 			grantedSpells
 				.flatMap(gs => gs.spells)
@@ -1335,11 +1360,10 @@ export class CharBuilderSummary {
 		const monk = metaMonk ? {level: metaMonk.level, edition: metaMonk.cls.edition === "one" ? "one" : "classic"} : null;
 		const rage = effectsActive.find(eff => eff.damageBonusStr);
 		// Dueling: a melee weapon in one hand, and no other weapons
-		const weaponsEquipped = inventory.entries.filter(it => it.isEquipped && it.item && CharBuilderUtil.isWeapon(it.item)).map(it => it.item);
+		const weaponsEquipped = itemsEquipped.filter(it => CharBuilderUtil.isWeapon(it));
 		const isDueling = hasFightingStyle("Dueling") && weaponsEquipped.length === 1;
 		const isThrownWeaponFighting = hasFightingStyle("Thrown Weapon Fighting");
-		const attacks = inventoryItems
-			.filter(it => CharBuilderUtil.isWeapon(it))
+		const attacks = weaponsEquipped
 			.map(item => {
 				const propAbvs = CharBuilderUtil.getItemProperties(item);
 				const isDuelingWeapon = isDueling && weaponsEquipped[0] === item && !propAbvs.includes("2H");
@@ -1352,6 +1376,7 @@ export class CharBuilderSummary {
 					pb,
 					weaponProfs: profs.weaponsNorm,
 					monkEdition: monk?.edition,
+					isIntIfProficient: effectsActive.some(eff => eff.isWeaponsUseInt),
 					bonusToHitRanged: hasFightingStyle("Archery") ? 2 : 0,
 					fnGetBonusDamage: ({ability, isRanged, isVersatileLine}) => {
 						let out = 0;
@@ -1364,15 +1389,16 @@ export class CharBuilderSummary {
 				return {item, ...atk, notes};
 			});
 		const unarmedStrike = CharBuilderUtil.getUnarmedStrike({abilityMods: mods, pb, monk, bonusDamageStr: rage ? rage.damageBonusStr : 0});
+		unarmedStrike.notes = [monk ? "Martial Arts" : null, rage && unarmedStrike.ability === "str" ? `Rage (+${rage.damageBonusStr})` : null].filter(Boolean);
 		// endregion
 
 		// region Armor class
 		const isDefenseStyle = hasFightingStyle("Defense");
 		const acMeta = CharBuilderUtil.getArmorClass({
-			items: inventory.entries.filter(it => it.isEquipped).map(it => it.item).filter(Boolean),
+			items: itemsEquipped,
 			abilityMods: mods,
 			unarmoredDefenses: this._getUnarmoredDefenses({metas, race}),
-			bonus: (st.acBonus || 0) + this._getRaceAcBonus(race) + this.constructor._getEffectsAcBonus({effectsActive, inventory}),
+			bonus: (st.acBonus || 0) + this._getRaceAcBonus(race) + effectsActive.map(eff => eff.acBonus || 0).sum(),
 			bonusArmored: isDefenseStyle ? 1 : 0,
 			dexMaxMedium: featNamesLower.has("medium armor master") ? 3 : null,
 			isNoArmor: this._isRaceNoArmor(race),
@@ -1390,9 +1416,9 @@ export class CharBuilderSummary {
 		// endregion
 
 		// The 2014 Observant feat
-		const bonusPassive = feats.some(({feat}) => feat.name.toLowerCase() === "observant" && feat.source === Parser.SRC_PHB) ? 5 : 0;
+		const bonusPassive = feats.some(feat => feat.name.toLowerCase() === "observant" && feat.source === Parser.SRC_PHB) ? 5 : 0;
 
-		const size = st.size || race?.size?.[0] || null;
+		const size = (Parser.SIZE_ABV_TO_FULL[st.size] ? st.size : null) || race?.size?.[0] || null;
 
 		return {
 			name: st.name || "",
@@ -1449,7 +1475,6 @@ export class CharBuilderSummary {
 
 			proficiencies: profs,
 			features,
-			feats: feats.map(({feat}) => feat),
 			spellcasting,
 			grantedSpells,
 			slots,
@@ -1465,74 +1490,10 @@ export class CharBuilderSummary {
 			play: {
 				isInspired: !!st.isInspired,
 				exhaustion: Math.max(0, Math.min(6, Number(st.exhaustion) || 0)),
-				conditions: [...(st.conditions || [])],
+				conditions: (st.conditions || []).filter(it => Parser.CONDITIONS.includes(it)),
 				deathSaveSuccesses: Math.max(0, Math.min(3, Number(st.deathSaveSuccesses) || 0)),
 				deathSaveFailures: Math.max(0, Math.min(3, Number(st.deathSaveFailures) || 0)),
 			},
-		};
-	}
-
-	/**
-	 * Get a plain-JSON representation of the character, suitable for export.
-	 */
-	getExportableSummary () {
-		const s = this.getSummary();
-		const getRef = ent => ent ? {name: ent.name, source: ent.source} : null;
-		return {
-			name: s.name,
-			playerName: s.playerName,
-			alignment: s.alignment ? CharBuilderUtil.getAlignmentDisplay(s.alignment) : null,
-			experience: s.xp,
-			isDeceased: s.isDeceased,
-			level: s.totalLevel,
-			proficiencyBonus: s.pb,
-			classes: s.classes.map(({cls, sc, level}) => ({...getRef(cls), level, subclass: sc ? {name: sc.name, shortName: sc.shortName, source: sc.source} : null})),
-			race: getRef(s.race),
-			background: getRef(s.background),
-			size: s.size ? Parser.sizeAbvToFull(s.size) : null,
-			abilities: Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: s.abilities[ab].score})),
-			savingThrows: Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: {proficient: s.saves[ab].isProficient, bonus: s.saves[ab].bonus}})),
-			skills: Object.entries(s.skills).mergeMap(([sk, meta]) => ({[sk]: {proficient: meta.isProficient, expertise: meta.isExpertise, bonus: meta.bonus}})),
-			passivePerception: s.passivePerception,
-			hitPoints: s.hp.max,
-			hitDice: s.hp.hitDice,
-			armorClass: s.ac.ac,
-			initiative: s.initiative,
-			speed: s.speedWalk,
-			speedsOther: Object.fromEntries(s.speedsOther.map(({type, value}) => [type, value])),
-			darkvision: s.darkvision,
-			proficiencies: {
-				armor: s.proficiencies.armor.map(it => Renderer.stripTags(`${it}`)),
-				weapons: s.proficiencies.weapons.map(it => Renderer.stripTags(`${it}`)),
-				tools: [...s.proficiencies.tools, ...s.proficiencies.toolsText.map(it => Renderer.stripTags(it))],
-				languages: [...s.proficiencies.languages],
-			},
-			feats: s.feats.map(getRef),
-			features: s.features.map(f => ({name: f.name, origin: f.origin, level: f.level})),
-			spellcasting: s.spellcasting.map(sc => ({
-				class: sc.cls.name,
-				ability: sc.ability,
-				saveDc: sc.dc,
-				attackBonus: sc.attack,
-				spells: sc.spells.map(sp => ({
-					...getRef(sp),
-					level: sp.level,
-					...(sc.uidsPrepared && sp.level > 0 ? {prepared: sc.uidsPrepared.has(this._parent.constructor.getUid(sp))} : {}),
-				})),
-			})),
-			grantedSpells: s.grantedSpells.map(gs => ({
-				source: gs.label,
-				ability: gs.ability,
-				saveDc: gs.dc,
-				attackBonus: gs.attack,
-				spells: gs.spells.map(({sp, usage}) => ({...getRef(sp), level: sp.level, usage})),
-			})),
-			spellSlots: s.slots.slots,
-			pactMagic: s.slots.pact,
-			attacks: s.attacks.map(atk => ({name: atk.item.name, toHit: atk.toHit, damage: atk.damage, damageType: atk.damageType})),
-			equipment: s.inventory.entries.map(it => ({name: it.name, quantity: it.quantity, ...(it.item ? {source: it.item.source} : {}), ...(it.isHomebrew ? {weight: it.weight, valueCp: it.valueCp} : {})})),
-			currency: s.inventory.currency,
-			details: s.details,
 		};
 	}
 

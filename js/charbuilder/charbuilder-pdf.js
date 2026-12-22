@@ -6,29 +6,6 @@ import {CharBuilderFoundry, CharBuilderFoundryMaps} from "./charbuilder-foundry.
  * Note that some of the names in the 2014 sheet have trailing spaces.
  */
 class CharBuilderPdfMaps {
-	static SKILLS = [
-		"acrobatics",
-		"animal handling",
-		"arcana",
-		"athletics",
-		"deception",
-		"history",
-		"insight",
-		"intimidation",
-		"investigation",
-		"medicine",
-		"nature",
-		"perception",
-		"performance",
-		"persuasion",
-		"religion",
-		"sleight of hand",
-		"stealth",
-		"survival",
-	];
-
-	/* -------------------------------------------- */
-
 	// region 2014
 	static S14_ABILITIES = {
 		str: {score: "STR", mod: "STRmod", save: "ST Strength", cbSave: "Check Box 11"},
@@ -206,18 +183,6 @@ export class CharBuilderPdf {
 
 	static getSheetName (sheetType) { return this._SHEET_TO_META[sheetType].name; }
 
-	/** The sheet matching the character's rules edition. */
-	static getDefaultSheetType (ui) {
-		const ents = [...ui.getClassMetas().map(it => it.cls), ui.race, ui.background].filter(Boolean);
-		if (!ents.length) return this.SHEET_2024;
-		const cntModern = ents.filter(ent => this._isModernSource(ent.source)).length;
-		return cntModern >= ents.length / 2 ? this.SHEET_2024 : this.SHEET_2014;
-	}
-
-	static _isModernSource (source) {
-		return [Parser.SRC_XPHB, Parser.SRC_XDMG, Parser.SRC_XMM].includes(source);
-	}
-
 	/* -------------------------------------------- */
 
 	// region Library loading
@@ -295,6 +260,7 @@ export class CharBuilderPdf {
 
 	static _getEquipmentText (s) {
 		return s.inventory.entries
+			.filter(it => it.quantity > 0)
 			.map(it => `${it.quantity > 1 ? `${it.quantity}x ` : ""}${it.name}${it.isEquipped ? " (equipped)" : ""}`)
 			.join(", ");
 	}
@@ -370,7 +336,7 @@ export class CharBuilderPdf {
 	 * @return {{text: Object<string, string>, checks: Object<string, boolean>, warnings: string[]}}
 	 */
 	static getFieldValues (ui, sheetType) {
-		const s = ui.summary.getSummary();
+		const s = ui.summary.getSummary({isIgnoreEffects: true});
 		// Milestone characters have no XP to show
 		if (!ui.state.isXpLeveling) s.xp = 0;
 		return sheetType === this.SHEET_2014 ? this._getFieldValues2014(s) : this._getFieldValues2024(s);
@@ -706,7 +672,7 @@ export class CharBuilderPdf {
 
 	static async pDoExport (ui, sheetType) {
 		const {bytes, warnings} = await this.pGetFilledPdf(ui, sheetType);
-		const name = (ui.getCharacterName() || "character").replace(/[^-\w ]+/g, "").trim() || "character";
+		const name = CharBuilderUtil.getSafeFilename(ui.getCharacterName());
 		const blob = new Blob([bytes], {type: "application/pdf"});
 		this._doDownloadBlob(`${name} (${sheetType}).pdf`, blob);
 		return warnings;
@@ -779,7 +745,7 @@ export class CharBuilderPdf {
 		return {text, checks};
 	}
 
-	static getSheetType ({text, checks}) {
+	static getSheetType ({text}) {
 		if ("ClassLevel" in text && "Race " in text) return this.SHEET_2014;
 		if ("Text1" in text && "Text111" in text && "Text270" in text) return this.SHEET_2024;
 		return null;
@@ -821,7 +787,6 @@ export class CharBuilderPdf {
 			.filter(Boolean);
 	}
 
-	/** Parse an equipment line, e.g. "2x Dagger", "Dagger (2)", "Torch x10". */
 	/** e.g. "Daggers" -> "Dagger", where only the latter is an item. */
 	static _getSingularItemName (name, {itemNamesKnown}) {
 		if (!itemNamesKnown || itemNamesKnown.has(name.toLowerCase())) return name;
@@ -829,6 +794,7 @@ export class CharBuilderPdf {
 		return cand || name;
 	}
 
+	/** Parse an equipment line, e.g. "2x Dagger", "Dagger (2)", "Torch x10". */
 	static _getParsedItem (str, {itemNamesKnown = null} = {}) {
 		const name = str.replace(/\s*\((?:equipped|worn|attuned)\)\s*/ig, " ").trim();
 
@@ -843,6 +809,9 @@ export class CharBuilderPdf {
 
 		return {name, quantity: 1};
 	}
+
+	/** How a granted spell is cast, as noted on export, e.g. "Fey Touched, 1/day". */
+	static _RE_GRANTED_USAGE = /, (?:at will|ritual only|\d+\/(?:day|rest)|\d+ uses?|known|always prepared|innate)\b/i;
 
 	/** Convert the sheet's fields to a (minimal) Foundry dnd5e actor, so that the Foundry importer can be reused. */
 	static _getPseudoActor ({ui, text, checks, sheetType}) {
@@ -924,9 +893,11 @@ export class CharBuilderPdf {
 		// region Spells
 		const spellNames = is2014
 			? maps.S14_SPELL_LINES.flatMap((lines, lvl) => lines.map(line => ({name: text[line.field], level: lvl})))
-			: maps.S24_SPELL_ROWS.map(row => ({name: text[row.name], level: this._getNum(text[row.level])}));
+			: maps.S24_SPELL_ROWS.map(row => ({name: text[row.name], level: this._getNum(text[row.level]), notes: text[row.notes]}));
 		spellNames
 			.filter(it => it.name?.trim())
+			// (Those a species, feat, etc. grants aren't among the spells chosen for a class)
+			.filter(it => ![it.name, it.notes].some(str => this._RE_GRANTED_USAGE.test(str || "")))
 			.forEach(({name, level}) => addItem("spell", name.trim(), {level: level ?? 0, preparation: {mode: "prepared"}}));
 		// endregion
 
@@ -953,6 +924,7 @@ export class CharBuilderPdf {
 						temp: this._getNum(is2014 ? text["HPTemp"] : text["Text15"]),
 					},
 					death: {success: deathSuccess, failure: deathFailure},
+					inspiration: is2014 ? !!text["Inspiration"]?.trim() : !!checks["Check Box11"],
 				},
 				details: {
 					alignment: (is2014 ? text["Alignment"] : text["Text100"])?.trim() || "",
@@ -1035,46 +1007,15 @@ export class CharBuilderPdf {
 		const actor = this._getPseudoActor({ui, text, checks, sheetType});
 		const warnings = CharBuilderFoundry.doImportActor(ui, actor);
 
-		// region Sheet-specific extras
-		const is2014 = sheetType === this.SHEET_2014;
-		const toAssign = {
-			isInspired: is2014 ? !!`${text["Inspiration"] || ""}`.trim() : !!checks["Check Box11"],
-			deathSaveSuccesses: actor.system.attributes.death.success,
-			deathSaveFailures: actor.system.attributes.death.failure,
-		};
-		if (is2014) {
-			toAssign.playerName = text["PlayerName"] || "";
-			toAssign.allies = text["Allies"] || "";
-			// Kept at the end of the backstory, which also holds any other imported notes
-			if (text["Treasure"]) toAssign.backstory = [ui.state.backstory?.trim(), `Treasure: ${text["Treasure"]}`].filter(Boolean).join("\n\n");
+		if (sheetType === this.SHEET_2014) {
+			ui.proxyAssignSimple("state", {
+				playerName: text["PlayerName"] || "",
+				allies: text["Allies"] || "",
+				notes: text["Treasure"] ? `Treasure: ${text["Treasure"]}` : "",
+			});
 		}
 
-		const hp = actor.system.attributes.hp;
-		const hpMax = ui.summary.getSummary().hp.max;
-		if (hp.value != null && hp.value !== hpMax) toAssign.hpCurrent = Math.max(0, Math.min(hpMax, hp.value));
-		if (hp.temp) toAssign.hpTemp = hp.temp;
-		ui.proxyAssignSimple("state", toAssign);
-
-		// Saving throw proficiencies which the classes don't grant (e.g. from feats)
-		const summary = ui.summary.getSummary();
-		const saveOverrides = {};
-		Object.entries(actor.system.abilities).forEach(([ab, meta]) => {
-			if (!!meta.proficient !== summary.saves[ab].isProficient) saveOverrides[ab] = !!meta.proficient;
-		});
-		if (Object.keys(saveOverrides).length) ui.state.saveOverrides = saveOverrides;
-
-		// Skill proficiencies which could not be matched to a choice in the builder
-		const keyToSkill = CharBuilderFoundryMaps.getInverted(CharBuilderFoundryMaps.SKILL_TO_KEY);
-		const skillOverrides = {};
-		Object.entries(actor.system.skills).forEach(([key, {value}]) => {
-			const skill = keyToSkill[key];
-			if (!skill || !value || summary.skills[skill]?.isProficient) return;
-			skillOverrides[skill] = value;
-		});
-		if (Object.keys(skillOverrides).length) ui.state.skillOverrides = skillOverrides;
-		// endregion
-
-		return {sheetType, warnings};
+		return warnings;
 	}
 
 	// endregion

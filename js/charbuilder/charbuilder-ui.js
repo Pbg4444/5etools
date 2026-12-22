@@ -28,7 +28,6 @@ import {CharBuilderStepOverview} from "./charbuilder-step-overview.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
 
 export class CharBuilderUi extends BaseComponent {
-	/** Default to point buy, the most common method of generating ability scores. */
 	// The stat generator shows a "Mode" dropdown (as in Plutonium), whose first option is "Select..."
 	static _IX_STATGEN_TAB_DEFAULT = 0;
 
@@ -143,7 +142,6 @@ export class CharBuilderUi extends BaseComponent {
 	get background () { return this._statGenUi.background || null; }
 
 	addHookBase (prop, hook) { return this._addHookBase(prop, hook); }
-	removeHookBase (prop, hook) { return this._removeHookBase(prop, hook); }
 	proxyAssignSimple (hookProp, toObj, isOverwrite) { return this._proxyAssignSimple(hookProp, toObj, isOverwrite); }
 
 	/** Set a key within an object-valued state prop, triggering hooks. */

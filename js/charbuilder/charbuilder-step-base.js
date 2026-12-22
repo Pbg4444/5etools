@@ -157,18 +157,6 @@ export class CharBuilderStepBase {
 	}
 
 	/**
-	 * Build a searchable 5etools-style dropdown from a list of values.
-	 * @param opts
-	 * @param opts.values Values to choose from.
-	 * @param [opts.value] The current value.
-	 * @param [opts.fnDisplay] Function `(value, index) => string`.
-	 * @param [opts.isAllowNull] If "none" can be chosen.
-	 * @param [opts.nullDisplay] Display text for "none".
-	 * @param opts.fnChange Called with the chosen value (or `null`).
-	 * @param [opts.clazz] Additional classes for the dropdown.
-	 * @param [opts.isDisabled]
-	 */
-	/**
 	 * Build a 5etools searchable dropdown over a list of values.
 	 * @param values
 	 * @param [value] The currently-selected value.
@@ -373,27 +361,5 @@ export class CharBuilderStepBase {
 		document.addEventListener("focusin", doOpen, true);
 		document.addEventListener("pointerdown", doOpen, true);
 		document.addEventListener("input", doOpen, true);
-	}
-
-	/** Build a searchable dropdown (with the same signature as `getSelect`). */
-	static getSelect (opts) {
-		return this.getSelSearchable(opts);
-	}
-
-	/** Build a native `<select>` from a list of values. */
-	static getSelectNative ({values, fnDisplay, value, isAllowNull = true, nullDisplay = "\u2014", fnChange, clazz = ""}) {
-		const sel = veT`<select class="ve-form-control ve-input-xs ${clazz}"></select>`;
-		if (isAllowNull) veE({tag: "option", value: "-1", txt: nullDisplay}).vee.appendTo(sel);
-		values.forEach((v, i) => veE({tag: "option", value: `${i}`, txt: fnDisplay ? fnDisplay(v, i) : `${v}`}).vee.appendTo(sel));
-
-		const ixSel = values.indexOf(value);
-		sel.vee.val(`${~ixSel ? ixSel : isAllowNull ? -1 : 0}`);
-
-		sel.vee.onn("change", () => {
-			const ix = Number(sel.vee.val());
-			fnChange(~ix ? values[ix] : null);
-		});
-
-		return sel;
 	}
 }

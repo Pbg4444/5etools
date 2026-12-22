@@ -22,6 +22,9 @@ export class CharBuilderUtil {
 		return Parser.getAbilityModNumber(score || 0);
 	}
 
+	/** (Without the extension.) */
+	static getSafeFilename (name) { return (name || "").replace(/[^-\w ]+/g, "").trim() || "character"; }
+
 	static getSignedNumber (num) {
 		return num >= 0 ? `+${num}` : `${num}`;
 	}
@@ -353,16 +356,7 @@ export class CharBuilderUtil {
 	}
 
 	static getHitDiceSummary (classMetas) {
-		const byFaces = {};
-		(classMetas || []).forEach(({cls, level}) => {
-			const faces = this.getHitDieFaces(cls);
-			if (!faces) return;
-			byFaces[faces] = (byFaces[faces] || 0) + level;
-		});
-		return Object.entries(byFaces)
-			.sort(([a], [b]) => SortUtil.ascSort(Number(b), Number(a)))
-			.map(([faces, cnt]) => `${cnt}d${faces}`)
-			.join(" + ");
+		return this.getHitDicePools(classMetas).map(({faces, total}) => `${total}d${faces}`).join(" + ");
 	}
 
 	// endregion
@@ -838,16 +832,27 @@ export class CharBuilderUtil {
 		"loading": "LD",
 	};
 
-	/** Proficiencies such as a 2024 Rogue's "Martial weapons that have the Finesse or Light property". */
+	static _RX_PROF_BY_PROPERTY = /^(?:(?<type1>melee|ranged) )?(?<category>simple|martial) (?:(?<type2>melee|ranged) )?weapons(?: that (?<verb>have|don't have) the (?<props>.+?) propert(?:y|ies))?$/;
+
+	/**
+	 * Proficiencies such as a 2024 Rogue's "Martial weapons that have the Finesse or Light property", or a 2024
+	 *  Bladesinger's "Melee Martial weapons that don't have the Two-Handed or Heavy property".
+	 */
 	static _isProficientByProperty ({item, props, weaponProfs}) {
 		const category = (item.weaponCategory || "").toLowerCase();
 		if (!category) return false;
+		const type = this.getItemTypeAbv(item) === Parser.ITM_TYP_ABV__RANGED_WEAPON ? "ranged" : "melee";
+
 		return [...weaponProfs].some(prof => {
-			const m = /^(simple|martial) weapons (?:that have|with) the (.+?) propert(?:y|ies)$/.exec(prof);
-			if (!m || m[1] !== category) return false;
-			return m[2].split(/\s*(?:,|\bor\b)\s*/)
+			if (prof.startsWith("one-handed melee weapon")) return type === "melee" && !props.includes("2H");
+
+			const m = this._RX_PROF_BY_PROPERTY.exec(prof)?.groups;
+			if (!m || m.category !== category || (m.type1 || m.type2 || type) !== type) return false;
+			if (!m.props) return true;
+			const isAny = m.props.split(/\s*(?:,|\bor\b)\s*/)
 				.map(it => this._PROPERTY_NAME_TO_ABV[it.trim()])
 				.some(abv => abv && props.includes(abv));
+			return m.verb === "have" ? isAny : !isAny;
 		});
 	}
 
@@ -864,24 +869,25 @@ export class CharBuilderUtil {
 	 * @param pb Proficiency bonus.
 	 * @param weaponProfs Set of normalized weapon proficiency names (e.g. `"simple"`, `"martial"`, `"longsword"`).
 	 * @param [monkEdition] The edition of the character's Monk class, if any, whose Martial Arts allows DEX with Monk weapons.
+	 * @param [isIntIfProficient] If INT can be used with weapons the character is proficient with (a 2024 Bladesinger's Bladesong).
 	 * @param [bonusToHitRanged] Bonus to hit with ranged weapons, e.g. from the Archery fighting style.
 	 */
-	static getWeaponAttack ({item, abilityMods, pb, weaponProfs, monkEdition = null, bonusToHitRanged = 0, fnGetBonusDamage = null}) {
+	static getWeaponAttack ({item, abilityMods, pb, weaponProfs, monkEdition = null, isIntIfProficient = false, bonusToHitRanged = 0, fnGetBonusDamage = null}) {
 		const props = this.getItemProperties(item);
 		const isRanged = this.getItemTypeAbv(item) === Parser.ITM_TYP_ABV__RANGED_WEAPON;
 		const isDexAllowed = props.includes("F") || (monkEdition && this.isMonkWeapon(item, {edition: monkEdition}));
 
 		const strMod = abilityMods.str || 0;
 		const dexMod = abilityMods.dex || 0;
-		const abilityMod = isRanged ? dexMod : isDexAllowed ? Math.max(strMod, dexMod) : strMod;
-
 		const nameLower = (item.baseItem ? item.baseItem.split("|")[0] : item.name).toLowerCase();
 		const isProficient = weaponProfs.has(nameLower)
 			|| (item.weaponCategory && weaponProfs.has(item.weaponCategory.toLowerCase()))
 			|| weaponProfs.has(`${nameLower}s`)
 			|| this._isProficientByProperty({item, props, weaponProfs});
 
-		const ability = abilityMod === strMod && !isRanged ? "str" : "dex";
+		const intMod = isIntIfProficient && isProficient ? abilityMods.int || 0 : -Infinity;
+		const abilityMod = Math.max(isRanged ? -Infinity : strMod, isRanged || isDexAllowed ? dexMod : -Infinity, intMod);
+		const ability = abilityMod === strMod && !isRanged ? "str" : abilityMod === intMod ? "int" : "dex";
 
 		const bonusWeapon = Number(item.bonusWeapon) || 0;
 		const toHit = abilityMod + (isProficient ? pb : 0) + bonusWeapon + (Number(item.bonusWeaponAttack) || 0) + (isRanged ? bonusToHitRanged : 0);
@@ -911,14 +917,16 @@ export class CharBuilderUtil {
 	static getUnarmedStrike ({abilityMods, pb, monk = null, bonusDamageStr = 0}) {
 		const strMod = abilityMods.str || 0;
 		if (!monk) {
-			const dmg = Math.max(1, 1 + strMod + bonusDamageStr);
-			return {toHit: strMod + pb, abilityMod: strMod, damage: `${dmg}`, damageRoll: null};
+			const dmg = Math.max(0, 1 + strMod + bonusDamageStr);
+			return {toHit: strMod + pb, ability: "str", abilityMod: strMod, damage: `${dmg}`, damageRoll: null};
 		}
 		const abilityMod = Math.max(strMod, abilityMods.dex || 0);
-		const dmgBonus = abilityMod + (abilityMod === strMod ? bonusDamageStr : 0);
+		const ability = abilityMod === strMod ? "str" : "dex";
+		const dmgBonus = abilityMod + (ability === "str" ? bonusDamageStr : 0);
 		const die = `1d${this.getMartialArtsDie(monk)}`;
 		return {
 			toHit: abilityMod + pb,
+			ability,
 			abilityMod,
 			damage: this._getDamageText(die, dmgBonus),
 			damageRoll: this._getDamageText(die, dmgBonus, {isRoll: true}),
@@ -933,7 +941,7 @@ export class CharBuilderUtil {
 
 	/** @param alignment Packed alignment string, e.g. `"LG"`, `"N"`. */
 	static getAlignmentDisplay (alignment) {
-		if (!alignment) return "";
+		if (!alignment || alignment.length > 2) return "";
 		return Parser.alignmentListToFull(alignment.split("")).toTitleCase();
 	}
 

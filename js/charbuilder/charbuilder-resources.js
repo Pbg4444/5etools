@@ -84,7 +84,7 @@ export class CharBuilderResources {
 			}
 			case "Cleric": {
 				const max = isOne ? (fromTable(/^Channel Divinity$/i) ?? 0) : (level >= 18 ? 3 : level >= 6 ? 2 : level >= 2 ? 1 : 0);
-				add({name: "Channel Divinity", max, recharge: isOne ? this.RECHARGE_SHORT_ONE : this.RECHARGE_SHORT, rxFeature: /^channel divinity\b/i, rxText: /\bchannel divinity\b/i});
+				add({name: "Channel Divinity", max, maxBase: isOne ? 2 : 1, recharge: isOne ? this.RECHARGE_SHORT_ONE : this.RECHARGE_SHORT, rxFeature: /^channel divinity\b/i, rxText: /\bchannel divinity\b/i});
 				break;
 			}
 			case "Druid": {
@@ -107,7 +107,7 @@ export class CharBuilderResources {
 				add({name: "Lay on Hands", max: 5 * level, recharge: this.RECHARGE_LONG, rxFeature: /^lay on hands$/i, isPool: true});
 				if (!isOne) add({name: "Divine Sense", max: Math.max(1, 1 + mods.cha), recharge: this.RECHARGE_LONG, rxFeature: /^divine sense$/i});
 				const max = isOne ? (fromTable(/^Channel Divinity$/i) ?? 0) : (level >= 3 ? 1 : 0);
-				add({name: "Channel Divinity", max, recharge: isOne ? this.RECHARGE_SHORT_ONE : this.RECHARGE_SHORT, rxFeature: /^channel divinity\b/i, rxText: /\bchannel divinity\b/i});
+				add({name: "Channel Divinity", max, maxBase: isOne ? 2 : 1, recharge: isOne ? this.RECHARGE_SHORT_ONE : this.RECHARGE_SHORT, rxFeature: /^channel divinity\b/i, rxText: /\bchannel divinity\b/i});
 				break;
 			}
 			case "Ranger": {
@@ -134,6 +134,32 @@ export class CharBuilderResources {
 		}
 
 		const scName = sc?.name || "";
+		const getForLevel = (...levelsAndValues) => levelsAndValues.findLast(([lvl]) => level >= lvl)?.[1] ?? 0;
+		if (/^(?:psi warrior|soulknife)$/i.test(scName) && level >= 3) {
+			add({
+				name: "Psionic Energy Dice",
+				max: getForLevel([3, 4], [5, 6], [9, 8], [13, 10], [17, 12]),
+				recharge: isOne ? this.RECHARGE_SHORT_ONE : this.RECHARGE_LONG,
+				rxFeature: /^psionic power$/i,
+				rxText: /\bpsionic energy di(?:e|ce)\b/i,
+				die: `d${getForLevel([3, 6], [5, 8], [11, 10], [17, 12])}`,
+			});
+		}
+		if (cls.name === "Barbarian" && /\bzealot$/i.test(scName) && isOne && level >= 3) {
+			add({name: "Warrior of the Gods", max: getForLevel([3, 4], [6, 5], [12, 6], [17, 7]), recharge: this.RECHARGE_LONG, rxFeature: /^warrior of the gods$/i, die: "d12"});
+		}
+		if (cls.name === "Druid" && /\bdreams$/i.test(scName) && level >= 2) {
+			add({name: "Balm of the Summer Court", max: level, recharge: this.RECHARGE_LONG, rxFeature: /^balm of the summer court$/i, die: "d6"});
+		}
+		if (cls.name === "Warlock" && /\bcelestial\b/i.test(scName)) {
+			add({name: "Healing Light", max: 1 + level, recharge: this.RECHARGE_LONG, rxFeature: /^healing light$/i, die: "d6"});
+		}
+		if (cls.name === "Wizard" && /\bdivin(?:ation|er)$/i.test(scName) && level >= 2) {
+			add({name: "Portent", max: level >= 14 ? 3 : 2, recharge: this.RECHARGE_LONG, rxFeature: /^portent$/i, die: "d20"});
+		}
+		if (cls.name === "Wizard" && /\babjur(?:ation|er)$/i.test(scName) && level >= 2) {
+			add({name: "Arcane Ward", max: 2 * level + mods.int, recharge: this.RECHARGE_LONG, rxFeature: /^arcane ward$/i, isPool: true});
+		}
 		if (cls.name === "Fighter" && /^battle master$/i.test(scName) && level >= 3) {
 			add({
 				name: "Superiority Dice",
@@ -144,14 +170,25 @@ export class CharBuilderResources {
 				die: `d${level >= 18 ? 12 : level >= 10 ? 10 : 8}`,
 			});
 		}
-		if (cls.name === "Wizard" && /^bladesing/i.test(scName) && level >= 2) {
-			add({name: "Bladesong", max: pb, recharge: this.RECHARGE_LONG, rxFeature: /^bladesong$/i});
-		}
 
 		return out;
 	}
 
-	static _WORD_TO_NUM = {once: 1, twice: 2, one: 1, two: 2, three: 3, four: 4, five: 5};
+	static _WORD_TO_NUM = {once: 1, twice: 2, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10};
+	static _RE_NUM = "one|two|three|four|five|six|seven|eight|nine|ten|\\d+";
+
+	static _RE_REST = "(?:finish(?:es)?|completes?|takes?) (?:a|your next) (short or long rest|long or short rest|short rest or (?:a )?long rest|short rest|long rest)";
+	static _RX_REST = new RegExp(this._RE_REST, "i");
+	static _RX_REST_SHORT_ONE = /\bregain (?:one|1) [^.]*\bshort rest\b(?! or)[^.]*\blong rest\b/i;
+
+	/** What can't be used again, or can only be used again after a rest: "this feature", "it", "that trait", ... */
+	static _RE_USE_AGAIN = "(?:do (?:so|this)|(?:use|create|activate|summon) (?:it|(?:this|that|the|your)(?: (?!on\\b|against\\b|with\\b|to\\b)[\\w'-]+){1,3}))(?: in this way)? again";
+	static _RXS_USED_ONCE = [
+		new RegExp(`\\b(?:you|it) (?:can't|cannot|can not) ${this._RE_USE_AGAIN}(?: in this way)? (?:until|unless|before)\\b[^.]{0,120}?\\b(?:short|long|a) rest`, "i"),
+		new RegExp(`\\b(?:you|it) must [^.]{0,80}?${this._RE_REST}[^.]{0,60}? before (?:you|it) can ${this._RE_USE_AGAIN}\\b`, "i"),
+		new RegExp(`\\bto ${this._RE_USE_AGAIN}, (?:you|it) must ${this._RE_REST}`, "i"),
+		/\bonce you (?:use|do so|have used)\b[^.]{0,120}?\b(?:you can't|you can not|you cannot|you must finish)\b/i,
+	];
 
 	/**
 	 * Uses which a feature's own text gives, e.g. "a number of times equal to your Proficiency Bonus, and you regain all
@@ -160,39 +197,64 @@ export class CharBuilderResources {
 	 * @return {?{max: number, recharge: string}}
 	 */
 	static getUsesFromText (text, {mods, pb}) {
-		const mRecharge = /finish(?:es)? a (short or long rest|long rest|short rest)/i.exec(text);
-		if (!mRecharge) return null;
-		const recharge = /short/i.test(mRecharge[1]) ? this.RECHARGE_SHORT : this.RECHARGE_LONG;
+		if (!this._RX_REST.test(text)) return null;
+		const max = this._getMaxUsesFromText(text, {mods, pb});
+		if (max) return {max, recharge: this._getRechargeFromText(text)};
 
-		if (/(?:a number of times equal to|times equal to) (?:twice )?your proficiency bonus/i.test(text)) {
-			return {max: /times equal to twice your proficiency bonus/i.test(text) ? 2 * pb : pb, recharge};
-		}
-
-		const mAbil = /(?:a number of times|times) equal to (1 \+ |one plus )?your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier/i.exec(text);
-		if (mAbil) {
-			const mod = mods[mAbil[2].toLowerCase().slice(0, 3)] || 0;
-			return {max: Math.max(1, mod + (mAbil[1] ? 1 : 0)), recharge};
-		}
-
-		const mWord = /\byou can (?:use (?:this|it)(?: (?:feature|trait|benefit))?|do so) (once|twice|(?:one|two|three|four|five) times)\b/i.exec(text);
-		if (mWord) {
-			const n = this._WORD_TO_NUM[mWord[1].split(" ")[0].toLowerCase()];
-			if (n) return {max: n, recharge};
-		}
-
-		if (/\bonce you (?:use|do so|have used)\b[^.]{0,120}?\b(?:you can't|you can not|you cannot|you must finish)\b/i.test(text)) return {max: 1, recharge};
-
-		return null;
+		const mOnce = this._RXS_USED_ONCE
+			.map(rx => rx.exec(text))
+			// (Spells which can be cast without a slot are tracked in the Spells tab)
+			.find(m => m && !this._isAboutCasting(text, m));
+		if (!mOnce) return null;
+		// (The sentence which says so, rather than e.g. "When you finish a Short Rest, you can regain...")
+		const [sentence] = text.slice(mOnce.index).split(/(?<=\.)\s+/);
+		return {max: 1, recharge: this._getRechargeFromText(this._RX_REST.test(sentence) ? sentence : text)};
 	}
 
-	/** The resource key for a feature's own uses. */
-	static getFeatureResourceKey (f, entry) { return `feature__${f.key || f.name}__${(entry.name || "").toLowerCase()}`; }
+	static _getRechargeFromText (text) {
+		if (this._RX_REST_SHORT_ONE.test(text)) return this.RECHARGE_SHORT_ONE;
+		// The rest which gives the uses back, rather than e.g. "when you finish a Long Rest, choose..."
+		const sentences = text.split(/(?<=\.)\s+/).filter(it => this._RX_REST.test(it));
+		const sentence = sentences.find(it => /\b(?:again|regain|expended|spent)\b/i.test(it)) || sentences[0] || text;
+		return /short/i.test(this._RX_REST.exec(sentence)[1]) ? this.RECHARGE_SHORT : this.RECHARGE_LONG;
+	}
 
-	/** Features (and the named entries within them) which a resource is used by. */
-	static _isFeatureForResource (res, {name, text}) {
-		if (res.rxFeature?.test(name)) return true;
-		if (res.rxText?.test(text)) return true;
-		return false;
+	static _getMaxUsesFromText (text, {mods, pb}) {
+		const mPb = /(?:\btimes|\byou have a number of [\w' ]{1,30}?(?:points|dice|uses)) equal to (twice )?your proficiency bonus/i.exec(text);
+		if (mPb) return mPb[1] ? 2 * pb : pb;
+
+		const mAbil = /\btimes equal to (1 \+ |one plus )?your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier/i.exec(text);
+		if (mAbil) {
+			const mod = mods[mAbil[2].toLowerCase().slice(0, 3)] || 0;
+			return Math.max(1, mod + (mAbil[1] ? 1 : 0));
+		}
+
+		const mCount = new RegExp(`\\byou can (?:use (?:it|this(?: [\\w']+)?)|do so) (once|twice|(?:${this._RE_NUM}) times)\\b`, "i").exec(text)
+			// (e.g. "You have 3 luck points", "You gain one superiority die")
+			|| (/\bregains? (?:all|any|your)\b/i.test(text) && new RegExp(`\\byou (?:have|gain) (?:a pool of )?(${this._RE_NUM}) (?:(?!hit\\b|temporary\\b)[\\w']+ )?(?:uses|points?|di(?:e|ce)|d\\d+s)\\b`, "i").exec(text));
+		if (mCount) {
+			const word = mCount[1].split(" ")[0].toLowerCase();
+			return this._WORD_TO_NUM[word] ?? (Number(word) || 0);
+		}
+
+		return 0;
+	}
+
+	/** Whether "you can't do so again" (etc.) is about casting a spell. */
+	static _isAboutCasting (text, match) {
+		const sentences = text.slice(0, match.index + match[0].length).split(/(?<=\.)\s+/);
+		const sentence = sentences.at(-1);
+		if (/\bcast(?:s|ing)?\b[^.]*\b(?:spells?|this way|it|with this)\b/i.test(sentence)) return true;
+		// (e.g. "You can cast Bane once without a spell slot. You can't do so again until...")
+		return /^(?:(?:once|when|after) you do so, )?(?:you|it) (?:can't|must)\b[^.]*\bdo (?:so|this)\b/i.test(sentence) && /\bcast\b/i.test(sentences.at(-2) || "");
+	}
+
+	/** The resource key for a feature's own uses, or those of an entry within it. */
+	static getFeatureResourceKey (f, entry = {}) { return `feature__${f.key || f.name}__${(entry.name || "").toLowerCase()}`; }
+
+	/** Whether a feature (or a named entry within it) is what gives a class resource, e.g. "Rage". */
+	static _isFeatureOfResource (res, {name, ancestorNames}) {
+		return !!res.rxFeature && [name, ...ancestorNames].some(it => res.rxFeature.test(it));
 	}
 
 	/**
@@ -208,15 +270,17 @@ export class CharBuilderResources {
 	static getResources ({metas, features, mods, pb, usesSpent}) {
 		const out = [];
 
-		const classResources = metas.flatMap(meta => this._getClassResources({...meta, mods, pb})
-			.map(res => ({...res, key: `class__${meta.cls.name}__${res.name}`.toLowerCase(), origin: meta.cls.name})));
+		const classResources = this._getMergedChannelDivinity(
+			metas.flatMap(meta => this._getClassResources({...meta, mods, pb})
+				.map(res => ({...res, key: `class__${meta.cls.name}__${res.name}`.toLowerCase(), origin: meta.cls.name}))),
+		);
 		out.push(...classResources);
 
 		// Other features' own uses, e.g. a Dragonborn's Breath Weapon
 		const seen = new Set();
 		features.forEach(f => {
 			this.getFeatureEntries(f.entity, {name: f.name}).forEach(({entry, name, text, ancestorNames}) => {
-				if (classResources.some(res => this._isFeatureForResource(res, {name, text}) || ancestorNames.some(it => res.rxFeature?.test(it)))) return;
+				if (classResources.some(res => this._isFeatureOfResource(res, {name, ancestorNames}))) return;
 				const uses = this.getUsesFromText(text, {mods, pb});
 				if (!uses) return;
 				const key = this.getFeatureResourceKey(f, entry);
@@ -226,11 +290,45 @@ export class CharBuilderResources {
 			});
 		});
 
+		this._mutRechargeFromFeatures({resources: out, features});
+
 		return out.map(res => ({
 			...res,
 			die: res.die || null,
 			isPool: !!res.isPool,
 			spent: Math.max(0, Math.min(res.max, Number(usesSpent?.[res.key]) || 0)),
+		}));
+	}
+
+	/**
+	 * A Cleric/Paladin shares one Channel Divinity between the two: "getting the feature again doesn't give you an
+	 *  additional use of it. You gain additional uses only when you reach a class level that explicitly grants them".
+	 */
+	static _getMergedChannelDivinity (classResources) {
+		const [first, ...others] = classResources.filter(res => res.name === "Channel Divinity");
+		if (!others.length) return classResources;
+		const all = [first, ...others];
+		const merged = {
+			...first,
+			max: Math.max(...all.map(res => res.maxBase)) + all.map(res => res.max - res.maxBase).sum(),
+			origin: all.map(res => res.origin).join(" & "),
+		};
+		return classResources
+			.filter(res => !others.includes(res))
+			.map(res => res === first ? merged : res);
+	}
+
+	/** Features which improve how another's uses are regained, e.g. "You regain all expended uses of your Warding Flare when you finish a Short or Long Rest". */
+	static _mutRechargeFromFeatures ({resources, features}) {
+		features.forEach(f => this.getFeatureEntries(f.entity, {name: f.name}).forEach(({text}) => {
+			if (!/\bfinish a short\b/i.test(text)) return;
+			text.split(/(?<=\.)\s+/).forEach(sentence => {
+				const m = /\bregain (one|all|your) (?:of your )?(?:expended )?uses? of (?:your )?(.+)/i.exec(sentence);
+				if (!m || !/\bfinish a short\b/i.test(sentence)) return;
+				const res = resources.find(it => m[2].toLowerCase().startsWith(it.name.toLowerCase()));
+				if (!res || res.recharge === this.RECHARGE_SHORT) return;
+				res.recharge = m[1].toLowerCase() === "one" && res.max > 1 ? this.RECHARGE_SHORT_ONE : this.RECHARGE_SHORT;
+			});
 		}));
 	}
 
@@ -277,15 +375,21 @@ export class CharBuilderResources {
 	}
 
 	/**
-	 * The resources which a feature (or a named entry within it) uses; including those of the features it is within
-	 *  (e.g. a 2024 Cleric's Divine Spark, within Channel Divinity).
+	 * The resources which a feature (or a named entry within it) uses: its own uses, or else the class resources it
+	 *  spends; including those of the features it is within (e.g. a 2024 Cleric's Divine Spark, within Channel Divinity).
 	 */
 	static getResourcesForEntry (resources, {name, text, featureKey = null, ancestorNames = []}) {
-		return resources.filter(res => {
-			if (res.featureKey) return res.featureKey === featureKey;
-			return this._isFeatureForResource(res, {name, text})
-				|| ancestorNames.some(nameAncestor => res.rxFeature?.test(nameAncestor));
-		});
+		const own = resources.filter(res => res.featureKey && res.featureKey === featureKey);
+		if (own.length) return own;
+		return resources.filter(res => !res.featureKey && (this._isFeatureOfResource(res, {name, ancestorNames}) || res.rxText?.test(text)));
+	}
+
+	/** As above, for a feature as a whole, including the uses of entries within it (e.g. the Luck Points of the 2024 Lucky feat). */
+	static getResourcesForFeature (resources, f) {
+		const keyPrefix = this.getFeatureResourceKey(f);
+		const own = resources.filter(res => res.featureKey?.startsWith(keyPrefix));
+		if (own.length) return own;
+		return this.getResourcesForEntry(resources, {name: f.name, text: this._getOwnText(f.entity)});
 	}
 
 	// endregion
@@ -323,21 +427,31 @@ export class CharBuilderResources {
 
 	/**
 	 * Effects which can be switched on, e.g. Rage, and what they do.
-	 * @return {Array<{id, name, isActive, resourceKey: ?string, notes: string[], damageBonusStr?: number, acBonus?: number, speedBonus?: number, isSpeedZero?: boolean, resist?: string[]}>}
+	 * @return {Array<{id, name, isActive, blockedBy: ?string, resourceKey: ?string, notes: string[], damageBonusStr?: number, acBonus?: number, speedBonus?: number, isSpeedZero?: boolean, resist?: string[]}>} `blockedBy` is what
+	 *  stops it from doing anything, e.g. "heavy armor".
 	 */
-	static getEffects ({metas, features, mods, resources, effectsActive}) {
+	static getEffects ({metas, features, mods, resources, itemsEquipped, effectsActive}) {
 		const out = [];
-		const isActive = id => !!effectsActive?.[id];
-		const hasFeature = rx => features.some(f => rx.test(f.name));
+		// (Which may be within another, e.g. Bladesong within Bladesinging)
+		const hasFeature = rx => features.some(f => this.getFeatureEntries(f.entity, {name: f.name}).some(({name}) => rx.test(name)));
+		const add = eff => out.push({
+			isActive: !!effectsActive?.[eff.id],
+			blockedBy: null,
+			resourceKey: resources.find(res => res.name === eff.name)?.key || null,
+			...eff,
+		});
+
+		const armorTypes = itemsEquipped.filter(it => CharBuilderUtil.isArmor(it)).map(it => CharBuilderUtil.getItemTypeAbv(it));
+		const isShield = itemsEquipped.some(it => CharBuilderUtil.isShield(it));
+		const isHeavyArmor = armorTypes.includes(Parser.ITM_TYP_ABV__HEAVY_ARMOR);
 
 		const metaBarbarian = metas.find(({cls}) => cls.name === "Barbarian");
 		if (metaBarbarian && hasFeature(/^rage$/i)) {
 			const damage = this.getClassTableValue(metaBarbarian.cls, /^Rage Damage$/i, metaBarbarian.level) || 2;
-			out.push({
+			add({
 				id: this.EFFECT_RAGE,
 				name: "Rage",
-				isActive: isActive(this.EFFECT_RAGE),
-				resourceKey: resources.find(res => res.name === "Rage" && res.origin === "Barbarian")?.key || null,
+				blockedBy: isHeavyArmor ? "heavy armor" : null,
 				damageBonusStr: damage,
 				resist: ["bludgeoning", "piercing", "slashing"],
 				notes: [
@@ -352,29 +466,30 @@ export class CharBuilderResources {
 		const metaBladesinger = metas.find(({cls, sc}) => cls.name === "Wizard" && /^bladesing/i.test(sc?.name || ""));
 		if (metaBladesinger && hasFeature(/^bladesong$/i)) {
 			const acBonus = Math.max(1, mods.int || 0);
-			out.push({
+			// (The 2014 version allows light armor)
+			const isOne = metaBladesinger.sc.edition === "one";
+			const isArmorBlocking = armorTypes.some(it => isOne || it !== Parser.ITM_TYP_ABV__LIGHT_ARMOR);
+			add({
 				id: this.EFFECT_BLADESONG,
 				name: "Bladesong",
-				isActive: isActive(this.EFFECT_BLADESONG),
-				resourceKey: resources.find(res => res.name === "Bladesong")?.key || null,
+				blockedBy: isShield ? "a shield" : isArmorBlocking ? (isOne ? "armor" : "medium or heavy armor") : null,
 				acBonus,
-				isNoMediumHeavyOrShield: true,
+				isWeaponsUseInt: isOne,
 				speedBonus: 10,
 				notes: [
 					`+${acBonus} to AC (Intelligence modifier)`,
 					"+10 ft. walking speed",
 					"Advantage on Dexterity (Acrobatics) checks",
 					"Add your Intelligence modifier to Constitution saves to keep concentration",
+					...(isOne ? ["Use Intelligence for the attack and damage rolls of weapons you are proficient with"] : []),
 				],
 			});
 		}
 
 		if (hasFeature(/^shell defense$/i)) {
-			out.push({
+			add({
 				id: this.EFFECT_SHELL_DEFENSE,
 				name: "Shell Defense",
-				isActive: isActive(this.EFFECT_SHELL_DEFENSE),
-				resourceKey: null,
 				acBonus: 4,
 				isSpeedZero: true,
 				notes: [

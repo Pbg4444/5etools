@@ -126,7 +126,7 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 
 		const stats = [
 			{lbl: "Armor Class", val: s.ac.ac, title: acTitle},
-			{lbl: "Hit Points", val: s.hp.max || "\u2014", title: "Average hit points per level"},
+			{lbl: "Hit Points", val: s.hp.max || "\u2014"},
 			{lbl: "Hit Dice", val: s.hp.hitDice || "\u2014"},
 			{lbl: "Initiative", val: CharBuilderUtil.getSignedNumber(s.initiative)},
 			{lbl: "Speed", val: `${s.speedWalk} ft.`, title: s.speedText, sub: s.speedsOther.map(({type, value}) => `${type.toTitleCase()} ${value} ft.`).join(", ")},
@@ -292,10 +292,10 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 		const byOrigin = {};
 		s.features.forEach(f => (byOrigin[f.origin] ||= []).push(f));
 		Object.entries(byOrigin).forEach(([origin, features]) => {
-			veT`<div class="ve-bold ve-mt-1 ve-small ve-muted">${origin}</div>`.vee.appendTo(wrp);
+			veT`<div class="ve-bold ve-mt-1 ve-small ve-muted">${origin.qq()}</div>`.vee.appendTo(wrp);
 			features.forEach(f => {
 				CharBuilderStepBase.getCollapsible({
-					title: f.name,
+					title: f.name.qq(),
 					htmlMeta: f.level ? `Level ${f.level}` : "",
 					fnGetEntries: () => f.entity.entries || [],
 				}).vee.appendTo(wrp);

@@ -506,14 +506,18 @@ export class CharBuilderFoundry {
 	 * @return {object} A Foundry dnd5e actor, ready for "Import Data".
 	 */
 	static getActor (ui) {
-		const s = ui.summary.getSummary();
+		const s = ui.summary.getSummary({isIgnoreEffects: true});
 		const st = ui.state;
 		const maps = CharBuilderFoundryMaps;
 
 		const items = [];
 
 		// region Classes
+		const hitDiceSpent = Object.fromEntries(s.hp.hitDicePools.map(({faces, spent}) => [faces, spent]));
 		const classDocs = s.classes.map(({cls, sc, level}) => {
+			const faces = CharBuilderUtil.getHitDieFaces(cls);
+			const spent = Math.min(level, hitDiceSpent[faces] || 0);
+			hitDiceSpent[faces] -= spent;
 			const prog = CharBuilderUtil.getCasterProgression({cls, sc: null});
 			const doc = {
 				_id: this.getRandomId(),
@@ -524,9 +528,9 @@ export class CharBuilderFoundry {
 					source: this._getSourceMeta(cls),
 					identifier: this.getIdentifier(cls.name),
 					levels: level,
-					hitDice: `d${CharBuilderUtil.getHitDieFaces(cls)}`,
-					hitDiceUsed: 0,
-					hd: {denomination: `d${CharBuilderUtil.getHitDieFaces(cls)}`, spent: 0, additional: ""},
+					hitDice: `d${faces}`,
+					hitDiceUsed: spent,
+					hd: {denomination: `d${faces}`, spent, additional: ""},
 					spellcasting: {
 						progression: prog ? (maps.CASTER_PROGRESSION_TO_KEY[prog] || "none") : "none",
 						ability: cls.spellcastingAbility || "",
@@ -631,7 +635,7 @@ export class CharBuilderFoundry {
 			if (entry.item && entry.item === armorEquipped && !isArmorEquipped) isEquipped = isArmorEquipped = true;
 			else if (entry.item && entry.item === shieldEquipped && !isShieldEquipped) isEquipped = isShieldEquipped = true;
 			else if (entry.item && CharBuilderUtil.isWeapon(entry.item)) isEquipped = !!entry.isEquipped;
-			items.push(this._getItemDoc({item: entry.item, name: entry.name || "Item", quantity: entry.quantity || 1, isEquipped, sourceLabel: entry.isHomebrew ? null : entry.source, weight: entry.weight, valueCp: entry.valueCp}));
+			items.push(this._getItemDoc({item: entry.item, name: entry.name || "Item", quantity: entry.quantity ?? 1, isEquipped, sourceLabel: entry.isHomebrew ? null : entry.source, weight: entry.weight, valueCp: entry.valueCp}));
 		});
 		// endregion
 
@@ -862,7 +866,8 @@ export class CharBuilderFoundry {
 		const ref = this._getFlagRef(doc);
 		const name = this._getNormName(ref?.name || doc.name);
 		const cands = arr.filter(ent => {
-			const names = fnGetNames ? fnGetNames(ent) : [ent.name];
+			// (On PDFs, versions are named e.g. "Elf (High Elf Lineage)")
+			const names = [...(fnGetNames ? fnGetNames(ent) : [ent.name]), CharBuilderUtil.getEntityDisplayName(ent)];
 			return names.some(n => this._getNormName(n) === name);
 		});
 		return this._pickBest(cands, {isModern, sourceHint: ref?.source});
@@ -880,16 +885,103 @@ export class CharBuilderFoundry {
 	static _getSubclassNames (sc) { return [sc.name, sc.shortName].filter(Boolean); }
 
 	/**
-	 * Read a Foundry dnd5e actor. Characters exported from this page are restored exactly; others are mapped onto
-	 * the builder as closely as possible.
+	 * Apply a Foundry dnd5e actor to the builder, which should have been reset beforehand. A character exported from
+	 * this page is restored (with its hit points and so on as they are now); others are mapped onto the builder as
+	 * closely as possible.
 	 * @param ui The `CharBuilderUi`.
 	 * @param json Foundry actor JSON.
-	 * @return {{saved: ?object, warnings: string[]}} `saved`, if the actor was exported from this page.
+	 * @return {string[]} Warnings for anything which could not be imported.
 	 */
-	static getImportMeta (ui, json) {
-		const flagData = json?.flags?.[CharBuilderFoundryMaps.FLAG_SCOPE]?.data;
-		if (flagData?.builder) return {saved: flagData, warnings: []};
-		return {saved: null, warnings: []};
+	static doImport (ui, json) {
+		const saved = json.flags?.[CharBuilderFoundryMaps.FLAG_SCOPE]?.data;
+		if (!saved?.builder) return this.doImportActor(ui, json);
+
+		ui.setStateFrom(saved, true);
+		const warnings = this._getWarningsChangedSinceExport(ui, json);
+		this._doImportPlayState(ui, json);
+
+		const {currency} = ui.summary.getSummary().inventory;
+		const currencyNow = Object.fromEntries(Parser.COIN_ABVS.map(abv => [abv, this._getImportedNum(json.system?.currency?.[abv])]));
+		if (json.system?.currency && Parser.COIN_ABVS.some(abv => currencyNow[abv] !== (currency[abv] || 0))) ui.state.coinsOverride = currencyNow;
+		const xp = this._getImportedNum(json.system?.details?.xp?.value);
+		if (xp && xp !== ui.state.xp) ui.state.xp = xp;
+
+		return warnings;
+	}
+
+	static _TYPES_INVENTORY = ["weapon", "equipment", "consumable", "tool", "loot", "container", "backpack"];
+
+	/** What was changed in Foundry (e.g. levels or items gained), which the restored character lacks. */
+	static _getWarningsChangedSinceExport (ui, json) {
+		const getNames = (items, types) => items
+			.filter(it => types.includes(it.type) || (types.includes("feat") && it.type === "feat" && it.system?.type?.value === "feat"))
+			.map(it => {
+				if (it.type === "class") return `${it.name} (level ${it.system?.levels || 1})`;
+				const quantity = this._TYPES_INVENTORY.includes(it.type) ? it.system?.quantity ?? 1 : 1;
+				return quantity === 1 ? it.name : `${it.name} (${quantity})`;
+			});
+		const getMissing = (from, others) => {
+			const rest = [...others];
+			return from.filter(name => {
+				const ix = rest.indexOf(name);
+				if (~ix) rest.splice(ix, 1);
+				return !~ix;
+			});
+		};
+
+		const itemsExport = this.getActor(ui).items;
+		const itemsNow = json.items || [];
+		const types = ["class", "subclass", "feat", "spell", ...this._TYPES_INVENTORY];
+		const added = getMissing(getNames(itemsNow, types), getNames(itemsExport, types));
+		const removed = getMissing(getNames(itemsExport, this._TYPES_INVENTORY), getNames(itemsNow, this._TYPES_INVENTORY));
+		if (!added.length && !removed.length) return [];
+
+		return [`This character was changed in Foundry since it was exported from here. Its hit points, spell slots, and coins were updated, but make these changes yourself: ${[
+			added.length ? `added ${added.join(", ")}` : null,
+			removed.length ? `removed ${removed.join(", ")}` : null,
+		].filter(Boolean).join("; ")}.`];
+	}
+
+	static _getImportedNum (val, {max = Infinity} = {}) { return Math.max(0, Math.min(max, Math.round(Number(val)) || 0)); }
+
+	/** Hit points, spell slots, and so on. */
+	static _doImportPlayState (ui, json) {
+		const {attributes: attrs = {}, spells = {}} = json.system || {};
+		const {hp, slots} = ui.summary.getSummary({isIgnoreEffects: true});
+
+		const toAssign = {
+			hpTemp: this._getImportedNum(attrs.hp?.temp),
+			isInspired: !!attrs.inspiration,
+			exhaustion: this._getImportedNum(attrs.exhaustion, {max: 6}),
+			// (A deceased character is exported with three failures)
+			...(ui.state.isDeceased
+				? {}
+				: {
+					deathSaveSuccesses: this._getImportedNum(attrs.death?.success, {max: 3}),
+					deathSaveFailures: this._getImportedNum(attrs.death?.failure, {max: 3}),
+				}),
+		};
+
+		if (attrs.hp?.value != null) {
+			const current = this._getImportedNum(attrs.hp.value, {max: hp.max});
+			toAssign.hpCurrent = current === hp.max ? null : current;
+		}
+
+		// (Foundry keeps the slots which are left)
+		const getSpent = (total, meta) => total && meta?.value != null ? total - this._getImportedNum(meta.value, {max: total}) : 0;
+		const slotsSpent = slots.slots.map((total, ix) => getSpent(total, spells[`spell${ix + 1}`]));
+		toAssign.slotsSpent = slotsSpent.some(Boolean) ? slotsSpent : [];
+		toAssign.pactSlotsSpent = getSpent(slots.pact?.count, spells.pact);
+
+		const hitDiceSpent = {};
+		(json.items || []).filter(it => it.type === "class").forEach(({system}) => {
+			const faces = Number(`${system?.hd?.denomination || system?.hitDice || ""}`.replace(/^d/, ""));
+			const spent = this._getImportedNum(system?.hd?.spent ?? system?.hitDiceUsed);
+			if (faces && spent) hitDiceSpent[faces] = (hitDiceSpent[faces] || 0) + spent;
+		});
+		toAssign.hitDiceSpent = hitDiceSpent;
+
+		ui.proxyAssignSimple("state", toAssign);
 	}
 
 	/**
@@ -932,12 +1024,13 @@ export class CharBuilderFoundry {
 		let levelsRemaining = CharBuilderUtil.MAX_LEVEL;
 
 		classDocs.forEach(doc => {
+			if (levelsRemaining <= 0) return warnings.push(`Class "${doc.name}" was left out, as the character is already level ${CharBuilderUtil.MAX_LEVEL}.`);
+
 			const cls = this._findByName(ui.classes.filter(it => !it.isSidekick), doc, {isModern});
 			if (!cls) return warnings.push(`Class "${doc.name}" was not found.`);
 
 			const level = Math.max(1, Math.min(levelsRemaining, Number(doc.system?.levels) || 1));
 			levelsRemaining -= level;
-			if (level <= 0) return;
 
 			const identifier = doc.system?.identifier || this.getIdentifier(doc.name);
 			classIdentifierToCls[identifier] = cls;
@@ -979,15 +1072,20 @@ export class CharBuilderFoundry {
 
 		// region Inventory
 		const customItems = [];
+		const itemState = {};
 		items
-			.filter(it => ["weapon", "equipment", "consumable", "tool", "loot", "container", "backpack"].includes(it.type))
+			.filter(it => this._TYPES_INVENTORY.includes(it.type))
 			.forEach(doc => {
 				const item = this._findByName(ui.items, doc, {isModern});
-				const quantity = Math.max(1, Number(doc.system?.quantity) || 1);
-				if (item) return customItems.push({id: CryptUtil.uid(), uid: ui.constructor.getUid(item), quantity});
+				const quantity = doc.system?.quantity == null ? 1 : Math.max(0, Number(doc.system.quantity) || 0);
+				const id = CryptUtil.uid();
+				if (item) {
+					if (doc.system?.equipped === false) itemState[`custom__${id}`] = {isEquipped: false};
+					return customItems.push({id, uid: ui.constructor.getUid(item), quantity});
+				}
 				// Items not found (e.g. homebrew) are kept as custom items, with their weight and value
 				customItems.push({
-					id: CryptUtil.uid(),
+					id,
 					isHomebrew: true,
 					name: doc.name || "",
 					quantity,
@@ -998,7 +1096,6 @@ export class CharBuilderFoundry {
 		// endregion
 
 		const cur = sys.currency || {};
-		const notes = htmlToText(details.notes?.value || "");
 
 		ui.proxyAssignSimple("state", {
 			classes: classMetas,
@@ -1020,12 +1117,12 @@ export class CharBuilderFoundry {
 			hair: getStr(details.hair),
 			skin: getStr(details.skin),
 			faith: getStr(details.faith),
-			// Notes are kept at the end of the backstory
-			backstory: [htmlToText(details.biography?.value || ""), notes ? `Notes:\n${notes}` : ""].filter(Boolean).join("\n\n"),
-			notes: "",
+			backstory: htmlToText(details.biography?.value || ""),
+			notes: htmlToText(details.notes?.value || ""),
 			isDeceased: (Number(sys.attributes?.death?.failure) || 0) >= 3,
 			isSkipStartingEquipment: true,
 			customItems,
+			itemState,
 			coinCp: Number(cur.cp) || 0,
 			coinSp: Number(cur.sp) || 0,
 			coinEp: Number(cur.ep) || 0,
@@ -1088,9 +1185,16 @@ export class CharBuilderFoundry {
 		this._doFillProfChoices({ui, wanted: [...wantedSkills, ...wantedLanguages, ...wantedTools]});
 		ui.state.expertise = expertise;
 
+		// Set those which no choice (or class, etc.) gives as on the character sheet
 		const profsNow = ui.summary.getProficiencies();
-		const missingSkills = [...wantedSkills].filter(sk => !profsNow.skills.has(sk));
-		if (missingSkills.length) warnings.push(`Some skill proficiencies have no matching choice in the builder: ${missingSkills.map(it => it.toTitleCase()).join(", ")}.`);
+		const skillsOther = [...wantedSkills].filter(sk => !profsNow.skills.has(sk) || (expertise.includes(sk) && !profsNow.expertise.has(sk)));
+		ui.state.skillOverrides = Object.fromEntries(skillsOther.map(sk => [sk, expertise.includes(sk) ? 2 : 1]));
+		ui.state.saveOverrides = Object.fromEntries(
+			Parser.ABIL_ABVS
+				.filter(ab => Number(sys.abilities?.[ab]?.proficient) >= 1 && !profsNow.saves.has(ab))
+				.map(ab => [ab, true]),
+		);
+		if (skillsOther.length) warnings.push(`Some skill proficiencies have no matching choice in the builder, and were set on the character sheet instead: ${skillsOther.map(it => it.toTitleCase()).join(", ")}.`);
 		// endregion
 
 		// region Spells
@@ -1124,6 +1228,7 @@ export class CharBuilderFoundry {
 			const computed = ui.summary.getSummary().hp.max;
 			if (computed !== hpMax) ui.state.hpBonus = hpMax - computed;
 		}
+		this._doImportPlayState(ui, json);
 		// endregion
 
 		return warnings;

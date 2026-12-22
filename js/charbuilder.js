@@ -33,7 +33,6 @@ class CharBuilderPage {
 
 	constructor () {
 		this._ui = null;
-		this._isIgnoreHashChanges = false;
 
 		/** @type {{activeId: ?string, characters: Object<string, {id: string, name: string, lastModified: number, data: object}>}} */
 		this._store = {activeId: null, characters: {}};
@@ -172,14 +171,17 @@ class CharBuilderPage {
 
 	async _pDoSaveActive () {
 		const slot = this._getActiveSlot();
-		if (!slot) return;
+		// (While another character is being loaded, the builder no longer holds the active one)
+		if (!slot || this._isLoadingCharacter) return;
 		const changeId = this._changeId;
 		slot.data = this._ui.getSaveableState();
 		slot.name = this._ui.getCharacterName() || "Unnamed Character";
 		slot.stepIncomplete = this._ui.getFirstIncompleteStepId();
 		slot.lastModified = Date.now();
 		this._lastSavedAt = slot.lastModified;
-		this._store = await CharBuilderStore.pSetCharacter(slot, {isActive: true});
+		const store = await CharBuilderStore.pSetCharacter(slot, {isActive: true});
+		// (Another character may have been opened in the meantime)
+		this._store = {...store, activeId: this._store.activeId};
 		this._savedChangeId = Math.max(this._savedChangeId, changeId);
 		this._isAnySaved = true;
 		if (this._isHomeView()) this._render_home();
@@ -199,7 +201,7 @@ class CharBuilderPage {
 			this._doUpdatePageTitle();
 		}
 		// Deleted in another tab
-		if (!slot && this._view === this.constructor._VIEW_SHEET) return this._pDoShowHome();
+		if (!slot && !this._isHomeView()) return this._pDoShowHome();
 		if (this._isHomeView()) this._render_home();
 	}
 
@@ -330,18 +332,12 @@ class CharBuilderPage {
 		this._setHashFromView();
 	}
 
-	_setHash (hash, {isPush = false} = {}) {
-		this._isIgnoreHashChanges = true;
-		window.history[isPush ? "pushState" : "replaceState"]({}, document.title, `${location.origin}${location.pathname}#${hash}`);
-		this._isIgnoreHashChanges = false;
-	}
-
 	_setHashFromView () {
 		// A new view (unless it was opened by its URL) gets a history entry; changes within a view (e.g. the step) don't
 		const isPush = this._isViewChanged && !this._isRouting;
 		this._isViewChanged = false;
 		const hash = this._getHashFromView();
-		if (hash) this._setHash(hash, {isPush});
+		if (hash) window.history[isPush ? "pushState" : "replaceState"]({}, document.title, `${location.origin}${location.pathname}#${hash}`);
 	}
 
 	_getHashFromView () {
@@ -356,7 +352,6 @@ class CharBuilderPage {
 	}
 
 	async _pHandleHashChange () {
-		if (this._isIgnoreHashChanges) return;
 		this._isRouting = true;
 		try {
 			await this._pHandleHashChange_();
@@ -393,6 +388,7 @@ class CharBuilderPage {
 		if (stateEncoded?.trim()) {
 			try {
 				const saved = JSON.parse(decodeURIComponent(stateEncoded));
+				if (this._isUnsaved()) await this._pDoSaveActive();
 				await this._pDoCreateCharacter({data: saved});
 			} catch (e) {
 				JqueryUtil.doToast({type: "danger", content: `Failed to load character from URL!`});
@@ -667,6 +663,7 @@ class CharBuilderPage {
 			JqueryUtil.doToast({type: "danger", content: `Failed to read "${file.name}": ${e.message}`});
 			return;
 		}
+		if (json == null || typeof json !== "object") json = {};
 		delete json.fileType;
 		delete json.siteVersion;
 
@@ -686,10 +683,7 @@ class CharBuilderPage {
 		await this._pDoLoadCharacter({
 			isOpenWizard,
 			title: "Imported from PDF",
-			pFnApply: async () => {
-				const {warnings} = await CharBuilderPdf.pDoImport(this._ui, bytes);
-				return warnings;
-			},
+			pFnApply: () => CharBuilderPdf.pDoImport(this._ui, bytes),
 		});
 	}
 
@@ -706,14 +700,9 @@ class CharBuilderPage {
 		await this._pDoLoadCharacter({
 			isOpenWizard,
 			title: "Imported from Foundry VTT",
-			pFnApply: async () => {
-				if (!isFoundry) {
-					this._ui.setStateFrom(json, true);
-					return [];
-				}
-				const {saved} = CharBuilderFoundry.getImportMeta(this._ui, json);
-				if (!saved) return CharBuilderFoundry.doImportActor(this._ui, json);
-				this._ui.setStateFrom(saved, true);
+			pFnApply: () => {
+				if (isFoundry) return CharBuilderFoundry.doImport(this._ui, json);
+				this._ui.setStateFrom(json, true);
 				return [];
 			},
 		});
@@ -724,6 +713,8 @@ class CharBuilderPage {
 	 * @param pFnApply Applies the character to the (reset) builder, and returns any warnings.
 	 */
 	async _pDoLoadCharacter ({pFnApply, title, isOpenWizard}) {
+		if (this._isUnsaved()) await this._pDoSaveActive();
+
 		let warnings = [];
 		this._isLoadingCharacter = true;
 		try {
@@ -732,6 +723,9 @@ class CharBuilderPage {
 			this._ui.state.ixStep = 0;
 		} catch (e) {
 			JqueryUtil.doToast({type: "danger", content: `Failed to load character! ${e.message}`});
+			// Go back to the character which was open; otherwise, the next change would overwrite it with this half-loaded one
+			this._doSetUiState(this._getActiveSlot()?.data || null);
+			this._ui.doRenderActiveStep();
 			throw e;
 		} finally {
 			this._isLoadingCharacter = false;

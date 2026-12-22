@@ -1,5 +1,5 @@
 /**
- * Persistent storage for characters, shared between the Character Builder and Character Sheet pages.
+ * Persistent storage for characters.
  *
  * Each write re-reads the store and changes only the given character, so that several open pages (e.g. a sheet in one
  * tab and the builder in another) do not overwrite each other's characters.
@@ -34,41 +34,42 @@ export class CharBuilderStore {
 		await StorageUtil.pSetForPage(this._KEY, store, {page: this._PAGE});
 	}
 
-	static async pGetCharacter (id) {
-		const store = await this.pGet();
-		return store.characters[id] || null;
+	static _pUpdateLast = Promise.resolve();
+
+	/** Updates run one after another, so that none is lost to another which started before it finished. */
+	static _pUpdate (fnUpdate) {
+		const pUpdate = this._pUpdateLast.then(async () => {
+			const store = await this.pGet();
+			fnUpdate(store);
+			await this._pSet(store);
+			return store;
+		});
+		this._pUpdateLast = pUpdate.catch(() => {});
+		return pUpdate;
 	}
 
 	/** Create or update a character. */
-	static async pSetCharacter (slot, {isActive = false} = {}) {
-		const store = await this.pGet();
-		store.characters[slot.id] = slot;
-		if (isActive) store.activeId = slot.id;
-		await this._pSet(store);
-		return store;
+	static pSetCharacter (slot, {isActive = false} = {}) {
+		return this._pUpdate(store => {
+			store.characters[slot.id] = slot;
+			if (isActive) store.activeId = slot.id;
+		});
 	}
 
 	/** Update several characters at once, e.g. after working out something new about older saves. */
-	static async pUpdateCharacters (slots) {
-		const store = await this.pGet();
-		slots.forEach(slot => store.characters[slot.id] = slot);
-		await this._pSet(store);
-		return store;
+	static pUpdateCharacters (slots) {
+		return this._pUpdate(store => slots.forEach(slot => store.characters[slot.id] = slot));
 	}
 
-	static async pDeleteCharacter (id) {
-		const store = await this.pGet();
-		delete store.characters[id];
-		if (store.activeId === id) store.activeId = null;
-		await this._pSet(store);
-		return store;
+	static pDeleteCharacter (id) {
+		return this._pUpdate(store => {
+			delete store.characters[id];
+			if (store.activeId === id) store.activeId = null;
+		});
 	}
 
-	static async pSetActiveId (id) {
-		const store = await this.pGet();
-		store.activeId = id;
-		await this._pSet(store);
-		return store;
+	static pSetActiveId (id) {
+		return this._pUpdate(store => store.activeId = id);
 	}
 
 	static getNewSlot ({name = "New Character", data = null, meta = null} = {}) {

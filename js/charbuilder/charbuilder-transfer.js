@@ -1,5 +1,6 @@
 import {CharBuilderFoundry} from "./charbuilder-foundry.js";
 import {CharBuilderPdf} from "./charbuilder-pdf.js";
+import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderStore} from "./charbuilder-store.js";
 import {CHARBUILDER_FILE_TYPE, CHARBUILDER_STEP_OVERVIEW} from "./charbuilder-consts.js";
 
@@ -31,16 +32,10 @@ export class CharBuilderTransfer {
 		{kind: this.IMPORT_PDF, name: "PDF (Official Sheet)", icon: "fas fa-file-pdf", title: "A filled-in official character sheet (2014 or 2024)"},
 	];
 
-	static getSafeFilename (name) {
-		return (name || "character").replace(/[^a-z0-9-_ ]/gi, "").trim() || "character";
-	}
-
-	/* -------------------------------------------- */
-
 	// region Export
 
 	static async pDoExport (ui, kind) {
-		const name = this.getSafeFilename(ui.getCharacterName());
+		const name = CharBuilderUtil.getSafeFilename(ui.getCharacterName());
 		switch (kind) {
 			case this.EXPORT_FOUNDRY: {
 				try {
