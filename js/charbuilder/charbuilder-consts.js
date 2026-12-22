@@ -18,12 +18,6 @@ export const CHARBUILDER_STEPS = [
 	{id: CHARBUILDER_STEP_OVERVIEW, name: "Overview", icon: "fa-scroll"},
 ];
 
-/** Legacy step IDs, for old links. */
-export const CHARBUILDER_STEP_ALIASES = {
-	sheet: CHARBUILDER_STEP_OVERVIEW,
-	proficiencies: CHARBUILDER_STEP_CLASS,
-};
-
 /** Steps which are only shown for existing characters if "Force Edit" is enabled. */
 export const CHARBUILDER_STEPS_FORCE_EDIT_ONLY = [CHARBUILDER_STEP_SPECIES, CHARBUILDER_STEP_BACKGROUND, CHARBUILDER_STEP_EQUIPMENT];
 
@@ -31,5 +25,4 @@ export const CHARBUILDER_STATUS_COMPLETE = "complete";
 export const CHARBUILDER_STATUS_INCOMPLETE = "incomplete";
 export const CHARBUILDER_STATUS_NONE = "none";
 
-export const CHARBUILDER_SAVE_VERSION = 1;
 export const CHARBUILDER_FILE_TYPE = "charbuilder";

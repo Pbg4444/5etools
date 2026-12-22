@@ -25,7 +25,7 @@ export class CharBuilderTransfer {
 
 	static _IMPORT_META = [
 		{kind: this.IMPORT_FOUNDRY, name: "Foundry VTT", icon: "fas fa-dice-d20", title: "A Foundry VTT (dnd5e system) actor. In Foundry, right-click an actor in the Actors sidebar and choose \"Export Data\" to get the file."},
-		{kind: this.IMPORT_5ETOOLS, name: "5etools File", icon: "fas fa-file-code", title: "A Character Builder (or Stat Generator) file"},
+		{kind: this.IMPORT_5ETOOLS, name: "5etools File", icon: "fas fa-file-code", title: "A Character Builder file"},
 		{kind: this.IMPORT_PDF, name: "PDF (Official Sheet)", icon: "fas fa-file-pdf", title: "A filled-in official character sheet (2014 or 2024)"},
 	];
 

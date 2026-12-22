@@ -19,28 +19,34 @@ export class CharBuilderSavedState {
 
 	/* -------------------------------------------- */
 
+	static _getOfDefaultType (val, valDefault) {
+		if (val === undefined) return valDefault;
+		if (valDefault == null) return val;
+		if (valDefault instanceof Array) return val instanceof Array ? val : valDefault;
+		if (typeof valDefault === "object") return this._isObject(val) ? val : valDefault;
+		if (val === null) return val;
+		if (typeof valDefault === "number") return this._getNumber(val, valDefault);
+		if (typeof valDefault === "string") return typeof val === "object" ? valDefault : `${val}`;
+		return val;
+	}
+
 	/** Convert values to the types of their defaults, or replace them with their defaults. */
 	static getOfDefaultTypes (state, defaults) {
-		const out = {...state};
-		Object.entries(defaults).forEach(([k, valDefault]) => {
-			const val = out[k];
-			if (val == null || valDefault == null) return;
-			if (typeof valDefault === "number") out[k] = this._getNumber(val, valDefault);
-			else if (typeof valDefault === "string") out[k] = typeof val === "object" ? valDefault : `${val}`;
-			else if (valDefault instanceof Array && !(val instanceof Array)) out[k] = valDefault;
-			else if (this._isObject(valDefault) && !this._isObject(val)) out[k] = valDefault;
-		});
+		const out = this._isObject(state) ? {...state} : {};
+		Object.entries(defaults).forEach(([k, valDefault]) => out[k] = this._getOfDefaultType(out[k], valDefault));
 		return out;
 	}
 
+	/** Includes every property in `defaults`, and no others. */
 	static getBuilderState (state, defaults) {
-		const out = this.getOfDefaultTypes(state, defaults);
-		["classes", "customItems", "featuresCustom", "counters"].filter(k => out[k]).forEach(k => out[k] = this._getObjects(out[k]));
-		["conditions", "wildShapeForms"].filter(k => out[k]).forEach(k => out[k] = this._getStrings(out[k]));
-		["usesSpent", "usesRestsLeft"].filter(k => out[k]).forEach(k => out[k] = this._getNumbers(out[k]));
-		if (out.concentrationDcs) out.concentrationDcs = out.concentrationDcs.map(it => this._getNumber(it)).filter(Boolean);
-		if (out.companions) out.companions = this._getObjects(out.companions).filter(it => typeof it.uid === "string");
-		if (out.wildShape) out.wildShape = this._getForm(out.wildShape);
+		const typed = this.getOfDefaultTypes(state, defaults);
+		const out = Object.fromEntries(Object.keys(defaults).map(k => [k, typed[k]]));
+		["classes", "customItems", "featuresCustom", "counters"].forEach(k => out[k] = this._getObjects(out[k]));
+		["conditions", "wildShapeForms"].forEach(k => out[k] = this._getStrings(out[k]));
+		["usesSpent", "usesRestsLeft"].forEach(k => out[k] = this._getNumbers(out[k]));
+		out.concentrationDcs = out.concentrationDcs.map(it => this._getNumber(it)).filter(Boolean);
+		out.companions = this._getObjects(out.companions).filter(it => typeof it.uid === "string");
+		out.wildShape = this._getForm(out.wildShape);
 		return out;
 	}
 

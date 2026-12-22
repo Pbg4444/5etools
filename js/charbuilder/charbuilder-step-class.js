@@ -64,7 +64,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 
 	/** Levels for which HP was set before the character was opened. */
 	_getHpLevelLocked (metaRaw) {
-		const isInBaseline = this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === metaRaw.id && it.classHash));
+		const isInBaseline = this._parent.isLocked(({builder}) => builder.classes.some(it => it.id === metaRaw.id && it.classHash));
 		return isInBaseline ? this._parent.getMinClassLevel(metaRaw.id) : 0;
 	}
 
@@ -146,7 +146,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 	/* -------------------------------------------- */
 
 	render (wrp) {
-		const metasRaw = this._state.classes || [];
+		const metasRaw = this._state.classes;
 		const totalLevel = this._parent.getTotalLevel();
 
 		const wrpRows = veT`<div class="ve-flex-col"></div>`;
@@ -235,7 +235,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		}
 
 		// Prevent multiclassing into another edition of the same class
-		const namesOther = new Set((this._state.classes || []).filter((_, i) => i !== ix).map(it => this._parent.getClassByHash(it.classHash)?.name).filter(Boolean));
+		const namesOther = new Set(this._state.classes.filter((_, i) => i !== ix).map(it => this._parent.getClassByHash(it.classHash)?.name).filter(Boolean));
 
 		const doSetClass = ({cls: nxtCls, sc: nxtSc}) => {
 			if (namesOther.has(nxtCls?.name)) {
@@ -246,7 +246,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 			const scKey = nxtSc ? this._parent.constructor.getSubclassKey(nxtSc) : null;
 			const level = metaRaw?.level || 1;
 
-			if (!this._state.classes?.length) return this._setClasses([{id: CryptUtil.uid(), classHash, scKey, level}]);
+			if (!this._state.classes.length) return this._setClasses([{id: CryptUtil.uid(), classHash, scKey, level}]);
 
 			// Re-calculate HP if the hit die may have changed
 			const isNewClass = classHash !== metaRaw.classHash;
@@ -256,8 +256,8 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		};
 
 		// Lock previously-selected classes, unless the class is not loaded (e.g. homebrew)
-		const isRowLocked = !!metaRaw && !!cls && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === metaRaw.id && it.classHash));
-		const isScLocked = !!metaRaw && !!cls && this._parent.isLocked(({builder}) => (builder.classes || []).some(it => it.id === metaRaw.id && it.scKey));
+		const isRowLocked = !!metaRaw && !!cls && this._parent.isLocked(({builder}) => builder.classes.some(it => it.id === metaRaw.id && it.classHash));
+		const isScLocked = !!metaRaw && !!cls && this._parent.isLocked(({builder}) => builder.classes.some(it => it.id === metaRaw.id && it.scKey));
 		const subclasses = cls ? [...(cls.subclasses || [])].sort(CharBuilderStepBase.sortEntities.bind(CharBuilderStepBase)) : [];
 		const lvlSubclass = cls ? CharBuilderUtil.getSubclassLevel(cls) : null;
 		const isSubclassable = !!subclasses.length && lvlSubclass != null;
@@ -339,7 +339,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 				levelHad,
 				maxLevel,
 				fnSetLevel: level => {
-					if (!this._state.classes?.length || level === metaRaw?.level) return;
+					if (!this._state.classes.length || level === metaRaw?.level) return;
 					this._updateClassMeta(ix, {level});
 				},
 			})
@@ -388,7 +388,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 	 */
 	_render_getLevelTable ({cls, sc, level, minLevel, levelHad, maxLevel, fnSetLevel}) {
 		const byLevel = {};
-		const featuresOptional = this._state.featuresOptional || {};
+		const featuresOptional = this._state.featuresOptional;
 		CharBuilderUtil.getFeatures({cls, sc, level: CharBuilderUtil.MAX_LEVEL, isAllOptional: true})
 			.forEach(({level: lvl, entity, isOptional, keyOptional}) => {
 				const nameFeature = entity._displayName || entity.name;
@@ -435,7 +435,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		if (cls.proficiency?.length && ix === 0) parts.push(`<b>Saving Throws:</b> ${cls.proficiency.map(ab => Parser.attAbvToFull(ab)).join(", ")}`);
 		if (cls.spellcastingAbility) parts.push(`<b>Spellcasting:</b> ${Parser.attAbvToFull(cls.spellcastingAbility)}${cls.casterProgression ? ` (${Parser.spCasterProgressionToFull(cls.casterProgression)})` : ""}`);
 
-		if (ix > 0 || (this._state.classes?.length || 0) > 1) {
+		if (ix > 0 || this._state.classes.length > 1) {
 			const reqs = cls.multiclassing?.requirements;
 			if (reqs) {
 				const scores = this._parent.getAbilityScores();
@@ -519,7 +519,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 				count,
 				options,
 				picks,
-				fnIsLocked: uid => this._parent.isLocked(({builder}) => (builder.optFeatures?.[key] || []).includes(uid)),
+				fnIsLocked: uid => this._parent.isLocked(({builder}) => (builder.optFeatures[key] || []).includes(uid)),
 				fnSetPicks: doSetPicks,
 				btnFilter,
 			});
@@ -550,7 +550,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 				count,
 				options,
 				picks,
-				fnIsLocked: uid => this._parent.isLocked(({builder}) => (builder.featChoices?.[key] || []).includes(uid)),
+				fnIsLocked: uid => this._parent.isLocked(({builder}) => (builder.featChoices[key] || []).includes(uid)),
 				fnSetPicks: nxt => {
 					this._parent.setStateObjKey("featChoices", key, nxt);
 					this._parent.doRenderActiveStep();
@@ -580,7 +580,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 					return {uid: CharBuilderSummary.getFeatureOptionUid(ent), html, source: null};
 				}),
 				picks,
-				fnIsLocked: uid => this._parent.isLocked(({builder}) => (builder.featureOptions?.[key] || []).includes(uid)),
+				fnIsLocked: uid => this._parent.isLocked(({builder}) => (builder.featureOptions[key] || []).includes(uid)),
 				fnSetPicks: nxt => {
 					this._parent.setStateObjKey("featureOptions", key, nxt);
 					this._parent.doRenderActiveStep();
@@ -594,7 +594,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const optionals = CharBuilderUtil.getFeatures({...meta, isAllOptional: true}).filter(({isOptional}) => isOptional);
 		if (!optionals.length) return [];
 
-		const chosen = this._state.featuresOptional || {};
+		const chosen = this._state.featuresOptional;
 		const rows = optionals.map(({entity, keyOptional, level}) => {
 			const cb = veT`<input type="checkbox" class="ve-mr-2 ve-no-shrink">`;
 			cb.checked = !!chosen[keyOptional];

@@ -1309,7 +1309,7 @@ export class StatGenUi extends BaseComponent {
 
 		const handleEntity = ({propIxEntity, page, propData, propHash}) => {
 			const ent = out.state[propIxEntity] == null || !~this._state[propIxEntity] ? null : this[propData][out.state[propIxEntity]];
-			// The index may be out of range, e.g. for an old save
+			// The index may be out of range, e.g. for a malformed save
 			if (!ent) {
 				delete out.state[propIxEntity];
 				// Maintain saved entities which are not loaded, e.g. homebrew

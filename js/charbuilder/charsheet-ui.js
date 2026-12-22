@@ -101,7 +101,7 @@ export class CharSheetUi {
 	}
 
 	_setItemState (key, toAssign) {
-		const cur = this._state.itemState?.[key] || {};
+		const cur = this._state.itemState[key] || {};
 		const nxt = {...cur, ...toAssign};
 		Object.keys(nxt).filter(k => nxt[k] === undefined).forEach(k => delete nxt[k]);
 		this._ui.setStateObjKey("itemState", key, Object.keys(nxt).length ? nxt : undefined);
@@ -487,8 +487,8 @@ export class CharSheetUi {
 	}
 
 	_setResourceSpent (res, spent) {
-		const usesSpent = {...(this._state.usesSpent || {}), [res.key]: spent};
-		const usesRestsLeft = {...(this._state.usesRestsLeft || {})};
+		const usesSpent = {...this._state.usesSpent, [res.key]: spent};
+		const usesRestsLeft = {...this._state.usesRestsLeft};
 		if (spent <= 0) {
 			delete usesSpent[res.key];
 			delete usesRestsLeft[res.key];
@@ -1136,12 +1136,12 @@ export class CharSheetUi {
 	}
 
 	_getSpellGroupsVisible (s) {
-		const hidden = this._state.spellGroupsHidden || {};
+		const hidden = this._state.spellGroupsHidden;
 		return this.constructor._getSpellGroups(s).filter(grp => !hidden[grp.key]);
 	}
 
 	_render_getSpellGroupsVisibility (groupsAll) {
-		const hidden = this._state.spellGroupsHidden || {};
+		const hidden = this._state.spellGroupsHidden;
 		const rows = groupsAll.map(grp => {
 			const cb = veT`<input type="checkbox" class="ve-mr-2">`;
 			cb.checked = !hidden[grp.key];
@@ -1236,7 +1236,7 @@ export class CharSheetUi {
 				spent,
 				title: `${Parser.getOrdinalForm(ix + 1)}-level slot`,
 				fnSet: nxt => {
-					const arr = [...(this._state.slotsSpent || [])];
+					const arr = [...this._state.slotsSpent];
 					while (arr.length < 9) arr.push(0);
 					arr[ix] = nxt;
 					this._state.slotsSpent = arr;
@@ -1363,7 +1363,7 @@ export class CharSheetUi {
 
 		// E.g. "1/day"
 		if (useKey && usesMax) {
-			const spent = Math.max(0, Math.min(usesMax, Number(this._state.usesSpent?.[useKey]) || 0));
+			const spent = Math.max(0, Math.min(usesMax, Number(this._state.usesSpent[useKey]) || 0));
 			const pips = this._render_getUsePips({total: usesMax, spent, title: `${sp.name} (${usage})`, fnSet: nxt => this._setUsesSpent(useKey, nxt)});
 			eleEnd.append(pips);
 		}
@@ -1416,7 +1416,7 @@ export class CharSheetUi {
 				title: "Quantity",
 				fnChange: nxt => {
 					if (entry.customId) {
-						this._state.customItems = (this._state.customItems || []).map(it => it.id === entry.customId ? {...it, quantity: nxt} : it);
+						this._state.customItems = this._state.customItems.map(it => it.id === entry.customId ? {...it, quantity: nxt} : it);
 						this._setItemState(entry.key, {quantity: undefined});
 						return;
 					}
@@ -1427,7 +1427,7 @@ export class CharSheetUi {
 			const btnRemove = veT`<button class="ve-btn ve-btn-danger ve-btn-xxs" title="Remove"><span class="glyphicon glyphicon-trash"></span></button>`
 				.vee.onn("click", () => {
 					if (entry.customId) {
-						this._state.customItems = (this._state.customItems || []).filter(it => it.id !== entry.customId);
+						this._state.customItems = this._state.customItems.filter(it => it.id !== entry.customId);
 						this._setItemState(entry.key, {quantity: undefined, isEquipped: undefined});
 						return;
 					}
@@ -1499,13 +1499,13 @@ export class CharSheetUi {
 					.map(li => this._ui.items.find(it => it.name === li.name && it.source === li.values.sourceJson))
 					.filter(Boolean)
 					.map(it => ({id: CryptUtil.uid(), uid: this._ui.constructor.getUid(it), quantity: 1}));
-				this._state.customItems = [...(this._state.customItems || []), ...toAdd];
+				this._state.customItems = [...this._state.customItems, ...toAdd];
 			});
 
 		const btnAddCustom = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-ml-1 ve-print__hidden" title="Add an item of your own, with a name, weight, and value"><span class="glyphicon glyphicon-pencil ve-mr-1"></span>Add Custom</button>`
 			.vee.onn("click", () => {
 				const id = CryptUtil.uid();
-				this._state.customItems = [...(this._state.customItems || []), {id, isHomebrew: true, name: "", weight: 0, value: 0, quantity: 1}];
+				this._state.customItems = [...this._state.customItems, {id, isHomebrew: true, name: "", weight: 0, value: 0, quantity: 1}];
 				// Focus the name after the (debounced) re-render
 				setTimeout(() => this._wrpSheet?.querySelector(`.ve-charsheet__ipt-item-name[data-custom-id="${id}"]`)?.focus(), 100);
 			});
@@ -1562,7 +1562,7 @@ export class CharSheetUi {
 	static _getValueText (cp) { return Parser.itemValueToFullMultiCurrency({value: cp}, {isShortForm: true}); }
 
 	_setCustomItem (id, patch) {
-		this._state.customItems = (this._state.customItems || []).map(it => it.id === id ? {...it, ...patch} : it);
+		this._state.customItems = this._state.customItems.map(it => it.id === id ? {...it, ...patch} : it);
 	}
 
 	_getIptDecimal ({value, fnChange, title, suffix}) {
@@ -1668,21 +1668,21 @@ export class CharSheetUi {
 		this._isRenderPending = true;
 		if (f.customId) {
 			// Remove any spells chosen for the feat
-			const grantedSpells = {...(this._state.grantedSpells || {})};
+			const grantedSpells = {...this._state.grantedSpells};
 			delete grantedSpells[`feat__custom_${f.customId}`];
 			this._ui.proxyAssignSimple("state", {
-				featuresCustom: (this._state.featuresCustom || []).filter(it => it.id !== f.customId),
+				featuresCustom: this._state.featuresCustom.filter(it => it.id !== f.customId),
 				grantedSpells,
 			});
 			return;
 		}
-		this._state.featuresRemoved = {...(this._state.featuresRemoved || {}), [f.key]: true};
+		this._state.featuresRemoved = {...this._state.featuresRemoved, [f.key]: true};
 	}
 
 	_doAddCustomFeature (custom) {
 		this._isRenderPending = true;
 		const id = CryptUtil.uid();
-		this._state.featuresCustom = [...(this._state.featuresCustom || []), {id, ...custom}];
+		this._state.featuresCustom = [...this._state.featuresCustom, {id, ...custom}];
 		return id;
 	}
 
@@ -1879,7 +1879,7 @@ export class CharSheetUi {
 						// Regaining hit points resets death saving throws
 						const isRevived = sCur.hp.current === 0 && nxtCurrent > 0;
 						this._ui.proxyAssignSimple("state", {
-							hitDiceSpent: {...(this._state.hitDiceSpent || {}), [pool.faces]: poolCur.spent + 1},
+							hitDiceSpent: {...this._state.hitDiceSpent, [pool.faces]: poolCur.spent + 1},
 							hpCurrent: nxtCurrent >= sCur.hp.max ? null : nxtCurrent,
 							...(isRevived ? {deathSaveSuccesses: 0, deathSaveFailures: 0} : {}),
 						});

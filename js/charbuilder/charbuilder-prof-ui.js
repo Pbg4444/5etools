@@ -119,7 +119,7 @@ export class CharBuilderProfUi {
 		let selSet = null;
 		if (src.blocks.length > 1) {
 			selSet = CharBuilderStepBase.getSelSearchable({
-				isLocked: ui.isLocked(({builder}) => builder.profSetIxs?.[src.key] != null),
+				isLocked: ui.isLocked(({builder}) => builder.profSetIxs[src.key] != null),
 				values: src.blocks.map((_, i) => i),
 				value: ixSet,
 				isAllowNull: false,
@@ -154,7 +154,7 @@ export class CharBuilderProfUi {
 					};
 				}),
 				picks: picksCur,
-				fnIsLocked: val => ui.isLocked(({builder}) => (builder.profChoices?.[key] || []).includes(val)),
+				fnIsLocked: val => ui.isLocked(({builder}) => (builder.profChoices[key] || []).includes(val)),
 				fnSetPicks: nxt => {
 					ui.setStateObjKey("profChoices", key, nxt);
 					fnRerender();
@@ -221,15 +221,9 @@ export class CharBuilderProfUi {
 				isDisabled: takenElsewhere.has(sk),
 			})),
 			picks,
-			fnIsLocked: sk => ui.isLocked(({builder}) => {
-				if (builder.expertiseChoices?.[src.key]) return builder.expertiseChoices[src.key].includes(sk);
-				return (builder.expertise || []).includes(sk);
-			}),
+			fnIsLocked: sk => ui.isLocked(({builder}) => (builder.expertiseChoices[src.key] || []).includes(sk)),
 			fnSetPicks: nxt => {
-				// Pin the current picks of every source, to avoid these shifting on change
-				const nxtAll = MiscUtil.copyFast({...profs.expertiseBySource});
-				nxtAll[src.key] = nxt;
-				ui.state.expertiseChoices = nxtAll;
+				ui.setStateObjKey("expertiseChoices", src.key, nxt);
 				fnRerender();
 			},
 		});

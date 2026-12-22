@@ -39,7 +39,7 @@ export class CharSheetCreatures {
 	/** @return {?string} `null` if the tab should be hidden. */
 	getTabName ({s, isEdit}) {
 		const isWildShape = !!CharBuilderCreatures.getWildShapeMeta(s.classes);
-		const isCompanions = isEdit || !!this._state.companions?.length || !!this._getCompanionSources(s).length;
+		const isCompanions = isEdit || !!this._state.companions.length || !!this._getCompanionSources(s).length;
 		return isWildShape && isCompanions ? "Creatures" : isWildShape ? "Wild Shape" : isCompanions ? "Companions" : null;
 	}
 
@@ -68,8 +68,8 @@ export class CharSheetCreatures {
 	_doLoadMissing ({s}) {
 		if (this._isLoading) return;
 
-		const uids = [...this._state.wildShapeForms || [], this._state.wildShape?.uid].filter(uid => uid && CharBuilderCreatures.getLoaded(uid) === undefined);
-		const companions = (this._state.companions || []).filter(it => this._scaled[it.id]?.key !== this.constructor._getScaledKey(it, s));
+		const uids = [...this._state.wildShapeForms, this._state.wildShape?.uid].filter(uid => uid && CharBuilderCreatures.getLoaded(uid) === undefined);
+		const companions = this._state.companions.filter(it => this._scaled[it.id]?.key !== this.constructor._getScaledKey(it, s));
 		if (!uids.length && !companions.length) return;
 
 		this._isLoading = true;
@@ -158,7 +158,7 @@ export class CharSheetCreatures {
 	_render_getWildShape ({s, wsMeta}) {
 		const res = s.resources.find(it => it.name === "Wild Shape");
 		const {form} = s.play;
-		const uids = this._state.wildShapeForms || [];
+		const uids = this._state.wildShapeForms;
 
 		const speeds = [wsMeta.isSwim ? null : "swimming", wsMeta.isFly ? null : "flying"].filter(Boolean);
 		const ptsLimits = [
@@ -235,7 +235,7 @@ export class CharSheetCreatures {
 		const isTempHp = wsMeta.tempHp > s.hp.temp;
 		this._ui.proxyAssignSimple("state", {
 			wildShape: form,
-			...(res ? {usesSpent: {...(this._state.usesSpent || {}), [res.key]: res.spent + cost}} : {}),
+			...(res ? {usesSpent: {...this._state.usesSpent, [res.key]: res.spent + cost}} : {}),
 			// Temporary hit points do not stack
 			...(isTempHp ? {hpTemp: wsMeta.tempHp} : {}),
 		});
@@ -251,7 +251,7 @@ export class CharSheetCreatures {
 			});
 		}
 		const uidsNew = await this._pGetPicked(this._modalForms, {filterExpression: CharBuilderCreatures.getWildShapeFilterExpression(wsMeta)});
-		const uids = this._state.wildShapeForms || [];
+		const uids = this._state.wildShapeForms;
 		const toAdd = uidsNew.filter(uid => !uids.includes(uid));
 		if (toAdd.length) this._state.wildShapeForms = [...uids, ...toAdd];
 	}
@@ -292,7 +292,7 @@ export class CharSheetCreatures {
 	}
 
 	_render_getCompanions ({s}) {
-		const companions = this._state.companions || [];
+		const companions = this._state.companions;
 
 		const btnAdd = veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-print__hidden" title="Add a companion, e.g. a familiar or a summoned creature"><span class="glyphicon glyphicon-plus ve-mr-1"></span>Companion</button>`
 			.vee.onn("click", evt => {
@@ -315,7 +315,7 @@ export class CharSheetCreatures {
 
 	_doAdd (creatures) {
 		const toAdd = creatures.map(({uid, level}) => ({id: CryptUtil.uid(), uid, name: "", ...(level ? {level} : {})}));
-		this._state.companions = [...(this._state.companions || []), ...toAdd];
+		this._state.companions = [...this._state.companions, ...toAdd];
 	}
 
 	async _pAddOther () {

@@ -12,7 +12,6 @@ import {CharSheetUi} from "./charbuilder/charsheet-ui.js";
 import {
 	CHARBUILDER_STEPS,
 	CHARBUILDER_STEP_ABILITIES,
-	CHARBUILDER_STEP_ALIASES,
 	CHARBUILDER_STEP_CLASS,
 } from "./charbuilder/charbuilder-consts.js";
 
@@ -24,9 +23,6 @@ class CharBuilderPage {
 
 	static _PAGE_TITLE_SHEET = "Character Sheet";
 	static _PAGE_SUBTITLE_SHEET = "Play your character: track hit points, spells, and equipment, and level up.";
-
-	/** Legacy Stat Generator page hash modes. */
-	static _LEGACY_STATGEN_MODES = ["rolled", "array", "pointbuy", "manual"];
 
 	constructor () {
 		this._ui = null;
@@ -41,6 +37,7 @@ class CharBuilderPage {
 		this._isStoragePersistent = true;
 		this._isAnySaved = false;
 		this._lastSavedAt = 0;
+		this._pDoSaveActiveThrottled = null;
 
 		this._view = null;
 		/** If the next URL update should add a history entry. */
@@ -69,8 +66,11 @@ class CharBuilderPage {
 		this._history = new CharBuilderHistory({
 			fnGetState: () => this._ui.getSaveableState(),
 			fnSetState: state => {
-				this._ui.doResetAll();
-				this._ui.setStateFrom(state, true);
+				this._doWithoutSaving(() => {
+					this._ui.doResetAll();
+					this._ui.setStateFrom(state);
+				});
+				this._onChangeCharacter();
 				this._ui.doRenderActiveStep();
 				this._doUpdateWizardName();
 				this._sheet?.doRender();
@@ -79,7 +79,6 @@ class CharBuilderPage {
 		this._history.bindKeyboardShortcuts({fnIsActive: () => !this._isHomeView()});
 
 		this._store = await CharBuilderStore.pGet();
-		await this._pDoMigrateSlots();
 
 		const wrpMain = veEs(`#charbuilder-main`);
 		wrpMain.vee.empty();
@@ -117,14 +116,8 @@ class CharBuilderPage {
 			subtitle: document.getElementById("page__subtitle")?.textContent,
 		};
 
-		const pSaveThrottled = MiscUtil.throttle(this._pDoSaveActive.bind(this), 250);
-		this._ui.addHookAllCharacter(() => {
-			if (this._isLoadingCharacter) return;
-			if (!this._getActiveSlot()) return;
-			this._history.onChange();
-			this._changeId++;
-			pSaveThrottled();
-		});
+		this._pDoSaveActiveThrottled = MiscUtil.throttle(this._pDoSaveActive.bind(this), 250);
+		this._ui.addHookAllCharacter(() => this._onChangeCharacter());
 		this._isStoragePersistent = await CharBuilderUtil.pIsStoragePersistent();
 		if (this._isStoragePersistent) CharBuilderUtil.pRequestPersistentStorage().then(null);
 		CharBuilderUtil.bindLeaveGuard({fnIsUnsaved: () => this._isUnsaved(), pFnSave: () => this._pDoSaveActive()});
@@ -148,14 +141,28 @@ class CharBuilderPage {
 
 	// region Character state
 
-	_doSetUiState (data) {
+	_onChangeCharacter () {
+		if (this._isLoadingCharacter || !this._getActiveSlot()) return;
+		this._history.onChange();
+		this._changeId++;
+		this._pDoSaveActiveThrottled();
+	}
+
+	/** Make changes to the builder without saving in between, to avoid saving a partially-loaded character. */
+	_doWithoutSaving (fn) {
 		this._isLoadingCharacter = true;
 		try {
-			this._ui.doResetAll();
-			if (data) this._ui.setStateFrom(data, true);
+			fn();
 		} finally {
 			this._isLoadingCharacter = false;
 		}
+	}
+
+	_doSetUiState (data) {
+		this._doWithoutSaving(() => {
+			this._ui.doResetAll();
+			if (data) this._ui.setStateFrom(data);
+		});
 		// Lock existing choices
 		this._ui.setLockBaseline(data ? this._ui.getSaveableState() : null);
 		this._doUpdateBtnForceEdit();
@@ -201,29 +208,9 @@ class CharBuilderPage {
 		if (this._isHomeView()) this._render_home();
 	}
 
-	/** Add missing completion info to older saves. */
-	async _pDoMigrateSlots () {
-		const slots = Object.values(this._store.characters).filter(slot => slot.stepIncomplete === undefined && slot.data);
-		if (!slots.length) return;
-		slots.forEach(slot => {
-			this._doSetUiState(slot.data);
-			slot.stepIncomplete = this._ui.getFirstIncompleteStepId();
-		});
-		this._doSetUiState(null);
-		const {activeId} = this._store;
-		this._store = {...await CharBuilderStore.pUpdateCharacters(slots), activeId};
-	}
-
 	async _pDoCreateCharacter ({data = null, name = null} = {}) {
 		this._doSetUiState(data);
-		if (name) {
-			this._isLoadingCharacter = true;
-			try {
-				this._ui.state.name = name;
-			} finally {
-				this._isLoadingCharacter = false;
-			}
-		}
+		if (name) this._doWithoutSaving(() => this._ui.state.name = name);
 		this._history?.reset();
 		const slot = CharBuilderStore.getNewSlot({name: this._ui.getCharacterName() || "New Character", data: this._ui.getSaveableState()});
 		this._store.activeId = slot.id;
@@ -348,31 +335,32 @@ class CharBuilderPage {
 	async _pHandleHashChange_ () {
 		const hash = (window.location.hash.slice(1) || "").trim();
 		const [modeRaw, ...rest] = hash.split(HASH_PART_SEP);
-		const modeLower = decodeURIComponent(modeRaw || "").toLowerCase();
+		const mode = decodeURIComponent(modeRaw || "").toLowerCase();
 
 		// Saved character
-		if (modeLower === CharBuilderStore.HASH_SHEET || modeLower === CharBuilderStore.HASH_BUILD) {
+		if (mode === CharBuilderStore.HASH_SHEET || mode === CharBuilderStore.HASH_BUILD) {
 			const [idRaw, extra, extra2] = rest.map(it => decodeURIComponent(it).trim());
 			if (!idRaw || !await this._pDoActivateCharacter(idRaw)) {
 				JqueryUtil.doToast({type: "warning", content: `Character not found! It may have been deleted, or made in a different browser.`});
 				return this._pDoShowHome();
 			}
-			if (modeLower === CharBuilderStore.HASH_SHEET) return this._doShowSheet({isEdit: extra?.toLowerCase() === CharBuilderStore.HASH_EDIT});
+			if (mode === CharBuilderStore.HASH_SHEET) return this._doShowSheet({isEdit: extra?.toLowerCase() === CharBuilderStore.HASH_EDIT});
 			const stepId = CHARBUILDER_STEPS.find(it => it.id === extra)?.id;
 			return this._doShowWizard(stepId || CHARBUILDER_STEP_CLASS, {isStepOnly: !!stepId && extra2?.toLowerCase() === CharBuilderStore.HASH_STEP_ONLY});
 		}
 
-		const mode = CHARBUILDER_STEP_ALIASES[modeLower] || modeLower;
 		const stateEncoded = rest.join(HASH_PART_SEP);
 
-		const ixLegacyMode = this.constructor._LEGACY_STATGEN_MODES.indexOf(mode);
-		const isLegacy = !!~ixLegacyMode;
+		// Ability score modes, as linked to by e.g. the "Point Buy" rule
+		const ixStatgenTab = this._ui.statGenUi.MODES.indexOf(mode);
+		const isStatgenMode = !!~ixStatgenTab;
 		const isStep = CHARBUILDER_STEPS.some(it => it.id === mode);
 
-		// Shared link, or legacy Stat Generator link; load as a new character
+		// Shared link; load as a new character
 		if (stateEncoded?.trim()) {
 			try {
 				const saved = JSON.parse(decodeURIComponent(stateEncoded));
+				if (!saved?.builder) throw new Error(`Link did not contain a character!`);
 				if (this._isUnsaved()) await this._pDoSaveActive();
 				await this._pDoCreateCharacter({data: saved});
 			} catch (e) {
@@ -381,13 +369,14 @@ class CharBuilderPage {
 			}
 		}
 
-		if (!isLegacy && !isStep) return this._pDoShowHome();
+		if (!isStatgenMode && !isStep) return this._pDoShowHome();
 
 		if (!this._getActiveSlot()) await this._pDoCreateCharacter();
 
-		if (isLegacy) {
+		if (isStatgenMode) {
 			this._doShowWizard(CHARBUILDER_STEP_ABILITIES);
-			this._ui.statGenUi.ixActiveTab = ixLegacyMode;
+			// Avoid changing the scores of a character which already uses a mode
+			if (!this._ui.state.statgenIxTab) this._ui.statGenUi.ixActiveTab = ixStatgenTab;
 			return;
 		}
 		this._doShowWizard(mode);
@@ -668,10 +657,10 @@ class CharBuilderPage {
 		});
 	}
 
-	/** Load a Character Builder save, Stat Generator save, or Foundry VTT actor as a new character. */
+	/** Load a Character Builder save, or Foundry VTT actor, as a new character. */
 	async _pDoLoadJson (json, {isOpenWizard = true} = {}) {
 		const isFoundry = CharBuilderFoundry.isFoundryActor(json);
-		if (!isFoundry && !json.builder && !json.state) {
+		if (!isFoundry && !json.builder) {
 			JqueryUtil.doToast({type: "danger", content: `Unrecognised file! Expected a Character Builder save, a Foundry VTT (dnd5e) actor export, or an official character sheet PDF.`});
 			return;
 		}
@@ -681,7 +670,7 @@ class CharBuilderPage {
 			title: "Imported from Foundry VTT",
 			pFnApply: () => {
 				if (isFoundry) return CharBuilderFoundry.doImport(this._ui, json);
-				this._ui.setStateFrom(json, true);
+				this._ui.setStateFrom(json);
 				return [];
 			},
 		});

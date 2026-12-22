@@ -381,37 +381,11 @@ class _PageGeneratorCharbuilder extends PageGeneratorGeneric {
 		"filter-items.js",
 		"filter-classes.js",
 		"filter-optionalfeatures.js",
+		"filter-bestiary.js",
 	];
 
 	_scriptsModules = [
 		"charbuilder.js",
-	];
-}
-
-class _PageGeneratorCharsheet extends PageGeneratorGeneric {
-	_filename = "page/template-page-charsheet.hbs";
-	_page = UrlUtil.PG_CHARSHEET;
-
-	_pageTitle = "Character Sheet";
-	_navbarDescription = "Play your character: track hit points, spells, and equipment, and level up.";
-
-	_isFontAwesome = true;
-	_stylesheets = [
-		"charbuilder-bundle",
-	];
-
-	_scriptsUtilsAdditional = [
-		"filter-common.js",
-		"filter-races.js",
-		"filter-backgrounds.js",
-		"filter-feats.js",
-		"filter-items.js",
-		"filter-classes.js",
-		"filter-optionalfeatures.js",
-	];
-
-	_scriptsModules = [
-		"charsheet.js",
 	];
 }
 
@@ -453,5 +427,4 @@ export const PAGE_GENERATORS = 	[
 	new _PageGeneratorSearch(),
 	new _PageGeneratorStatgen(),
 	new _PageGeneratorCharbuilder(),
-	new _PageGeneratorCharsheet(),
 ];

@@ -5,6 +5,12 @@ import {CharBuilderUtil} from "../../js/charbuilder/charbuilder-util.js";
 
 const HOSTILE = `"><img src=x onerror="alert(1)">`;
 
+const DEFAULTS_BUILDER = {
+	...Object.fromEntries(["classes", "customItems", "featuresCustom", "counters", "conditions", "wildShapeForms", "concentrationDcs", "companions"].map(k => [k, []])),
+	...Object.fromEntries(["usesSpent", "usesRestsLeft"].map(k => [k, {}])),
+	wildShape: null,
+};
+
 describe("Character builder saved states", () => {
 	it("Should give properties the type of their default", () => {
 		const defaults = {num: 3, str: "", arr: [], obj: {}, any: null};
@@ -12,11 +18,17 @@ describe("Character builder saved states", () => {
 			.toEqual({num: 12, str: "5", arr: [1], obj: {a: 1}, any: "x"});
 		expect(CharBuilderSavedState.getOfDefaultTypes({num: HOSTILE, str: {}, arr: HOSTILE, obj: [], any: null}, defaults))
 			.toEqual({num: 3, str: "", arr: [], obj: {}, any: null});
-		expect(CharBuilderSavedState.getOfDefaultTypes({num: null}, defaults)).toEqual({num: null});
+		expect(CharBuilderSavedState.getOfDefaultTypes({num: null, arr: null, other: 1}, defaults))
+			.toEqual({num: null, str: "", arr: [], obj: {}, any: null, other: 1});
+		[undefined, null, HOSTILE, []].forEach(state => expect(CharBuilderSavedState.getOfDefaultTypes(state, defaults)).toEqual(defaults));
+	});
+
+	it("Should include only known properties", () => {
+		expect(CharBuilderSavedState.getBuilderState({counters: null, other: HOSTILE}, DEFAULTS_BUILDER)).toEqual(DEFAULTS_BUILDER);
+		expect(CharBuilderSavedState.getBuilderState(undefined, DEFAULTS_BUILDER)).toEqual(DEFAULTS_BUILDER);
 	});
 
 	it("Should check the contents of play state", () => {
-		const defaults = {counters: [], conditions: [], usesSpent: {}, concentrationDcs: [], companions: [], wildShape: null};
 		const out = CharBuilderSavedState.getBuilderState({
 			counters: [{id: "a"}, "b", null],
 			conditions: ["prone", 3],
@@ -24,8 +36,9 @@ describe("Character builder saved states", () => {
 			concentrationDcs: [12, HOSTILE],
 			companions: [{id: "a", uid: "owl|mm"}, {id: "b"}],
 			wildShape: HOSTILE,
-		}, defaults);
+		}, DEFAULTS_BUILDER);
 		expect(out).toEqual({
+			...DEFAULTS_BUILDER,
 			counters: [{id: "a"}],
 			conditions: ["prone"],
 			usesSpent: {rage: 2, other: 0},
@@ -50,7 +63,7 @@ describe("Character builder saved states", () => {
 			hpMax: 11,
 			hpCurrent: 5,
 		};
-		expect(CharBuilderSavedState.getBuilderState({wildShape}, {wildShape: null}).wildShape).toEqual(wildShape);
+		expect(CharBuilderSavedState.getBuilderState({wildShape}, DEFAULTS_BUILDER).wildShape).toEqual(wildShape);
 	});
 
 	it("Should make the user's own text safe to render", () => {

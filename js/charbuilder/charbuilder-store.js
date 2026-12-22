@@ -6,26 +6,9 @@ export class CharBuilderStore {
 	static _PAGE = "charbuilder.html";
 	static _KEY = "characters";
 
-	static _KEY_LEGACY_STATGEN = "state";
-	static _PAGE_LEGACY_STATGEN = "statgen.html";
-
-	/** @return {Promise<{activeId: ?string, characters: Object<string, {id: string, name: string, lastModified: number, data: object, meta?: object}>}>} */
+	/** @return {Promise<{activeId: ?string, characters: Object<string, {id: string, name: string, lastModified: number, data: object}>}>} */
 	static async pGet () {
-		const stored = await StorageUtil.pGetForPage(this._KEY, {page: this._PAGE});
-		if (stored?.characters) return stored;
-
-		const out = {activeId: null, characters: {}};
-
-		// Migrate state from the legacy Stat Generator page
-		const legacy = await StorageUtil.pGetForPage(this._KEY_LEGACY_STATGEN, {page: this._PAGE_LEGACY_STATGEN});
-		if (legacy?.state) {
-			const id = CryptUtil.uid();
-			out.activeId = id;
-			out.characters[id] = {id, name: "Imported from Stat Generator", lastModified: Date.now(), data: {statgen: legacy}};
-			await this._pSet(out);
-		}
-
-		return out;
+		return (await StorageUtil.pGetForPage(this._KEY, {page: this._PAGE})) || {activeId: null, characters: {}};
 	}
 
 	static async _pSet (store) {
@@ -53,10 +36,6 @@ export class CharBuilderStore {
 		});
 	}
 
-	static pUpdateCharacters (slots) {
-		return this._pUpdate(store => slots.forEach(slot => store.characters[slot.id] = slot));
-	}
-
 	static pDeleteCharacter (id) {
 		return this._pUpdate(store => {
 			delete store.characters[id];
@@ -69,7 +48,7 @@ export class CharBuilderStore {
 	}
 
 	static getNewSlot ({name = "New Character", data = null} = {}) {
-		return {id: CryptUtil.uid(), name, lastModified: Date.now(), data, meta: null};
+		return {id: CryptUtil.uid(), name, lastModified: Date.now(), data};
 	}
 
 	static getSortedCharacters (store) {

@@ -209,7 +209,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		const target = this.constructor._getSpellTarget(spellMeta);
 		const castingSumm = summ.spellcasting.find(it => it.cls === cls);
 
-		const selected = new Set(this._state.spells?.[key] || []);
+		const selected = new Set(this._state.spells[key] || []);
 
 		const spellsAvailable = this._parent.summary.getClassSpellList(cls, sc, {level: meta.level})
 			.filter(sp => sp.level <= spellMeta.maxSpellLevel);
@@ -289,7 +289,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			// Avoid locking existing picks, as spells may be swapped on level up
 			cb.checked = selected.has(uid);
 			cb.vee.onn("change", () => {
-				const cur = new Set(this._state.spells?.[key] || []);
+				const cur = new Set(this._state.spells[key] || []);
 				if (cb.checked && this._isAtMax({meta, target, sp})) {
 					cb.checked = false;
 					return;
@@ -298,7 +298,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 				else cur.delete(uid);
 				this._parent.setStateObjKey("spells", key, [...cur]);
 				// Unprepare spells removed from the spellbook
-				if (!cb.checked && isSpellbook && (this._state.spellsPrepared?.[key] || []).includes(uid)) {
+				if (!cb.checked && isSpellbook && (this._state.spellsPrepared[key] || []).includes(uid)) {
 					this._parent.setStateObjKey("spellsPrepared", key, this._state.spellsPrepared[key].filter(it => it !== uid));
 				}
 				hkCounts();

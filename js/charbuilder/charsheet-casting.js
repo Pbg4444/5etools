@@ -28,7 +28,7 @@ export class CharSheetCasting {
 		if (sp.level === 0) return [{name: "Cast", level: 0, remaining: null, patch: {}}];
 
 		const out = [];
-		const usesSpent = this._state.usesSpent || {};
+		const usesSpent = this._state.usesSpent;
 		const ritual = {name: "As a ritual (10 minutes longer)", level: sp.level, remaining: null, isRitual: true, patch: {}};
 
 		if (recharge === "will") return [{name: "At will", level: sp.level, remaining: null, patch: {}}];
@@ -114,7 +114,7 @@ export class CharSheetCasting {
 		const ids = CharBuilderEffects.getIdsForSpell(sp, {isCasterOnly: true});
 		if (ids.length) {
 			patch.effectsActive = {
-				...(patch.effectsActive || this._state.effectsActive || {}),
+				...(patch.effectsActive || this._state.effectsActive),
 				...Object.fromEntries(ids.map(id => [id, {level: way.level}])),
 			};
 		}
@@ -165,7 +165,7 @@ export class CharSheetCasting {
 		});
 		if (!res) return;
 		if (!isKept(res)) return this._effects.doEndConcentration();
-		this._state.concentrationDcs = (this._state.concentrationDcs || []).filter((_, i) => i !== ix);
+		this._state.concentrationDcs = this._state.concentrationDcs.filter((_, i) => i !== ix);
 	}
 
 	// endregion

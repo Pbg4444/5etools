@@ -15,7 +15,6 @@ import {
 	CHARBUILDER_STATUS_COMPLETE,
 	CHARBUILDER_STATUS_INCOMPLETE,
 	CHARBUILDER_STATUS_NONE,
-	CHARBUILDER_SAVE_VERSION,
 	CHARBUILDER_STEPS_FORCE_EDIT_ONLY,
 } from "./charbuilder-consts.js";
 import {CharBuilderStepClass} from "./charbuilder-step-class.js";
@@ -147,7 +146,7 @@ export class CharBuilderUi extends BaseComponent {
 
 	/** Set a key within an object-valued state prop, triggering hooks. */
 	setStateObjKey (prop, key, val) {
-		const nxt = {...(this._state[prop] || {})};
+		const nxt = {...this._state[prop]};
 		if (val === undefined) delete nxt[key];
 		else nxt[key] = val;
 		this._state[prop] = nxt;
@@ -220,7 +219,7 @@ export class CharBuilderUi extends BaseComponent {
 
 	/** @return {Array<{id: string, cls: object, sc: ?object, level: number, ix: number}>} */
 	getClassMetas () {
-		return (this._state.classes || [])
+		return this._state.classes
 			.map((meta, ix) => {
 				const cls = this.getClassByHash(meta.classHash);
 				if (!cls) return null;
@@ -236,7 +235,7 @@ export class CharBuilderUi extends BaseComponent {
 					// Chosen ability, e.g. for a Spellcaster Sidekick
 					spellcastingAbility: meta.spellcastingAbility || null,
 					// Optional class features are shared by all classes
-					featuresOptional: this._state.featuresOptional || {},
+					featuresOptional: this._state.featuresOptional,
 				};
 			})
 			.filter(Boolean);
@@ -260,14 +259,9 @@ export class CharBuilderUi extends BaseComponent {
 			})
 			.filter(Boolean);
 
-		// Species/background are saved as a hash, or, in older saves, as an index
-		const getEntity = ({arr, propHash, propIx, page}) => {
-			if (sg[propHash]) return arr.find(ent => UrlUtil.URL_TO_HASH_BUILDER[page](ent) === sg[propHash]) || null;
-			if (sg[propIx] != null) return arr[sg[propIx]] || null;
-			return null;
-		};
-		const race = getEntity({arr: this._races, propHash: "_pb_raceHash", propIx: "common_ixRace", page: UrlUtil.PG_RACES});
-		const background = getEntity({arr: this._backgrounds, propHash: "_pb_backgroundHash", propIx: "common_ixBackground", page: UrlUtil.PG_BACKGROUNDS});
+		const getEntity = ({arr, hash, page}) => hash ? arr.find(ent => UrlUtil.URL_TO_HASH_BUILDER[page](ent) === hash) : null;
+		const race = getEntity({arr: this._races, hash: sg._pb_raceHash, page: UrlUtil.PG_RACES});
+		const background = getEntity({arr: this._backgrounds, hash: sg._pb_backgroundHash, page: UrlUtil.PG_BACKGROUNDS});
 
 		return {
 			name: st.name?.trim() || null,
@@ -346,7 +340,7 @@ export class CharBuilderUi extends BaseComponent {
 	/** Levels which the character had when opened cannot be removed, unless "Force Edit" is enabled. */
 	getMinClassLevel (classId) {
 		if (this._isForceEdit || !this._lockBaseline || !classId) return 1;
-		const metaBaseline = (this._lockBaseline.builder?.state?.classes || []).find(it => it.id === classId && it.classHash);
+		const metaBaseline = this._lockBaseline.builder.state.classes.find(it => it.id === classId && it.classHash);
 		return Math.max(1, metaBaseline?.level || 1);
 	}
 
@@ -368,8 +362,8 @@ export class CharBuilderUi extends BaseComponent {
 	isLocked (fnIsSetInBaseline) {
 		if (this._isForceEdit || this._isLocksSuspended || !this._lockBaseline) return false;
 		return !!fnIsSetInBaseline({
-			builder: this._lockBaseline.builder?.state || {},
-			statgen: this._lockBaseline.statgen?.state || {},
+			builder: this._lockBaseline.builder.state,
+			statgen: this._lockBaseline.statgen.state,
 		});
 	}
 
@@ -557,16 +551,16 @@ export class CharBuilderUi extends BaseComponent {
 	}
 
 	static _STEP_TO_FN_IS_SET = {
-		[CHARBUILDER_STEP_SPECIES]: ({statgen}) => statgen._pb_raceHash != null || (statgen.common_ixRace != null && !!~statgen.common_ixRace),
-		[CHARBUILDER_STEP_BACKGROUND]: ({statgen}) => statgen._pb_backgroundHash != null || (statgen.common_ixBackground != null && !!~statgen.common_ixBackground),
+		[CHARBUILDER_STEP_SPECIES]: ({statgen}) => statgen._pb_raceHash != null,
+		[CHARBUILDER_STEP_BACKGROUND]: ({statgen}) => statgen._pb_backgroundHash != null,
 		// Ignore default starting equipment
 		[CHARBUILDER_STEP_EQUIPMENT]: ({builder}) => !!(
-			(builder.classes || []).length
+			builder.classes.length
 			|| builder.isSkipStartingEquipment
 			|| builder.isClassStartingGold
-			|| Object.keys(builder.equipChoices || {}).length
-			|| Object.keys(builder.equipTypeChoices || {}).length
-			|| (builder.customItems || []).length
+			|| Object.keys(builder.equipChoices).length
+			|| Object.keys(builder.equipTypeChoices).length
+			|| builder.customItems.length
 		),
 	};
 
@@ -669,56 +663,15 @@ export class CharBuilderUi extends BaseComponent {
 
 	getSaveableState () {
 		return {
-			version: CHARBUILDER_SAVE_VERSION,
 			builder: super.getSaveableState(),
 			statgen: this._statGenUi.getSaveableState(),
 		};
 	}
 
-	setStateFrom (saved, isOverwrite = false) {
-		if (!saved) return;
-
-		// Support legacy "statgen" saves, which contain only the stat generator state
-		if (saved.state && !saved.builder) {
-			this._setStatGenStateFrom(saved, isOverwrite);
-			// Legacy saves default to point buy
-			this._state.statgenIxTab = 3;
-			return;
-		}
-
-		if (saved.statgen) this._setStatGenStateFrom(saved.statgen, isOverwrite);
-		if (saved.builder) {
-			const cpy = MiscUtil.copyFast(saved.builder);
-			const stateDefault = this._getDefaultState();
-			Object.keys(cpy.state || {}).filter(k => !(k in stateDefault)).forEach(k => delete cpy.state[k]);
-			if (cpy.state) cpy.state = CharBuilderSavedState.getBuilderState(cpy.state, stateDefault);
-			// Migrate saves from before the "Select..." mode was added, which shifted the other modes
-			if (cpy.state && cpy.state.isStatgenModeSelect == null) {
-				cpy.state.statgenIxTab = (cpy.state.statgenIxTab ?? 2) + 1;
-				cpy.state.isStatgenModeSelect = true;
-			}
-			// Migrate saves from before XP leveling was opt-in
-			if (cpy.state && cpy.state.isXpLeveling == null && cpy.state.xp > 0) cpy.state.isXpLeveling = true;
-			// Migrate notes which were stored as part of the backstory
-			if (cpy.state && !cpy.state.notes?.trim() && typeof cpy.state.backstory === "string") {
-				const mNotes = /(?:^|\n\n)Notes:\n([\s\S]*)$/.exec(cpy.state.backstory);
-				if (mNotes) {
-					cpy.state.notes = mNotes[1];
-					cpy.state.backstory = cpy.state.backstory.slice(0, mNotes.index);
-				}
-			}
-			super.setStateFrom(cpy, isOverwrite);
-		}
-	}
-
-	_setStatGenStateFrom (saved, isOverwrite) {
-		if (!isOverwrite) return this._statGenUi.setStateFrom(saved, false);
-
-		// Back-fill missing props, as saved/linked states may be partial
-		const cpy = MiscUtil.copyFast(saved);
-		const stateDefault = this._statGenUi._getDefaultState();
-		cpy.state = {...stateDefault, ...CharBuilderSavedState.getOfDefaultTypes(cpy.state || {}, stateDefault)};
-		this._statGenUi.setStateFrom(cpy, true);
+	setStateFrom (saved) {
+		const {builder, statgen} = MiscUtil.copyFast(saved);
+		this._statGenUi.setStateFrom({state: CharBuilderSavedState.getOfDefaultTypes(statgen?.state, this._statGenUi._getDefaultState())}, true);
+		super.setStateFrom({state: CharBuilderSavedState.getBuilderState(builder?.state, this._getDefaultState())}, true);
 	}
 
 	doResetAll () {
@@ -755,7 +708,6 @@ export class CharBuilderUi extends BaseComponent {
 		return {
 			ixStep: 0,
 			statgenIxTab: CharBuilderUi._IX_STATGEN_TAB_DEFAULT,
-			isStatgenModeSelect: true,
 
 			// region Class
 			classes: [],
@@ -769,8 +721,6 @@ export class CharBuilderUi extends BaseComponent {
 			// region Proficiencies
 			profSetIxs: {},
 			profChoices: {},
-			/** Legacy; replaced by `expertiseChoices`. */
-			expertise: [],
 			/** Expertise by source, as `{[key]: [skill]}`. */
 			expertiseChoices: {},
 			// endregion

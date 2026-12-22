@@ -80,7 +80,7 @@ export class CharBuilderGrantedSpells {
 
 	static _getDisplayName (ent) { return CharBuilderUtil.getEntityDisplayName(ent); }
 
-	_getSaved (key) { return this._ui.state.grantedSpells?.[key] || {}; }
+	_getSaved (key) { return this._ui.state.grantedSpells[key] || {}; }
 
 	doUpdateSaved (key, toAssign) {
 		this._ui.setStateObjKey("grantedSpells", key, {...this._getSaved(key), ...toAssign});

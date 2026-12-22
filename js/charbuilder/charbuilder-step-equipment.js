@@ -31,7 +31,7 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 		}
 
 		// Lock starting equipment if it was chosen when the character was opened
-		const isStartingLocked = this._parent.isLocked(({builder}) => builder.isSkipStartingEquipment || builder.isClassStartingGold || Object.keys(builder.equipChoices || {}).length || Object.keys(builder.equipTypeChoices || {}).length);
+		const isStartingLocked = this._parent.isLocked(({builder}) => builder.isSkipStartingEquipment || builder.isClassStartingGold || Object.keys(builder.equipChoices).length || Object.keys(builder.equipTypeChoices).length);
 		CharBuilderStepBase.doApplyLock(stgSkipStarting, isStartingLocked);
 		CharBuilderStepBase.doApplyLock(wrpSources, isStartingLocked);
 
@@ -135,7 +135,7 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 	_render_getRef ({src, ixGroup, optKey, ixItem, ref, isActive}) {
 		const summary = this._parent.summary;
 		const typeKey = summary.getEquipTypeChoiceKey(src, ixGroup, optKey, ixItem);
-		const typeChoiceUid = this._state.equipTypeChoices?.[typeKey];
+		const typeChoiceUid = this._state.equipTypeChoices[typeKey];
 		const resolved = summary.resolveEquipmentRef(ref, {typeChoiceUid});
 
 		if (resolved.kind !== "equipmentType" || !isActive) return veT`<div>${resolved.html}</div>`;
@@ -158,7 +158,7 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 	}
 
 	_render_getCustomItems () {
-		const items = this._state.customItems || [];
+		const items = this._state.customItems;
 
 		const btnAdd = veT`<button class="ve-btn ve-btn-default ve-btn-xs"><span class="glyphicon glyphicon-plus"></span> Add Items</button>`
 			.vee.onn("click", async () => {

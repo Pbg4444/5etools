@@ -6,7 +6,7 @@ import {CharBuilderUtil} from "./charbuilder-util.js";
 /** Ability score increase, proficiency, and spell choices for feats added on the character sheet. */
 export class CharSheetFeatureChoices {
 	static _getMeta (ui, customId) {
-		const custom = (ui.state.featuresCustom || []).find(it => it.id === customId);
+		const custom = ui.state.featuresCustom.find(it => it.id === customId);
 		const feat = custom?.featUid ? ui.getFeatByUid(custom.featUid) : null;
 		if (!feat) return null;
 		return {

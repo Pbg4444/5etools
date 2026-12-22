@@ -12,7 +12,7 @@ export class CharBuilderGrantedSpellsUi {
 	 */
 	static getRows ({ui, src, resolved, pb, fnRerender}) {
 		const granted = ui.summary.grantedSpells;
-		const isLockedSaved = fn => ui.isLocked(({builder}) => fn(builder.grantedSpells?.[src.key] || {}));
+		const isLockedSaved = fn => ui.isLocked(({builder}) => fn(builder.grantedSpells[src.key] || {}));
 		const doUpdate = toAssign => {
 			granted.doUpdateSaved(src.key, toAssign);
 			fnRerender();

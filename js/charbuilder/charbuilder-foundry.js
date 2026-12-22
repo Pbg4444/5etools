@@ -2,7 +2,6 @@ import {UtilsFoundryItem} from "../foundry/foundry-utils.js";
 import {CharBuilderItemEffects} from "./charbuilder-item-effects.js";
 import {CharBuilderResources} from "./charbuilder-resources.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
-import {CHARBUILDER_SAVE_VERSION} from "./charbuilder-consts.js";
 
 /** Lookup tables between 5etools and the Foundry VTT "dnd5e" system. */
 export class CharBuilderFoundryMaps {
@@ -857,7 +856,7 @@ export class CharBuilderFoundry {
 			},
 			flags: {
 				dnd5e: s.isJackOfAllTrades ? {jackOfAllTrades: true} : {},
-				[maps.FLAG_SCOPE]: {version: CHARBUILDER_SAVE_VERSION, data: ui.getSaveableState()},
+				[maps.FLAG_SCOPE]: {data: ui.getSaveableState()},
 			},
 			_stats: {
 				systemId: "dnd5e",
@@ -968,7 +967,7 @@ export class CharBuilderFoundry {
 		const saved = json.flags?.[CharBuilderFoundryMaps.FLAG_SCOPE]?.data;
 		if (!saved?.builder) return this.doImportActor(ui, json);
 
-		ui.setStateFrom(saved, true);
+		ui.setStateFrom(saved);
 		const warnings = this._getWarningsChangedSinceExport(ui, json);
 		this._doImportPlayState(ui, json);
 		ui.proxyAssignSimple("state", this._getImportedUses(ui, json));
@@ -1018,8 +1017,8 @@ export class CharBuilderFoundry {
 	static _getImportedNum (val, {max = Infinity} = {}) { return Math.max(0, Math.min(max, Math.round(Number(val)) || 0)); }
 
 	static _getImportedUses (ui, json) {
-		const usesSpent = {...(ui.state.usesSpent || {})};
-		const itemState = {...(ui.state.itemState || {})};
+		const usesSpent = {...ui.state.usesSpent};
+		const itemState = {...ui.state.itemState};
 		(json.items || []).forEach(doc => {
 			const {usesKey, itemKey} = doc.flags?.[CharBuilderFoundryMaps.FLAG_SCOPE] || {};
 			const {uses, attuned} = doc.system || {};
@@ -1299,7 +1298,7 @@ export class CharBuilderFoundry {
 		]);
 
 		this._doFillProfChoices({ui, wanted: [...wantedSkills, ...wantedLanguages, ...wantedTools]});
-		ui.state.expertise = expertise;
+		this._doFillExpertiseChoices({ui, wanted: expertise});
 
 		// Set any proficiencies which could not be matched to a choice as overrides
 		const profsNow = ui.summary.getProficiencies();
@@ -1379,6 +1378,16 @@ export class CharBuilderFoundry {
 		});
 
 		ui.state.profChoices = profChoices;
+	}
+
+	static _doFillExpertiseChoices ({ui, wanted}) {
+		const {skills, expertiseFixed} = ui.summary.getProficiencies();
+		const remaining = wanted.filter(sk => skills.has(sk) && !expertiseFixed.includes(sk));
+		ui.state.expertiseChoices = Object.fromEntries(
+			ui.summary.getExpertiseMeta().sources
+				.filter(src => src.count)
+				.map(src => [src.key, remaining.splice(0, src.count)]),
+		);
 	}
 
 	// endregion

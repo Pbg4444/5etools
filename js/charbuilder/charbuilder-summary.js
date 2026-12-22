@@ -178,7 +178,7 @@ export class CharBuilderSummary {
 	}
 
 	getProfSourceIxSet (src) {
-		const ix = this._parent.state.profSetIxs?.[src.key] || 0;
+		const ix = this._parent.state.profSetIxs[src.key] || 0;
 		return ix < src.blocks.length ? ix : 0;
 	}
 
@@ -189,7 +189,7 @@ export class CharBuilderSummary {
 		const ixSet = this.getProfSourceIxSet(src);
 		const meta = CharBuilderUtil.getProfSetMeta(src.blocks[ixSet], src.type);
 		const picks = meta.choices.map((choice, ixChoice) => {
-			const arr = this._parent.state.profChoices?.[this.getProfChoiceKey(src, ixSet, ixChoice)] || [];
+			const arr = this._parent.state.profChoices[this.getProfChoiceKey(src, ixSet, ixChoice)] || [];
 			return [...new Array(choice.count)].map((_, i) => arr[i] || null);
 		});
 		return {ixSet, meta, picks};
@@ -299,14 +299,14 @@ export class CharBuilderSummary {
 
 		// Apply overrides set on the character sheet
 		const st = this._parent.state;
-		Object.entries(st.skillOverrides || {}).forEach(([skill, val]) => {
+		Object.entries(st.skillOverrides).forEach(([skill, val]) => {
 			if (val == null) return;
 			if (val >= 1) skills.add(skill);
 			else skills.delete(skill);
 			if (val >= 2) expertise.add(skill);
 			else expertise.delete(skill);
 		});
-		Object.entries(st.saveOverrides || {}).forEach(([ab, val]) => {
+		Object.entries(st.saveOverrides).forEach(([ab, val]) => {
 			if (val == null) return;
 			if (val) saves.add(ab);
 			else saves.delete(ab);
@@ -316,24 +316,19 @@ export class CharBuilderSummary {
 	}
 
 	/**
-	 * Get chosen expertise, limited to proficient skills and each source's count. Legacy picks, which have no source, are
-	 * distributed among sources without picks.
+	 * Get chosen expertise, limited to proficient skills and each source's count.
 	 * @return {{chosen: string[], bySource: Object<string, string[]>}}
 	 */
 	getChosenExpertise ({skills, expertiseMeta, fixed}) {
-		const st = this._parent.state;
+		const {expertiseChoices} = this._parent.state;
 		const used = new Set(fixed);
 		const bySource = {};
 
-		const legacy = [...new Set(st.expertise || [])].filter(sk => skills.has(sk) && !used.has(sk));
-		const sourcesChoosable = expertiseMeta.sources.filter(src => src.count);
-		const isExplicit = src => st.expertiseChoices?.[src.key] != null;
-
-		[...sourcesChoosable.filter(isExplicit), ...sourcesChoosable.filter(src => !isExplicit(src))]
+		expertiseMeta.sources
+			.filter(src => src.count)
 			.forEach(src => {
-				const raw = isExplicit(src) ? st.expertiseChoices[src.key] : legacy;
 				const picks = [];
-				raw.forEach(sk => {
+				(expertiseChoices[src.key] || []).forEach(sk => {
 					if (picks.length >= src.count || !sk || !skills.has(sk) || used.has(sk)) return;
 					used.add(sk);
 					picks.push(sk);
@@ -448,7 +443,7 @@ export class CharBuilderSummary {
 	}
 
 	_getFeatsCustom () {
-		return (this._parent.state.featuresCustom || [])
+		return this._parent.state.featuresCustom
 			.map(({id, featUid, abilityChoice}) => {
 				const feat = featUid ? this._parent.getFeatByUid(featUid) : null;
 				return feat ? {id, feat, abilityChoice} : null;
@@ -474,7 +469,7 @@ export class CharBuilderSummary {
 		return CharBuilderUtil.getOptionalFeatureProgressions(meta)
 			.map(prog => {
 				const key = this._getClassChoiceKey(meta, prog);
-				return {prog, key, count: prog.count, picks: (this._parent.state.optFeatures?.[key] || []).filter(Boolean).slice(0, prog.count)};
+				return {prog, key, count: prog.count, picks: (this._parent.state.optFeatures[key] || []).filter(Boolean).slice(0, prog.count)};
 			});
 	}
 
@@ -483,7 +478,7 @@ export class CharBuilderSummary {
 		return CharBuilderUtil.getFeatProgressions(meta)
 			.map(prog => {
 				const key = this._getClassChoiceKey(meta, prog);
-				return {prog, key, count: prog.count, picks: (this._parent.state.featChoices?.[key] || []).filter(Boolean).slice(0, prog.count)};
+				return {prog, key, count: prog.count, picks: (this._parent.state.featChoices[key] || []).filter(Boolean).slice(0, prog.count)};
 			});
 	}
 
@@ -496,7 +491,7 @@ export class CharBuilderSummary {
 			.map(group => {
 				const key = `${classHash}__${group.isSubclass ? "sc__" : ""}${group.feature.name}__${group.level}__${group.ixGroup}`.toLowerCase();
 				const uids = new Set(group.options.map(it => this.constructor.getFeatureOptionUid(it)));
-				const picks = (this._parent.state.featureOptions?.[key] || []).filter(uid => uids.has(uid)).slice(0, group.count);
+				const picks = (this._parent.state.featureOptions[key] || []).filter(uid => uids.has(uid)).slice(0, group.count);
 				return {...group, key, picks, chosen: group.options.filter(it => picks.includes(this.constructor.getFeatureOptionUid(it)))};
 			});
 	}
@@ -554,7 +549,7 @@ export class CharBuilderSummary {
 		const group = src.groups[ixGroup];
 		const keys = this.constructor.getGroupOptionKeys(group);
 		if (!keys.length) return null;
-		const cur = this._parent.state.equipChoices?.[this.getEquipChoiceKey(src, ixGroup)];
+		const cur = this._parent.state.equipChoices[this.getEquipChoiceKey(src, ixGroup)];
 		return keys.includes(cur) ? cur : keys[0];
 	}
 
@@ -707,7 +702,7 @@ export class CharBuilderSummary {
 
 				[...refsAlways, ...refsChosen].forEach(({ref, optKey, ixItem}) => {
 					const key = this.getEquipTypeChoiceKey(src, ixGroup, optKey, ixItem);
-					const typeChoiceUid = this._parent.state.equipTypeChoices?.[key];
+					const typeChoiceUid = this._parent.state.equipTypeChoices[key];
 					const resolved = this.resolveEquipmentRef(ref, {typeChoiceUid});
 					coinsCp += resolved.coinsCp;
 					if (resolved.kind === "coins") return;
@@ -716,7 +711,7 @@ export class CharBuilderSummary {
 			});
 		});
 
-		(this._parent.state.customItems || []).forEach(({uid, quantity, id, isHomebrew, name, weight, value}) => {
+		this._parent.state.customItems.forEach(({uid, quantity, id, isHomebrew, name, weight, value}) => {
 			// Custom item, added on the character sheet
 			if (isHomebrew) {
 				const nameCustom = `${name || ""}`;
@@ -759,7 +754,7 @@ export class CharBuilderSummary {
 		coinsCp = Math.max(0, coinsCp);
 
 		// Apply changes made on the character sheet
-		const itemState = st.itemState || {};
+		const itemState = st.itemState;
 		const entriesOut = entries
 			.filter(it => !itemState[it.key]?.isRemoved)
 			.map(it => {
@@ -900,7 +895,7 @@ export class CharBuilderSummary {
 	}
 
 	getChosenSpells (cls) {
-		const uids = this._parent.state.spells?.[this.getSpellClassKey(cls)] || [];
+		const uids = this._parent.state.spells[this.getSpellClassKey(cls)] || [];
 		return uids.map(uid => this._parent.getSpellByUid(uid)).filter(Boolean);
 	}
 
@@ -910,7 +905,7 @@ export class CharBuilderSummary {
 		const uidsChosen = this.getChosenSpells(cls).filter(sp => sp.level > 0).map(sp => this._parent.constructor.getUid(sp));
 		if (prepareMode !== CharBuilderUtil.PREPARE_MODE_SPELLBOOK) return new Set(uidsChosen);
 		const uidsBook = new Set(uidsChosen);
-		return new Set((this._parent.state.spellsPrepared?.[this.getSpellClassKey(cls)] || []).filter(uid => uidsBook.has(uid)));
+		return new Set((this._parent.state.spellsPrepared[this.getSpellClassKey(cls)] || []).filter(uid => uidsBook.has(uid)));
 	}
 
 	/** Set prepared spells (or, for e.g. Clerics, chosen spells), maintaining cantrips. */
@@ -1109,7 +1104,7 @@ export class CharBuilderSummary {
 		const current = isNaN(currentRaw) ? hpMax : Math.max(0, Math.min(hpMax, currentRaw));
 		const hitDicePools = CharBuilderUtil.getHitDicePools(metas)
 			.map(({faces, total}) => {
-				const spent = Math.max(0, Math.min(total, Number(st.hitDiceSpent?.[faces]) || 0));
+				const spent = Math.max(0, Math.min(total, Number(st.hitDiceSpent[faces]) || 0));
 				return {faces, total, spent, remaining: total - spent};
 			});
 		return {
@@ -1391,12 +1386,12 @@ export class CharBuilderSummary {
 				.map(({feat, category}) => ({name: CharBuilderUtil.getEntityDisplayName(feat), keyName: feat.name, origin: category || this.constructor.CATEGORY_FEAT, level: null, entity: feat, isFeat: true})),
 		];
 		const optProgMetas = metas.flatMap(meta => CharBuilderUtil.getOptionalFeatureProgressions(meta).map(prog => ({meta, prog})));
-		const featuresRemoved = st.featuresRemoved || {};
+		const featuresRemoved = st.featuresRemoved;
 		const features = this.constructor._getFeaturesSorted([
 			...featuresBase
 				.map(f => ({...f, key: this.constructor.getFeatureKey(f)}))
 				.filter(f => !featuresRemoved[f.key]),
-			...(st.featuresCustom || [])
+			...st.featuresCustom
 				.map(custom => this._getCustomFeature(custom, {optProgMetas}))
 				.filter(Boolean),
 		]);
@@ -1410,7 +1405,7 @@ export class CharBuilderSummary {
 
 		// region Limited uses and effects
 		const size = (Parser.SIZE_ABV_TO_FULL[st.size] ? st.size : null) || race?.size?.[0] || null;
-		const conditions = (st.conditions || []).filter(it => Parser.CONDITIONS.includes(it));
+		const conditions = st.conditions.filter(it => Parser.CONDITIONS.includes(it));
 		const exhaustion = Math.max(0, Math.min(6, Number(st.exhaustion) || 0));
 		const concentration = st.concentration?.name ? st.concentration : null;
 
@@ -1422,7 +1417,7 @@ export class CharBuilderSummary {
 			usesSpent: st.usesSpent,
 			usesRestsLeft: st.usesRestsLeft,
 			itemEntries: inventory.entries,
-			counters: st.counters || [],
+			counters: st.counters,
 		});
 		const spellMetas = metas.map(meta => ({meta, spellMeta: CharBuilderUtil.getClassSpellcastingMeta({...meta, abilityMods: mods})}));
 		const effects = CharBuilderEffects.getEffects({
@@ -1518,7 +1513,7 @@ export class CharBuilderSummary {
 			grantedSpells
 				.flatMap(gs => gs.spells)
 				.filter(it => it.useKey)
-				.mergeMap(it => ({[it.useKey]: {key: it.useKey, max: it.usesMax, recharge: it.usesRecharge, spent: Math.max(0, Math.min(it.usesMax, Number(st.usesSpent?.[it.useKey]) || 0))}})),
+				.mergeMap(it => ({[it.useKey]: {key: it.useKey, max: it.usesMax, recharge: it.usesRecharge, spent: Math.max(0, Math.min(it.usesMax, Number(st.usesSpent[it.useKey]) || 0))}})),
 		);
 		const castingBlockedBy = [
 			untrained.length && !form ? `wearing ${untrained.join(" and ")} you aren't trained with` : null,
@@ -1673,7 +1668,7 @@ export class CharBuilderSummary {
 			grantedSpells,
 			castingBlockedBy,
 			slots,
-			slotsSpent: Array.from({length: 9}, (_, i) => Math.max(0, Math.min(slots.slots[i] || 0, Number(st.slotsSpent?.[i]) || 0))),
+			slotsSpent: Array.from({length: 9}, (_, i) => Math.max(0, Math.min(slots.slots[i] || 0, Number(st.slotsSpent[i]) || 0))),
 			pactSpent: Math.max(0, Math.min(slots.pact?.count || 0, Number(st.pactSlotsSpent) || 0)),
 			attacks,
 			unarmedStrike,
@@ -1690,7 +1685,7 @@ export class CharBuilderSummary {
 				exhaustion,
 				conditions,
 				concentration,
-				concentrationDcs: concentration ? st.concentrationDcs || [] : [],
+				concentrationDcs: concentration ? st.concentrationDcs : [],
 				form,
 				isIncapacitated: conditionsMeta.isIncapacitated,
 				deathSaveSuccesses: Math.max(0, Math.min(3, Number(st.deathSaveSuccesses) || 0)),

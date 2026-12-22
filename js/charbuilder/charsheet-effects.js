@@ -15,7 +15,7 @@ export class CharSheetEffects {
 	getPatchEndConcentration () {
 		const {concentration} = this._state;
 		if (!concentration) return {};
-		const effectsActive = {...(this._state.effectsActive || {})};
+		const effectsActive = {...this._state.effectsActive};
 		CharBuilderEffects.getIdsForSpell(concentration).forEach(id => delete effectsActive[id]);
 		return {concentration: null, concentrationDcs: [], effectsActive};
 	}
@@ -44,12 +44,12 @@ export class CharSheetEffects {
 
 	doAddCondition (condition) {
 		this._ui.proxyAssignSimple("state", {
-			conditions: [...(this._state.conditions || []).filter(it => it !== condition), condition],
+			conditions: [...this._state.conditions.filter(it => it !== condition), condition],
 			...(CharBuilderRollMods.isIncapacitating(condition) ? this.getPatchEndConcentration() : {}),
 		});
 	}
 
-	doRemoveCondition (condition) { this._state.conditions = (this._state.conditions || []).filter(it => it !== condition); }
+	doRemoveCondition (condition) { this._state.conditions = this._state.conditions.filter(it => it !== condition); }
 
 	// endregion
 
@@ -58,7 +58,7 @@ export class CharSheetEffects {
 	// region Effects
 
 	doStartGeneral (id) {
-		this._ui.proxyAssignSimple("state", {effectsActive: {...(this._state.effectsActive || {}), [id]: true}});
+		this._ui.proxyAssignSimple("state", {effectsActive: {...this._state.effectsActive, [id]: true}});
 		this._doApplyHitPoints([id]);
 	}
 
@@ -98,8 +98,8 @@ export class CharSheetEffects {
 		const patchConcentration = eff.isNoCasting ? this.getPatchEndConcentration() : {};
 		this._ui.proxyAssignSimple("state", {
 			...patchConcentration,
-			...(res ? {usesSpent: {...(this._state.usesSpent || {}), [res.key]: res.spent + cost}} : {}),
-			effectsActive: {...(patchConcentration.effectsActive || this._state.effectsActive || {}), [eff.id]: true},
+			...(res ? {usesSpent: {...this._state.usesSpent, [res.key]: res.spent + cost}} : {}),
+			effectsActive: {...(patchConcentration.effectsActive || this._state.effectsActive), [eff.id]: true},
 		});
 		this._doApplyHitPoints([eff.id]);
 	}
@@ -111,7 +111,7 @@ export class CharSheetEffects {
 	// region Conditions box
 
 	getSelAdd ({s, spellNamesKnown}) {
-		const options = CharBuilderEffects.getGeneralOptions().filter(({id}) => !this._state.effectsActive?.[id]);
+		const options = CharBuilderEffects.getGeneralOptions().filter(({id}) => !this._state.effectsActive[id]);
 		const spells = options.filter(it => it.kind === CharBuilderEffects.KIND_SPELL);
 		const isKnown = it => spellNamesKnown.has(it.spellName.toLowerCase());
 		const groups = [

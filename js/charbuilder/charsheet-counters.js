@@ -24,7 +24,7 @@ export class CharSheetCounters {
 			.vee.onn("click", () => {
 				const id = CryptUtil.uid();
 				this._idEditing = id;
-				this._state.counters = [...(this._state.counters || []), {id, name: "", max: 1, recharge: CharBuilderResources.RECHARGE_LONG}];
+				this._state.counters = [...this._state.counters, {id, name: "", max: 1, recharge: CharBuilderResources.RECHARGE_LONG}];
 			});
 	}
 
@@ -41,13 +41,13 @@ export class CharSheetCounters {
 
 	_doDelete (id) {
 		this._idEditing = null;
-		const usesSpent = {...(this._state.usesSpent || {})};
+		const usesSpent = {...this._state.usesSpent};
 		delete usesSpent[CharBuilderResources.getCounterKey(id)];
 		this._ui.proxyAssignSimple("state", {counters: this._state.counters.filter(it => it.id !== id), usesSpent});
 	}
 
 	getRowEdit (id) {
-		const counter = (this._state.counters || []).find(it => it.id === id);
+		const counter = this._state.counters.find(it => it.id === id);
 		if (!counter) return null;
 
 		const iptName = veT`<input class="ve-form-control ve-input-xs ve-charsheet__ipt-counter-name" type="text" placeholder="Name, e.g. Blessing of Luck" title="Name">`;

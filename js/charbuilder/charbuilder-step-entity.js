@@ -31,10 +31,8 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 	}
 
 	_getEntityFromSaved (statgen) {
-		const hash = statgen?.[this._propHash];
-		if (hash) return this._getEntities().find(ent => UrlUtil.URL_TO_HASH_BUILDER[this._page](ent) === hash) || null;
-		const ix = statgen?.[this._propIx];
-		return ix != null && ~ix ? this._getEntities()[ix] || null : null;
+		const hash = statgen[this._propHash];
+		return hash ? this._getEntities().find(ent => UrlUtil.URL_TO_HASH_BUILDER[this._page](ent) === hash) || null : null;
 	}
 
 	/* -------------------------------------------- */
