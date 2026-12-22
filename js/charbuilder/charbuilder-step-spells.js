@@ -46,16 +46,15 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		return meta.spellMeta.maxSpellLevel > 0 && target.cnt != null && cntSpells < target.cnt;
 	}
 
-	/** Which sections are open (by key), kept while the character is edited; once toggled, a section stays as it was left. */
+	/** Section key to open state, for sections toggled by the user. */
 	_sectionOpenStates = {};
 
 	/**
-	 * A section (one class's spells, or those a species/background/feat grants) which can be collapsed by its header.
 	 * @param key
 	 * @param htmlTitle
-	 * @param [htmlMeta] E.g. the spellcasting ability, save DC and attack bonus.
-	 * @param isOpenDefault Whether it starts open.
-	 * @param body The section's content.
+	 * @param [htmlMeta] E.g. spellcasting ability, save DC.
+	 * @param isOpenDefault
+	 * @param body
 	 * @return {{wrp: HTMLElement, setIsComplete: function(boolean): void}}
 	 */
 	_getSection ({key, htmlTitle, htmlMeta = "", isOpenDefault, body}) {
@@ -75,7 +74,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			icnToggle.vee.toggleClass("glyphicon-chevron-right", !isOpen).vee.toggleClass("glyphicon-chevron-down", isOpen);
 		};
 		head.vee.onn("click", evt => {
-			// Allow links within the title to be clicked
+			// Allow links in the title to be clicked
 			if (evt.target.closest("a")) return;
 			doToggle(!this._sectionOpenStates[key]);
 		});
@@ -98,7 +97,6 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		const casters = this._getCasterMetas();
 		const casterNoAbility = casters.find(meta => !meta.spellMeta.ability);
 		if (casterNoAbility) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: `Choose the spellcasting ability for your ${casterNoAbility.cls.name}.`};
-		// Nothing to choose for characters who can't cast spells
 		if (!casters.length) {
 			if (this._granted.getSources().length) return {status: CHARBUILDER_STATUS_COMPLETE};
 			return {status: CHARBUILDER_STATUS_COMPLETE, message: "No spellcasting classes."};
@@ -134,7 +132,6 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 
 	// region Granted spells
 
-	/** Spells from class features (e.g. Domain Spells), the species, the background, and feats. */
 	_render_granted ({wrp, sources}) {
 		const kinds = [
 			sources.some(src => src.isClass) ? "Class Features" : null,
@@ -159,7 +156,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 				</div>`
 				: "";
 
-			// Closed unless there's something to choose
+			// Collapse if there are no choices to make
 			const isComplete = !this._granted.getSourceMissingMessage(src, {level, resolved});
 			const {wrp: wrpSection, setIsComplete} = this._getSection({
 				key: `granted__${src.key}`,
@@ -189,7 +186,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		</div>`.vee.appendTo(wrp);
 	}
 
-	/** For a class whose spellcasting ability is chosen (e.g. a Spellcaster Sidekick's, by its role). */
+	/** E.g. for the Spellcaster Sidekick. */
 	_render_caster_getSelAbility (meta) {
 		if (!CharBuilderUtil.isSpellcastingAbilityChosen(meta)) return null;
 		const sel = CharBuilderStepBase.getSelSearchable({
@@ -216,8 +213,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 
 		const spellsAvailable = this._parent.summary.getClassSpellList(cls, sc, {level: meta.level})
 			.filter(sp => sp.level <= spellMeta.maxSpellLevel);
-		// Spells chosen before which are no longer available (e.g. after lowering the class's level, or changing its
-		//  subclass) are still listed, so that they can be unticked
+		// Continue to list picks which are no longer available, to allow these to be removed
 		const uidsAvailable = new Set(spellsAvailable.map(sp => this._parent.constructor.getUid(sp)));
 		const spellsUnavailable = this._parent.summary.getChosenSpells(cls).filter(sp => !uidsAvailable.has(this._parent.constructor.getUid(sp)));
 		const setUnavailable = new Set(spellsUnavailable);
@@ -226,7 +222,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		const isSpellbook = spellMeta.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK;
 		const getUidsPrepared = () => this._parent.summary.getPreparedSpellUids(cls, spellMeta.prepareMode);
 
-		// Spells the class's features always give (e.g. Domain Spells), which needn't be chosen too
+		// Always-prepared spells, e.g. Domain Spells
 		const uidsAlways = new Set(
 			summ.grantedSpells
 				.filter(gs => gs.cls === cls)
@@ -251,7 +247,6 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			fnSetIsComplete?.(!this._isCasterIncomplete(meta));
 		};
 
-		// A Wizard prepares spells from their spellbook
 		const doUpdatePrepareButtons = () => {
 			if (!isSpellbook) return;
 			const uidsPrepared = getUidsPrepared();
@@ -266,7 +261,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		};
 		let fnSetIsComplete = null;
 
-		// Once a count is full, the other spells of that kind can't be ticked
+		// Disable unpicked spells when at the limit
 		const doApplyLimits = () => {
 			const {cntCantrips, cntSpells} = this._getCounts(meta);
 			const isCantripsFull = !!spellMeta.cntCantrips && cntCantrips >= spellMeta.cntCantrips;
@@ -291,7 +286,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 		const rowMetas = allSpells.map(sp => {
 			const uid = this._parent.constructor.getUid(sp);
 			const cb = veT`<input type="checkbox" class="ve-mr-2">`;
-			// (Spells the character had when opened aren't locked: the rules allow them to be swapped, e.g. on levelling up)
+			// Avoid locking existing picks, as spells may be swapped on level up
 			cb.checked = selected.has(uid);
 			cb.vee.onn("change", () => {
 				const cur = new Set(this._state.spells?.[key] || []);
@@ -302,7 +297,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 				if (cb.checked) cur.add(uid);
 				else cur.delete(uid);
 				this._parent.setStateObjKey("spells", key, [...cur]);
-				// A spell removed from a spellbook is no longer prepared
+				// Unprepare spells removed from the spellbook
 				if (!cb.checked && isSpellbook && (this._state.spellsPrepared?.[key] || []).includes(uid)) {
 					this._parent.setStateObjKey("spellsPrepared", key, this._state.spellsPrepared[key].filter(it => it !== uid));
 				}
@@ -310,7 +305,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			});
 
 			const btnPrepare = isSpellbook && sp.level > 0
-				? veT`<button type="button" class="ve-btn ve-btn-default ve-btn-xxs ve-charbuilder__btn-prepare">Prepare</button>`
+				? veT`<button type="button" class="ve-btn ve-btn-default ve-btn-xxs">Prepare</button>`
 					.vee.onn("click", evt => {
 						evt.preventDefault();
 						evt.stopPropagation();
@@ -349,7 +344,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 
 		const byLevel = {};
 		rowMetas.forEach(rm => (byLevel[rm.sp.level] ||= []).push(rm));
-		// Each level can be collapsed by its header (a search shows the matches regardless)
+		// Searching shows matches in collapsed levels
 		const levelWrps = Object.entries(byLevel)
 			.map(([lvl, rms]) => {
 				const keyOpen = `class__${key}__level__${lvl}`;
@@ -374,7 +369,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 			icnToggle.vee.toggleClass("glyphicon-chevron-right", !isOpen).vee.toggleClass("glyphicon-chevron-down", isOpen);
 		};
 
-		// e.g. "(2 chosen)", so that a collapsed level still shows what's chosen
+		// E.g. "(2 chosen)", for collapsed levels
 		const doUpdateLevelCounts = () => {
 			const uidsPrepared = isSpellbook ? getUidsPrepared() : null;
 			levelWrps.forEach(({lvl, rms, dispCnt}) => {
@@ -420,7 +415,7 @@ export class CharBuilderStepSpells extends CharBuilderStepBase {
 					${iptSearch}
 					<label class="ve-flex-v-center ve-ml-3 ve-no-wrap ve-small">${cbSelectedOnly}<span class="ve-ml-1">Selected only</span></label>
 				</div>`,
-				veT`<div class="ve-flex-col ve-charbuilder__spell-list">
+				veT`<div class="ve-flex-col">
 					${allSpells.length ? levelWrps.map(it => it.wrpLvl) : `<div class="ve-italic ve-muted">No spells found for this class.</div>`}
 				</div>`,
 			],

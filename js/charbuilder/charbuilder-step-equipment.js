@@ -30,7 +30,7 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 			else srcs.forEach(src => this._render_source({wrpSources, src}));
 		}
 
-		// Starting equipment is chosen once; lock it if it had been chosen when the character was opened
+		// Lock starting equipment if it was chosen when the character was opened
 		const isStartingLocked = this._parent.isLocked(({builder}) => builder.isSkipStartingEquipment || builder.isClassStartingGold || Object.keys(builder.equipChoices || {}).length || Object.keys(builder.equipTypeChoices || {}).length);
 		CharBuilderStepBase.doApplyLock(stgSkipStarting, isStartingLocked);
 		CharBuilderStepBase.doApplyLock(wrpSources, isStartingLocked);
@@ -191,8 +191,12 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 					this._parent.doRenderActiveStep();
 				});
 
-			return veT`<div class="ve-flex-v-center ve-py-1 ve-charbuilder__custom-item">
-				<div class="ve-mr-auto">${meta.isHomebrew ? `${(meta.name || "(Unnamed item)").qq()} <span class="ve-small ve-muted" title="Added on the character sheet">(custom)</span>` : item ? Renderer.get().render(`{@item ${item.name}|${item.source}}`) : `<i class="ve-muted">(Unknown item: ${`${meta.uid}`.qq()})</i>`}</div>
+			let htmlName = `<i class="ve-muted">(Unknown item: ${`${meta.uid}`.qq()})</i>`;
+			if (meta.isHomebrew) htmlName = `${(meta.name || "(Unnamed item)").qq()} <span class="ve-small ve-muted" title="Added on the character sheet">(custom)</span>`;
+			else if (item) htmlName = Renderer.get().render(`{@item ${item.name}|${item.source}}`);
+
+			return veT`<div class="ve-flex-v-center ve-py-1">
+				<div class="ve-mr-auto">${htmlName}</div>
 				${iptQty}
 				${btnRemove}
 			</div>`;
@@ -213,7 +217,7 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 			{prop: "coinCp", abv: "cp"},
 		];
 
-		// Coins entered on the character sheet replace the total
+		// Coins set on the character sheet override the total
 		const override = this._state.coinsOverride;
 		const ipts = coins.map(({prop, abv}) => {
 			const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-right ve-charbuilder__ipt-num" type="number" ${override ? `min="0"` : ""}>`;

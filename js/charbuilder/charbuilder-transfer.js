@@ -4,9 +4,6 @@ import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderStore} from "./charbuilder-store.js";
 import {CHARBUILDER_FILE_TYPE, CHARBUILDER_STEP_OVERVIEW} from "./charbuilder-consts.js";
 
-/**
- * Import and export of characters, in all supported formats, behind a single "Import" and a single "Export" menu.
- */
 export class CharBuilderTransfer {
 	static EXPORT_FOUNDRY = "foundry";
 	static EXPORT_5ETOOLS = "5etools";
@@ -59,7 +56,6 @@ export class CharBuilderTransfer {
 		}
 	}
 
-	/** A link which loads a copy of the character in the builder. */
 	static getShareUrl (ui) {
 		const saved = ui.getSaveableState();
 		// Uploaded icons are too large for a link
@@ -69,12 +65,10 @@ export class CharBuilderTransfer {
 		return url.toString();
 	}
 
-	/**
-	 * @param pGetUi Returns (a promise of) the builder UI holding the character to export.
-	 */
-	static getExportActions (pGetUi, {prefix = ""} = {}) {
+	/** @param pGetUi Get the builder UI holding the character to export. */
+	static getExportActions (pGetUi) {
 		return this._EXPORT_META.map(({kind, name, icon, title}) => new ContextUtil.Action(
-			`<span class="${icon} ve-mr-2 ve-charbuilder__ctx-icon"></span>${prefix}${name}`,
+			`<span class="${icon} ve-mr-2"></span>Export: ${name}`,
 			async () => this.pDoExport(await pGetUi(), kind),
 			{title},
 		));
@@ -84,7 +78,7 @@ export class CharBuilderTransfer {
 
 	static async pShowExportMenu (evt, {pGetUi}) {
 		this._menuExport ||= ContextUtil.getMenu(this._EXPORT_META.map(({kind, name, icon, title}) => new ContextUtil.Action(
-			`<span class="${icon} ve-mr-2 ve-charbuilder__ctx-icon"></span>${name}`,
+			`<span class="${icon} ve-mr-2"></span>${name}`,
 			async (evt, {userData}) => this.pDoExport(await userData.pGetUi(), kind),
 			{title},
 		)));
@@ -101,11 +95,11 @@ export class CharBuilderTransfer {
 
 	/**
 	 * @param evt
-	 * @param pFnImport Called with the chosen file and the kind of import.
+	 * @param pFnImport Run with `{file, kind}`.
 	 */
 	static async pShowImportMenu (evt, {pFnImport}) {
 		this._menuImport ||= ContextUtil.getMenu(this._IMPORT_META.map(({kind, name, icon, title}) => new ContextUtil.Action(
-			`<span class="${icon} ve-mr-2 ve-charbuilder__ctx-icon"></span>${name}`,
+			`<span class="${icon} ve-mr-2"></span>${name}`,
 			async (evt, {userData}) => {
 				const file = await CharBuilderPdf.pGetUserFile({accept: kind === this.IMPORT_PDF ? ".pdf,application/pdf" : ".json,application/json"});
 				if (file) await userData.pFnImport({file, kind});
@@ -115,7 +109,6 @@ export class CharBuilderTransfer {
 		await ContextUtil.pOpenMenu(evt, this._menuImport, {userData: {pFnImport}});
 	}
 
-	/** Buttons for the "Import" and "Export" menus. */
 	static getButtons ({pGetUi, pFnImport, clazzBtn = "ve-btn-sm"}) {
 		const btnImport = pFnImport
 			? veT`<button class="ve-btn ve-btn-default ${clazzBtn}" title="Import a character (as a new character) from Foundry VTT, a 5etools file, or an official character sheet PDF"><span class="fas fa-file-import"></span> Import <span class="caret"></span></button>`

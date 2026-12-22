@@ -2,16 +2,13 @@ import {CharBuilderItemEffects} from "./charbuilder-item-effects.js";
 import {CharBuilderResources} from "./charbuilder-resources.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 
-/**
- * The character's attacks: equipped weapons, unarmed strikes, natural weapons (e.g. a Tabaxi's claws), and those which
- * features make (e.g. a Soulknife's Psychic Blades).
- */
+/** Equipped weapons, unarmed strikes, natural weapons, and weapons from features (e.g. Psychic Blades). */
 export class CharBuilderAttacks {
 	static MARK_KENSEI = "kensei";
 	static MARK_PACT = "pact";
 	static MARK_HEX = "hex";
 
-	/** What a weapon can be marked as on the character sheet, for the features which work with weapons of the player's choice. */
+	/** Marks a user can add to a weapon, for features which apply to a weapon of their choice. */
 	static _WEAPON_MARKS = [
 		{
 			id: this.MARK_KENSEI,
@@ -39,14 +36,13 @@ export class CharBuilderAttacks {
 		},
 	];
 
-	/** @param names Lowercase names of the character's features, and of the entries within them. */
 	static getWeaponMarks (names) { return this._WEAPON_MARKS.filter(it => it.fnHas({names})); }
 
 	static getWeaponMarksForItem (marks, item) {
 		return CharBuilderUtil.isWeapon(item) ? marks.filter(it => it.fnIsEligible(item)) : [];
 	}
 
-	/** Lowercase names of the character's features, and of the entries within them (e.g. "Bladesong", within Bladesinging). */
+	/** Lowercase feature names, including those of nested entries (e.g. "Bladesong", in "Bladesinging"). */
 	static getFeatureNames (features) {
 		return new Set(features.flatMap(f => CharBuilderResources.getFeatureEntries(f.entity, {name: f.name}).map(({name}) => name.toLowerCase().trim())));
 	}
@@ -55,19 +51,19 @@ export class CharBuilderAttacks {
 
 	/**
 	 * @param opts
-	 * @param opts.features The summary's features.
-	 * @param opts.names Their names; see `getFeatureNames`.
-	 * @param opts.race The species.
-	 * @param opts.mods Ability modifiers.
-	 * @param opts.pb Proficiency bonus.
+	 * @param opts.features
+	 * @param opts.names As per `getFeatureNames`.
+	 * @param opts.race
+	 * @param opts.mods
+	 * @param opts.pb
 	 * @param opts.weaponProfs
-	 * @param opts.monk `{level, edition}` of the character's Monk class, if any.
-	 * @param opts.weapons Equipped weapons, as `{item, marks}`.
+	 * @param opts.monk `{level, edition}`
+	 * @param opts.weapons `[{item, marks}]`
 	 * @param opts.itemsEquipped
-	 * @param opts.itemsActive Magic items which are worn (and attuned).
+	 * @param opts.itemsActive Magic items which are equipped, and attuned if required.
 	 * @param opts.effectsActive
 	 * @param opts.hasFightingStyle `(name) => boolean`
-	 * @param [opts.form] The Wild Shape form taken, which attacks in place of the character's weapons.
+	 * @param [opts.form] Wild Shape form.
 	 */
 	static getAll (opts) {
 		const ctx = {
@@ -89,7 +85,6 @@ export class CharBuilderAttacks {
 		};
 	}
 
-	/** Extra damage dice from effects, e.g. "+1d6 necrotic (Hex)". */
 	static _getExtraDice ({effectsActive}, {isMelee, isUnarmed = false}) {
 		return effectsActive.flatMap(eff => (eff.weaponDice || [])
 			.filter(it => (!it.isMelee || isMelee) && !(it.isWeaponOnly && isUnarmed))
@@ -111,7 +106,7 @@ export class CharBuilderAttacks {
 		if (isPact) notes.push("Pact weapon");
 		if (isHex) notes.push("Hex Warrior");
 
-		// (A 2014 Pact of the Blade only uses Charisma with a Hexblade's Hex Warrior)
+		// A 2014 Pact of the Blade requires Hexblade's Hex Warrior to use Charisma
 		const pactFeature = isPact ? ctx.features.find(f => f.name.toLowerCase() === "pact of the blade") : null;
 		const isPactCha = isPact && (names.has("hex warrior") || /\byour Charisma modifier\b/i.test(CharBuilderUtil.getEntriesText(pactFeature?.entity?.entries)));
 		const isMagic = !!item.bonusWeapon || (!!item.rarity && item.rarity !== "none") || effectsActive.some(eff => eff.name === "Magic Weapon");
@@ -121,7 +116,7 @@ export class CharBuilderAttacks {
 		const shillelagh = ["club", "quarterstaff"].includes(CharBuilderUtil.getBaseItemName(item)) ? effectsActive.find(eff => eff.shillelagh) : null;
 		if (shillelagh) notes.push("Shillelagh");
 
-		// Dueling: a melee weapon in one hand, and no other weapons
+		// One-handed melee weapon, with no other weapons
 		const isDueling = hasFightingStyle("Dueling") && weapons.length === 1 && ix === 0 && !isRanged && !props.includes("2H");
 		if (isDueling) notes.push("Dueling (+2, in one hand)");
 		if (hasFightingStyle("Thrown Weapon Fighting") && props.includes("T")) notes.push("+2 damage when thrown (Thrown Weapon Fighting)");
@@ -159,7 +154,7 @@ export class CharBuilderAttacks {
 		return {item, ...atk, notes, extraDice: this._getExtraDice(ctx, {isMelee: !isRanged}), rollTags: this._getRollTags({ability: atk.ability, isRanged})};
 	}
 
-	/** See `CharBuilderRollMods`. */
+	/** @see CharBuilderRollMods */
 	static _getRollTags ({ability, isRanged = false}) { return ["d20", "attack", "attack:weapon", `attack:${ability}`, isRanged ? "attack:ranged" : "attack:melee"]; }
 
 	/* -------------------------------------------- */
@@ -211,10 +206,9 @@ export class CharBuilderAttacks {
 
 	/* -------------------------------------------- */
 
-	/** (Shifting's fangs are only had while shifted, and an Animal Enhancement is a choice.) */
+	// Shifting only applies while shifted; Animal Enhancement is optional
 	static _RX_TRAITS_NOT_WEAPONS = /^(?:shifting|animal enhancement)\b/i;
 
-	/** A species' claws, bite, horns, etc., which are used to make unarmed strikes. */
 	static _getSpeciesWeapons (ctx) {
 		return (ctx.race?.entries || [])
 			.filter(ent => ent?.name && ent.entries && !this._RX_TRAITS_NOT_WEAPONS.test(ent.name))
@@ -224,7 +218,7 @@ export class CharBuilderAttacks {
 				const dice = /\b\d+d\d+\b/.exec(text)?.[0];
 				if (!dice) return null;
 				const type = /\b(piercing|slashing|bludgeoning) damage\b/i.exec(text)?.[1].toLowerCase() || "bludgeoning";
-				// (E.g. a Dhampir's bite uses Constitution, for damage or for both)
+				// E.g. Dhampir bites use Constitution
 				const abilityText = /\d+d\d+ (?:\+|plus) your (Constitution|Dexterity) modifier\b|\badd your (Constitution|Dexterity) modifier, instead of your Strength modifier\b/i.exec(text);
 				const abilityOther = abilityText ? (abilityText[1] || abilityText[2]).toLowerCase().slice(0, 3) : null;
 				const isToHitToo = /\bto the attack and damage rolls\b/i.test(text);
@@ -233,7 +227,6 @@ export class CharBuilderAttacks {
 			.filter(Boolean);
 	}
 
-	/** A Wild Shape form's attacks, as in its stat block. */
 	static _getFormWeapons (ctx) {
 		const {form, mods, rage} = ctx;
 		const ability = (mods.dex || 0) > (mods.str || 0) ? "dex" : "str";
@@ -266,7 +259,7 @@ export class CharBuilderAttacks {
 			bonusDamageStr: rage && !abilityToHit ? rage.damageBonusStr : 0,
 		});
 		if (abilityToHit) atk.ability = abilityToHit;
-		// (Only the damage uses another ability: the strike itself is as any other)
+		// Only the damage uses another ability
 		else if (abilityDamage) {
 			const strike = CharBuilderUtil.getUnarmedStrike({abilityMods: mods, pb, monk, bonusToHit: bonusItems.attack});
 			Object.assign(atk, {toHit: strike.toHit, ability: strike.ability});
@@ -283,12 +276,11 @@ export class CharBuilderAttacks {
 		};
 	}
 
-	/** Weapons which features make, e.g. a Soulknife's Psychic Blades, or (while raging) a Beast's claws. */
 	static _getFeatureWeapons (ctx) {
 		const {names, mods, pb, rage} = ctx;
 		const out = [];
 
-		// (Not a College of Whispers' feature of the same name)
+		// Avoid matching the College of Whispers feature
 		const isSoulknife = names.has("psychic blades") && this.getFeatureNames(ctx.features.filter(f => f.origin.startsWith("Rogue"))).has("psychic blades");
 		if (isSoulknife) {
 			const ability = (mods.dex || 0) > (mods.str || 0) ? "dex" : "str";

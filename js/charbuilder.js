@@ -16,10 +16,7 @@ import {
 	CHARBUILDER_STEP_CLASS,
 } from "./charbuilder/charbuilder-consts.js";
 
-/**
- * The Character Builder page, which shows (by the URL hash) the list of characters, the builder for the active
- * character, or its character sheet. Being one page, the site's data is loaded only once for all three.
- */
+/** Shows (based on the URL hash) the character list, or the builder/character sheet for the active character. */
 class CharBuilderPage {
 	static _VIEW_HOME = "home";
 	static _VIEW_WIZARD = "wizard";
@@ -28,7 +25,7 @@ class CharBuilderPage {
 	static _PAGE_TITLE_SHEET = "Character Sheet";
 	static _PAGE_SUBTITLE_SHEET = "Play your character: track hit points, spells, and equipment, and level up.";
 
-	/** Hash modes from the legacy Stat Generator page, which map onto the ability scores step. */
+	/** Legacy Stat Generator page hash modes. */
 	static _LEGACY_STATGEN_MODES = ["rolled", "array", "pointbuy", "manual"];
 
 	constructor () {
@@ -38,7 +35,7 @@ class CharBuilderPage {
 		this._store = {activeId: null, characters: {}};
 
 		this._isLoadingCharacter = false;
-		/** Counts changes, so that a change made while saving is not taken as saved. */
+		/** Used to detect changes made while saving. */
 		this._changeId = 0;
 		this._savedChangeId = 0;
 		this._isStoragePersistent = true;
@@ -46,7 +43,7 @@ class CharBuilderPage {
 		this._lastSavedAt = 0;
 
 		this._view = null;
-		/** If the view changed since the URL was last set; the next URL then gets its own history entry (for "Back"). */
+		/** If the next URL update should add a history entry. */
 		this._isViewChanged = false;
 		/** If the view is being set from the URL. */
 		this._isRouting = false;
@@ -98,7 +95,6 @@ class CharBuilderPage {
 
 		veT(wrpMain)`${this._wrpHome}${this._wrpWizard}${this._wrpSheet}`;
 
-		// Load the active character, so that the wizard is ready
 		const active = this._getActiveSlot();
 		if (active?.data) {
 			this._doSetUiState(active.data);
@@ -142,7 +138,7 @@ class CharBuilderPage {
 		await this._pHandleHashChange();
 
 		window.addEventListener("hashchange", () => this._pHandleHashChange());
-		// Pick up changes made in another tab
+		// Pick up changes made in other tabs
 		window.addEventListener("focus", () => this._pDoSyncFromStore());
 
 		window.dispatchEvent(new Event("toolsLoaded"));
@@ -160,10 +156,10 @@ class CharBuilderPage {
 		} finally {
 			this._isLoadingCharacter = false;
 		}
-		// Choices the character already has are locked, until "Force Edit" is turned on. New characters have none.
+		// Lock existing choices
 		this._ui.setLockBaseline(data ? this._ui.getSaveableState() : null);
 		this._doUpdateBtnForceEdit();
-		// A different (or reloaded) character; its changes so far can't be undone from here
+		// Clear the previous character's history
 		this._history?.reset();
 	}
 
@@ -171,7 +167,7 @@ class CharBuilderPage {
 
 	async _pDoSaveActive () {
 		const slot = this._getActiveSlot();
-		// (While another character is being loaded, the builder no longer holds the active one)
+		// Skip while the builder does not hold the active character
 		if (!slot || this._isLoadingCharacter) return;
 		const changeId = this._changeId;
 		slot.data = this._ui.getSaveableState();
@@ -180,7 +176,7 @@ class CharBuilderPage {
 		slot.lastModified = Date.now();
 		this._lastSavedAt = slot.lastModified;
 		const store = await CharBuilderStore.pSetCharacter(slot, {isActive: true});
-		// (Another character may have been opened in the meantime)
+		// Another character may have been opened in the meantime
 		this._store = {...store, activeId: this._store.activeId};
 		this._savedChangeId = Math.max(this._savedChangeId, changeId);
 		this._isAnySaved = true;
@@ -205,10 +201,7 @@ class CharBuilderPage {
 		if (this._isHomeView()) this._render_home();
 	}
 
-	/**
-	 * Older saves don't record whether the character is complete (see `_pDoSaveActive`); work it out once, by loading
-	 * each of them.
-	 */
+	/** Add missing completion info to older saves. */
 	async _pDoMigrateSlots () {
 		const slots = Object.values(this._store.characters).filter(slot => slot.stepIncomplete === undefined && slot.data);
 		if (!slots.length) return;
@@ -221,7 +214,6 @@ class CharBuilderPage {
 		this._store = {...await CharBuilderStore.pUpdateCharacters(slots), activeId};
 	}
 
-	/** Create a new character from the given saved state, make it active, and save it. */
 	async _pDoCreateCharacter ({data = null, name = null} = {}) {
 		this._doSetUiState(data);
 		if (name) {
@@ -242,7 +234,7 @@ class CharBuilderPage {
 
 	async _pDoActivateCharacter (id) {
 		if (!this._store.characters[id]) return false;
-		// Save any pending change to the current character first
+		// Save any pending changes to the current character
 		if (this._isUnsaved()) await this._pDoSaveActive();
 		const slot = this._store.characters[id];
 		if (!slot) return false;
@@ -253,17 +245,14 @@ class CharBuilderPage {
 		return true;
 	}
 
-	/** If the browser can't keep characters, every one made or changed here is lost when the page is closed. */
+	/** If storage is not persistent, all changes are treated as unsaved. */
 	_isUnsaved () {
 		if (!this._isStoragePersistent) return this._isAnySaved || this._changeId > 0;
 		if (!this._getActiveSlot()) return false;
 		return this._changeId !== this._savedChangeId;
 	}
 
-	/**
-	 * Lock the choices the character has now (until "Force Edit" is turned on), as when it is opened in the builder;
-	 * e.g. after playing it on the sheet.
-	 */
+	/** Re-lock the character's current choices, e.g. after returning from the character sheet. */
 	_doResetLockBaseline () {
 		this._ui.setLockBaseline(this._ui.getSaveableState());
 		if (this._ui.isForceEdit) this._ui.setIsForceEdit(false);
@@ -286,11 +275,9 @@ class CharBuilderPage {
 		this._wrpWizard.classList.toggle("ve-hidden", view !== this.constructor._VIEW_WIZARD);
 		this._wrpSheet.classList.toggle("ve-hidden", view !== this.constructor._VIEW_SHEET);
 		this._doUpdatePageTitle();
-		// As if opening a new page
 		if (isChanged) CharBuilderUtil.getScrollParent(this._wrpHome).scrollTop = 0;
 	}
 
-	/** The page's heading and the browser tab's title follow the view: the sheet, or else the builder. */
 	_doUpdatePageTitle () {
 		const isSheet = this._view === this.constructor._VIEW_SHEET;
 		const title = isSheet ? this.constructor._PAGE_TITLE_SHEET : this._pageTitleBuilder?.title;
@@ -306,7 +293,7 @@ class CharBuilderPage {
 	}
 
 	async _pDoShowHome () {
-		// Save any pending change first, so that the list is up to date
+		// Save any pending changes, to update the list
 		if (this._isUnsaved()) await this._pDoSaveActive();
 		this._setView(this.constructor._VIEW_HOME);
 		this._render_home();
@@ -317,14 +304,12 @@ class CharBuilderPage {
 		this._setView(this.constructor._VIEW_WIZARD);
 		if (stepId) this._ui.setStepById(stepId);
 		this._ui.setIsStepOnly(isStepOnly && !!stepId);
-		// (A single step, e.g. preparing spells, has only "Done", which returns to the sheet)
 		this._wrpWizardToolbar?.classList.toggle("ve-hidden", this._ui.isStepOnly);
 		this._ui.doRenderActiveStep();
 		this._doUpdateWizardName();
 		this._setHashFromView();
 	}
 
-	/** Show the active character's sheet. */
 	_doShowSheet ({isEdit = false} = {}) {
 		this._sheet.setIsEdit(isEdit);
 		this._setView(this.constructor._VIEW_SHEET);
@@ -333,7 +318,7 @@ class CharBuilderPage {
 	}
 
 	_setHashFromView () {
-		// A new view (unless it was opened by its URL) gets a history entry; changes within a view (e.g. the step) don't
+		// Add a history entry for new views, unless opened from the URL
 		const isPush = this._isViewChanged && !this._isRouting;
 		this._isViewChanged = false;
 		const hash = this._getHashFromView();
@@ -365,7 +350,7 @@ class CharBuilderPage {
 		const [modeRaw, ...rest] = hash.split(HASH_PART_SEP);
 		const modeLower = decodeURIComponent(modeRaw || "").toLowerCase();
 
-		// A saved character, on its sheet or in the builder
+		// Saved character
 		if (modeLower === CharBuilderStore.HASH_SHEET || modeLower === CharBuilderStore.HASH_BUILD) {
 			const [idRaw, extra, extra2] = rest.map(it => decodeURIComponent(it).trim());
 			if (!idRaw || !await this._pDoActivateCharacter(idRaw)) {
@@ -384,7 +369,7 @@ class CharBuilderPage {
 		const isLegacy = !!~ixLegacyMode;
 		const isStep = CHARBUILDER_STEPS.some(it => it.id === mode);
 
-		// A shared link (or legacy Stat Generator link) containing a character; load it as a new character
+		// Shared link, or legacy Stat Generator link; load as a new character
 		if (stateEncoded?.trim()) {
 			try {
 				const saved = JSON.parse(decodeURIComponent(stateEncoded));
@@ -418,7 +403,7 @@ class CharBuilderPage {
 	/**
 	 * @param stepId
 	 * @param [opts]
-	 * @param [opts.isStepOnly] Show only that step, e.g. Spells, to prepare spells.
+	 * @param [opts.isStepOnly] If only the step should be shown.
 	 */
 	async _pDoOpenBuilderFromSheet (stepId, {isStepOnly = false} = {}) {
 		await this._pDoSaveActive();
@@ -481,7 +466,7 @@ class CharBuilderPage {
 	_render_home_card ({wrpCards, slot}) {
 		const meta = this._ui.getCardMeta(slot.data);
 		const name = meta.name || slot.name || "Unnamed Character";
-		// An unfinished character (one with a step still needing a choice) opens in the builder, at that step
+		// Open incomplete characters in the builder, at the first incomplete step
 		const stepIncomplete = CHARBUILDER_STEPS.find(it => it.id === slot.stepIncomplete) || null;
 		const href = stepIncomplete
 			? `#${CharBuilderStore.getBuildHash(slot.id, stepIncomplete.id)}`
@@ -493,7 +478,6 @@ class CharBuilderPage {
 		const btnMore = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-charbuilder-home__btn-more" title="More actions"><span class="fas fa-ellipsis-vertical"></span></button>`
 			.vee.onn("click", evt => {
 				const menu = ContextUtil.getMenu([
-					// (An unfinished character's card opens the builder)
 					...(stepIncomplete
 						? [new ContextUtil.Action("Open Sheet", async () => {
 							await this._pDoActivateCharacter(slot.id);
@@ -517,7 +501,7 @@ class CharBuilderPage {
 					...CharBuilderTransfer.getExportActions(async () => {
 						await this._pDoActivateCharacter(slot.id);
 						return this._ui;
-					}, {prefix: "Export: "}),
+					}),
 					null,
 					new ContextUtil.Action("Delete", async () => {
 						if (!await InputUiUtil.pGetUserBoolean({
@@ -536,7 +520,7 @@ class CharBuilderPage {
 
 		const subParts = [meta.raceName, meta.backgroundName].filter(Boolean);
 
-		// The whole card opens the character (its name is a link stretched over the card), apart from the "more" button
+		// The name's link is stretched to cover the card
 		veT`<div class="ve-flex-col ve-charbuilder-home__card ${meta.isDeceased ? "ve-charbuilder-home__card--deceased" : ""}">
 			<div class="ve-flex-v-center ve-min-w-0">
 				${CharBuilderIcon.getAvatar({icon: meta.icon, name, clazz: "ve-charbuilder-home__avatar ve-mr-2 ve-no-shrink"})}
@@ -573,7 +557,6 @@ class CharBuilderPage {
 		this._doUpdateWizardAvatar();
 	}
 
-	/** The character's icon, beside its name; click it to change the icon. */
 	_doUpdateWizardAvatar () {
 		if (!this._wrpWizardAvatar) return;
 		const avatar = CharBuilderIcon.getAvatar({
@@ -629,11 +612,10 @@ class CharBuilderPage {
 		const btnSheet = veT`<button class="ve-btn ve-btn-primary ve-btn-sm" title="Open the character sheet"><span class="fas fa-scroll"></span><span class="ve-charbuilder__toolbar-lbl"> Sheet</span></button>`
 			.vee.onn("click", () => this._pDoOpenSheet());
 
-		this._btnForceEdit = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-charbuilder__btn-force-edit"></button>`
+		this._btnForceEdit = veT`<button class="ve-btn ve-btn-default ve-btn-sm"></button>`
 			.vee.onn("click", () => this._pDoToggleForceEdit());
 		this._doUpdateBtnForceEdit();
 
-		// A single row, in which the name gives way first
 		veT(wrp)`
 			${this._wrpWizardAvatar}
 			${this._dispWizardName}
@@ -652,7 +634,6 @@ class CharBuilderPage {
 
 	// region Loading files
 
-	/** Import a character from a file, as a new character. */
 	async _pDoImportFile ({file, kind, isOpenWizard}) {
 		if (kind === CharBuilderTransfer.IMPORT_PDF || CharBuilderPdf.isPdfFile(file)) return this._pDoLoadPdf(await file.arrayBuffer(), {isOpenWizard});
 
@@ -687,9 +668,7 @@ class CharBuilderPage {
 		});
 	}
 
-	/**
-	 * Load a character from a Character Builder save, a Stat Generator save, or a Foundry VTT actor, as a new character.
-	 */
+	/** Load a Character Builder save, Stat Generator save, or Foundry VTT actor as a new character. */
 	async _pDoLoadJson (json, {isOpenWizard = true} = {}) {
 		const isFoundry = CharBuilderFoundry.isFoundryActor(json);
 		if (!isFoundry && !json.builder && !json.state) {
@@ -708,10 +687,7 @@ class CharBuilderPage {
 		});
 	}
 
-	/**
-	 * Load a character as a new character.
-	 * @param pFnApply Applies the character to the (reset) builder, and returns any warnings.
-	 */
+	/** @param pFnApply Apply the character to the (reset) builder, returning any warnings. */
 	async _pDoLoadCharacter ({pFnApply, title, isOpenWizard}) {
 		if (this._isUnsaved()) await this._pDoSaveActive();
 
@@ -723,7 +699,7 @@ class CharBuilderPage {
 			this._ui.state.ixStep = 0;
 		} catch (e) {
 			JqueryUtil.doToast({type: "danger", content: `Failed to load character! ${e.message}`});
-			// Go back to the character which was open; otherwise, the next change would overwrite it with this half-loaded one
+			// Restore the previous character on failure, to avoid overwriting it
 			this._doSetUiState(this._getActiveSlot()?.data || null);
 			this._ui.doRenderActiveStep();
 			throw e;

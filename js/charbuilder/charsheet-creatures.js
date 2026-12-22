@@ -1,32 +1,31 @@
 import {CharBuilderCreatures} from "./charbuilder-creatures.js";
 import {CharBuilderResources} from "./charbuilder-resources.js";
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
-import {CharBuilderUtil} from "./charbuilder-util.js";
 
-/** The sheet's tab with Wild Shape forms, and companions (e.g. a familiar, or a Steel Defender), with their stat blocks. */
+/** Wild Shape forms and companions tab. */
 export class CharSheetCreatures {
-	/** Spells and features which name creatures, but don't give the character any. */
+	/** Spells/features which mention creatures, but do not grant any. */
 	static _NAMES_NO_COMPANIONS = new Set(["elemental wild shape", "favored enemy", "locate creature", "major image", "mass polymorph", "maze", "sequester", "the genie", "wild magic surge", "wild shape", "wild surge", "winter walker", "wish"]);
 
 	static _UIDS_ELEMENTAL_FORMS = ["air elemental|mm", "earth elemental|mm", "fire elemental|mm", "water elemental|mm"];
 
 	/**
 	 * @param opts
-	 * @param opts.ui The `CharBuilderUi` holding the character.
+	 * @param opts.ui
 	 * @param opts.fnGetPips `(resource) => HTMLElement`
-	 * @param opts.fnRender Called to re-render the sheet, once stat blocks are loaded.
+	 * @param opts.fnRender
 	 */
 	constructor ({ui, fnGetPips, fnRender}) {
 		this._ui = ui;
 		this._fnGetPips = fnGetPips;
 		this._fnRender = fnRender;
 
-		/** Creatures named by a spell or feature: entity → creatures. */
+		/** Spell/feature to creatures mentioned. */
 		this._namedCache = new WeakMap();
-		/** Companions' stat blocks, with the character's numbers: companion ID → `{key, mon}`. */
+		/** Companion ID to `{key, mon}`, for creatures scaled to the character. */
 		this._scaled = {};
 		this._isLoading = false;
-		/** The rows which are open. */
+		/** IDs of open rows. */
 		this._open = new Set();
 
 		this._modalForms = null;
@@ -37,7 +36,7 @@ export class CharSheetCreatures {
 
 	/* -------------------------------------------- */
 
-	/** The tab's name, or `null` if the character has neither (outside of edit mode). */
+	/** @return {?string} `null` if the tab should be hidden. */
 	getTabName ({s, isEdit}) {
 		const isWildShape = !!CharBuilderCreatures.getWildShapeMeta(s.classes);
 		const isCompanions = isEdit || !!this._state.companions?.length || !!this._getCompanionSources(s).length;
@@ -53,7 +52,6 @@ export class CharSheetCreatures {
 		</div>`;
 	}
 
-	/** Shown with the conditions: the Wild Shape form taken, if any. */
 	getChipForm ({s}) {
 		const {form} = s.play;
 		if (!form) return null;
@@ -66,7 +64,7 @@ export class CharSheetCreatures {
 
 	// region Loading
 
-	/** Load the stat blocks which are shown, but weren't loaded before; then render them. */
+	/** Load any missing creatures, then re-render. */
 	_doLoadMissing ({s}) {
 		if (this._isLoading) return;
 
@@ -89,7 +87,6 @@ export class CharSheetCreatures {
 			});
 	}
 
-	/** What a companion's stat block depends on. */
 	static _getScaledKey (companion, s) {
 		return JSON.stringify([
 			companion.uid,
@@ -114,6 +111,11 @@ export class CharSheetCreatures {
 
 	static _getNameFromUid (uid) { return uid.split("|")[0].toTitleCase(); }
 
+	_getStatBlock (mon) {
+		if (mon) return veT`<div class="ve-charsheet__stat-block">${Renderer.hover.getHoverContent_stats(UrlUtil.PG_BESTIARY, mon, {isStatic: true})}</div>`;
+		return `<div class="ve-small ve-muted ve-italic">${this._isLoading ? "Loading\u2026" : "This creature isn't available. If it is from homebrew, load that homebrew again."}</div>`;
+	}
+
 	_getRow ({id, title, mon, metaParts, elesEnd, elesBody = []}) {
 		const row = CharBuilderStepBase.getCollapsible({
 			title,
@@ -122,11 +124,11 @@ export class CharSheetCreatures {
 			fnOnToggle: isOpen => isOpen ? this._open.add(id) : this._open.delete(id),
 			fnGetBody: () => veT`<div class="ve-flex-col ve-w-100">
 				${elesBody}
-				${mon ? veT`<div class="ve-charsheet__stat-block">${Renderer.hover.getHoverContent_stats(UrlUtil.PG_BESTIARY, mon, {isStatic: true})}</div>` : `<div class="ve-small ve-muted ve-italic">${this._isLoading ? "Loading\u2026" : "This creature isn't available. If it is from homebrew, load that homebrew again."}</div>`}
+				${this._getStatBlock(mon)}
 			</div>`,
 		});
 		const eleEnd = row.querySelector(".ve-charbuilder__collapsible-end");
-		// (Its buttons and fields don't open the row)
+		// Avoid toggling the row
 		eleEnd.addEventListener("click", evt => evt.stopPropagation());
 		eleEnd.append(...elesEnd.filter(Boolean));
 		return row;
@@ -200,7 +202,6 @@ export class CharSheetCreatures {
 		</div>`;
 	}
 
-	/** What the sheet shows while in a form; and a form's row, if it was since removed from the list. */
 	_render_getFormActive ({s, form, isListed}) {
 		const note = form.hpMax
 			? "Your hit points, armor class, speed, Strength, Dexterity, Constitution and attacks are now the form's. You return to your own form at 0 of its hit points."
@@ -235,7 +236,7 @@ export class CharSheetCreatures {
 		this._ui.proxyAssignSimple("state", {
 			wildShape: form,
 			...(res ? {usesSpent: {...(this._state.usesSpent || {}), [res.key]: res.spent + cost}} : {}),
-			// (Temporary hit points don't add up)
+			// Temporary hit points do not stack
 			...(isTempHp ? {hpTemp: wsMeta.tempHp} : {}),
 		});
 		JqueryUtil.doToast(`You turn into ${Parser.getArticle(mon.name)} ${mon.name}.${isTempHp ? ` You gain ${wsMeta.tempHp} temporary hit points.` : ""}`);
@@ -261,7 +262,6 @@ export class CharSheetCreatures {
 
 	// region Companions
 
-	/** The character's spells and features which give them companions, with the creatures they name. */
 	_getCompanionSources (s) {
 		const out = [];
 		const uidsSeen = new Set();
@@ -272,14 +272,14 @@ export class CharSheetCreatures {
 		};
 		const add = ({name, ent, level = null, uidsNone = null}) => {
 			if (isNone(name)) return;
-			// (E.g. a Battle Smith's later features also name their Steel Defender)
+			// Skip creatures mentioned by an earlier feature, e.g. a Battle Smith's Steel Defender
 			const creatures = getNamed(ent).filter(({uid}) => !uidsSeen.has(uid) && !uidsNone?.has(uid));
 			if (!creatures.length) return;
 			creatures.forEach(({uid}) => uidsSeen.add(uid));
 			out.push({name, level, creatures});
 		};
 		s.features.filter(f => f.entity).forEach(f => {
-			// The innermost first, e.g. "Primal Companion" rather than the "Beast Master" it is in
+			// Prefer nested features, e.g. "Primal Companion" over "Beast Master"
 			const inner = [...CharBuilderResources.getFeatureEntries(f.entity, {name: f.name})].reverse();
 			const uidsNone = new Set(inner.filter(({name}) => isNone(name)).flatMap(({entry}) => getNamed(entry).map(({uid}) => uid)));
 			inner.forEach(({name, entry}) => add({name, ent: entry, uidsNone}));
@@ -334,7 +334,7 @@ export class CharSheetCreatures {
 		const hpCurrent = Math.max(0, Math.min(hpMax, companion.hpCurrent ?? hpMax));
 
 		const getIptNumber = ({value, min, max = 9999, title, fnChange}) => {
-			const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-center ve-charsheet__ipt-num ve-charsheet__ipt-uses" type="number" inputmode="numeric" min="${min}" max="${max}" title="${title.qq()}">`;
+			const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-center ve-charsheet__ipt-uses" type="number" inputmode="numeric" min="${min}" max="${max}" title="${title.qq()}">`;
 			ipt.value = `${value}`;
 			ipt.vee.onn("change", () => fnChange(Math.max(min, Math.min(max, Math.round(Number(ipt.value)) || 0))));
 			ipt.vee.onn("keydown", evt => { if (evt.key === "Enter") ipt.blur(); });
@@ -356,7 +356,7 @@ export class CharSheetCreatures {
 		iptName.vee.onn("change", () => this._doUpdate(id, {name: iptName.value.trim()}));
 		iptName.vee.onn("keydown", evt => { if (evt.key === "Enter") iptName.blur(); });
 
-		// E.g. Summon Fey: as strong as the slot it was cast with
+		// E.g. Summon Fey scales with slot level
 		const levelMin = mon ? CharBuilderCreatures.getSummonSpellLevel(mon) : null;
 		let selLevel = null;
 		if (levelMin) {
@@ -365,7 +365,7 @@ export class CharSheetCreatures {
 			selLevel.vee.onn("change", () => this._doUpdate(id, {level: Number(selLevel.value), hpMax: null, hpCurrent: null}));
 		}
 
-		// E.g. an Elemental Spirit of Air, or Earth
+		// E.g. Air/Earth, for an Elemental Spirit
 		const kinds = mon ? CharBuilderCreatures.getKinds(mon) : [];
 		let selKind = null;
 		if (kinds.length) {
@@ -385,7 +385,7 @@ export class CharSheetCreatures {
 			id: `companion__${id}`,
 			title: companion.name ? `${companion.name.qq()} <span class="ve-small ve-muted">(${this.constructor._getLinkHtml(uid, nameCreature)})</span>` : this.constructor._getLinkHtml(uid, nameCreature),
 			mon,
-			// (Hit points are on the right)
+			// Hit points are shown on the right
 			metaParts: mon ? [`AC ${CharBuilderCreatures.getAc(mon)}`, CharBuilderCreatures.getSpeedText(mon)] : [],
 			elesEnd: [
 				eleHp,

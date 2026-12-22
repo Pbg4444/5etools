@@ -1,27 +1,22 @@
 import {CharBuilderItemEffects} from "./charbuilder-item-effects.js";
 
 /**
- * Limited-use features (e.g. Rage, Channel Divinity, a species' breath weapon), magic items' charges, and the user's own
- * counters: how many uses they have, and how they are regained; and the actions features give.
- *
- * Uses spent are stored in the builder's `usesSpent` state (resource key → number spent), and how many Long Rests are
- * left until those which take longer (e.g. "7 days") are regained, in `usesRestsLeft`.
+ * Limited-use features, magic item charges, and custom counters.
+ * Spent uses are stored in the `usesSpent` state. For uses which take multiple Long Rests to regain, the remaining
+ * rests are stored in the `usesRestsLeft` state.
  */
 export class CharBuilderResources {
-	/** All uses are regained on a Short or Long Rest. */
 	static RECHARGE_SHORT = "short";
-	/** One use is regained on a Short Rest, and all of them on a Long Rest (e.g. a 2024 Barbarian's Rage). */
+	/** Regain one use on a Short Rest, and all uses on a Long Rest, e.g. 2024 Rage. */
 	static RECHARGE_SHORT_ONE = "shortOne";
-	/** All uses are regained on a Long Rest. */
 	static RECHARGE_LONG = "long";
-	/** Uses are regained at dawn: all of them, or `rechargeAmount` (e.g. "1d6+1"). */
+	/** Regain all uses, or `rechargeAmount` (e.g. "1d6+1"). */
 	static RECHARGE_DAWN = "dawn";
-	/** Uses are regained after a number of Long Rests, `rechargeRests` (e.g. "1d4", or "7" for "7 days"). */
+	/** Regained after `rechargeRests` Long Rests, e.g. "1d4", "7" (for "7 days"). */
 	static RECHARGE_RESTS = "rests";
-	/** Uses are only regained by hand. */
+	/** Never regained automatically. */
 	static RECHARGE_NONE = "none";
 
-	/** E.g. "regained on a Long Rest". */
 	static getRechargeText ({recharge, rechargeAmount, rechargeRests, rechargeRestsText}) {
 		switch (recharge) {
 			case this.RECHARGE_SHORT: return "regained on a Short or Long Rest";
@@ -38,8 +33,8 @@ export class CharBuilderResources {
 	// region Class tables
 
 	/**
-	 * A value from a class's table, e.g. its "Rages" at a level.
-	 * @return {?number} The number (`Infinity` for "Unlimited"), a bonus's value, or a die's faces; `null` if there is no such column.
+	 * Get a value from a class table, e.g. "Rages".
+	 * @return {?number} `Infinity` for "Unlimited"; the number of faces for dice; `null` if there is no such column.
 	 */
 	static getClassTableValue (cls, rxLabel, level) {
 		for (const grp of cls?.classTableGroups || []) {
@@ -72,9 +67,8 @@ export class CharBuilderResources {
 	// region Resources
 
 	/**
-	 * Uses of class features, which can't be worked out from their text (e.g. counts from the class's table).
-	 * Each is `{name, max, recharge, rxFeature, rxText, die}`: `rxFeature` matches the names of the features which use
-	 *  it, and `rxText` the text of features which spend it (e.g. a subclass's Channel Divinity option).
+	 * Class features with uses which cannot be parsed from their text.
+	 * `rxFeature` matches names of features which use the resource; `rxText`, the text of features which spend it.
 	 */
 	static _getClassResources ({cls, sc, level, mods, pb}) {
 		const isOne = cls.edition === "one";
@@ -191,7 +185,7 @@ export class CharBuilderResources {
 	static _RX_REST = new RegExp(this._RE_REST, "i");
 	static _RX_REST_SHORT_ONE = /\bregain (?:one|1) [^.]*\bshort rest\b(?! or)[^.]*\blong rest\b/i;
 
-	/** What can't be used again, or can only be used again after a rest: "this feature", "it", "that trait", ... */
+	/** E.g. "do so", "use this feature" */
 	static _RE_USE_AGAIN = "(?:do (?:so|this)|(?:use|create|activate|summon) (?:it|(?:this|that|the|your)(?: (?!on\\b|against\\b|with\\b|to\\b)[\\w'-]+){1,3}))(?: in this way)? again";
 	static _RXS_USED_ONCE = [
 		new RegExp(`\\b(?:you|it) (?:can't|cannot|can not) ${this._RE_USE_AGAIN}(?: in this way)? (?:until|unless|before)\\b[^.]{0,120}?\\b(?:short|long|a) rest`, "i"),
@@ -201,9 +195,8 @@ export class CharBuilderResources {
 	];
 
 	/**
-	 * Uses which a feature's own text gives, e.g. "a number of times equal to your Proficiency Bonus, and you regain all
-	 *  expended uses when you finish a Long Rest", or "Once you use this trait, you can't use it again until you finish a
-	 *  Short or Long Rest".
+	 * Parse e.g. "a number of times equal to your Proficiency Bonus, and you regain all expended uses when you finish a Long
+	 * Rest", "Once you use this trait, you can't use it again until you finish a Short or Long Rest".
 	 * @return {?{max: number, recharge: string}}
 	 */
 	static getUsesFromText (text, {mods, pb}) {
@@ -216,17 +209,17 @@ export class CharBuilderResources {
 
 		const mOnce = this._RXS_USED_ONCE
 			.map(rx => rx.exec(text))
-			// (Spells which can be cast without a slot are tracked in the Spells tab)
+			// Spells which can be cast without a slot are tracked in the Spells tab
 			.find(m => m && !this._isAboutCasting(text, m));
 		if (!mOnce) return null;
-		// (The sentence which says so, rather than e.g. "When you finish a Short Rest, you can regain...")
+		// Use the matching sentence, to avoid e.g. "When you finish a Short Rest, you can regain..."
 		const [sentence] = text.slice(mOnce.index).split(/(?<=\.)\s+/);
 		return {max: 1, recharge: this._getRechargeFromText(this._RX_REST.test(sentence) ? sentence : text)};
 	}
 
-	/** Uses which take longer than a rest to regain, e.g. "you can't use it again until you finish 1d4 long rests". */
+	/** Parse e.g. "you can't use it again until you finish 1d4 long rests". */
 	static _getSlowUsesFromText (text) {
-		// (E.g. an armor infusion's "has 6 charges")
+		// E.g. an armor infusion's "has 6 charges"
 		const mCharges = /\bhas (\d+) charges\b/i.exec(text);
 		const mDawn = /\bregains (all|\d+d\d+(?: ?\+ ?\d+)?|\d+) (?:of its )?(?:expended )?charges daily at dawn\b/i.exec(text);
 		if (mCharges && mDawn) return {max: Number(mCharges[1]), recharge: this.RECHARGE_DAWN, rechargeAmount: mDawn[1].toLowerCase() === "all" ? null : mDawn[1].replace(/\s+/g, "")};
@@ -235,7 +228,7 @@ export class CharBuilderResources {
 		const mRests = new RegExp(`\\bcan't ${this._RE_USE_AGAIN} until you finish (\\d+d\\d+) long rests\\b`, "i").exec(text);
 		if (mRests) return {max: 1, recharge: this.RECHARGE_RESTS, rechargeRests: mRests[1]};
 
-		// (A 2014 Divine Intervention: a Long Rest, or 7 days if it worked)
+		// 2014 Divine Intervention takes a Long Rest, or 7 days if successful
 		const mDays = new RegExp(`\\bcan't ${this._RE_USE_AGAIN} for (\\d+) days\\b`, "i").exec(text);
 		if (!mDays) return null;
 		const slow = {rechargeRests: mDays[1], rechargeRestsText: `${mDays[1]} days`};
@@ -246,7 +239,7 @@ export class CharBuilderResources {
 
 	static _getRechargeFromText (text) {
 		if (this._RX_REST_SHORT_ONE.test(text)) return this.RECHARGE_SHORT_ONE;
-		// The rest which gives the uses back, rather than e.g. "when you finish a Long Rest, choose..."
+		// Avoid e.g. "when you finish a Long Rest, choose..."
 		const sentences = text.split(/(?<=\.)\s+/).filter(it => this._RX_REST.test(it));
 		const sentence = sentences.find(it => /\b(?:again|regain|expended|spent)\b/i.test(it)) || sentences[0] || text;
 		return /short/i.test(this._RX_REST.exec(sentence)[1]) ? this.RECHARGE_SHORT : this.RECHARGE_LONG;
@@ -263,7 +256,7 @@ export class CharBuilderResources {
 		}
 
 		const mCount = new RegExp(`\\byou can (?:use (?:it|this(?: [\\w']+)?)|do so) (once|twice|(?:${this._RE_NUM}) times)\\b`, "i").exec(text)
-			// (e.g. "You have 3 luck points", "You gain one superiority die")
+			// E.g. "You have 3 luck points", "You gain one superiority die"
 			|| (/\bregains? (?:all|any|your)\b/i.test(text) && new RegExp(`\\byou (?:have|gain) (?:a pool of )?(${this._RE_NUM}) (?:(?!hit\\b|temporary\\b)[\\w']+ )?(?:uses|points?|di(?:e|ce)|d\\d+s)\\b`, "i").exec(text));
 		if (mCount) {
 			const word = mCount[1].split(" ")[0].toLowerCase();
@@ -273,19 +266,18 @@ export class CharBuilderResources {
 		return 0;
 	}
 
-	/** Whether "you can't do so again" (etc.) is about casting a spell. */
+	/** If e.g. "you can't do so again" refers to casting a spell. */
 	static _isAboutCasting (text, match) {
 		const sentences = text.slice(0, match.index + match[0].length).split(/(?<=\.)\s+/);
 		const sentence = sentences.at(-1);
 		if (/\bcast(?:s|ing)?\b[^.]*\b(?:spells?|this way|it|with this)\b/i.test(sentence)) return true;
-		// (e.g. "You can cast Bane once without a spell slot. You can't do so again until...")
+		// E.g. "You can cast Bane once without a spell slot. You can't do so again until..."
 		return /^(?:(?:once|when|after) you do so, )?(?:you|it) (?:can't|must)\b[^.]*\bdo (?:so|this)\b/i.test(sentence) && /\bcast\b/i.test(sentences.at(-2) || "");
 	}
 
-	/** The resource key for a feature's own uses, or those of an entry within it. */
 	static getFeatureResourceKey (f, entry = {}) { return `feature__${f.key || f.name}__${(entry.name || "").toLowerCase()}`; }
 
-	/** The feature, or the entry within one, which gives a class resource, e.g. "Combat Superiority" (within Battle Master). */
+	/** Get the feature, or nested entry, which provides a class resource, e.g. "Combat Superiority" in "Battle Master". */
 	static getEntryOfResource (features, res) {
 		if (!res.rxFeature) return null;
 		for (const f of features) {
@@ -295,22 +287,20 @@ export class CharBuilderResources {
 		return null;
 	}
 
-	/** Whether a feature (or a named entry within it) is what gives a class resource, e.g. "Rage". */
 	static _isFeatureOfResource (res, {name, ancestorNames}) {
 		return !!res.rxFeature && [name, ...ancestorNames].some(it => res.rxFeature.test(it));
 	}
 
 	/**
-	 * Everything with limited uses: class resources, and features (e.g. species traits, feats) whose text gives a number
-	 *  of uses.
-	 * @param metas Class metas.
-	 * @param features The summary's features.
-	 * @param mods Ability modifiers.
-	 * @param pb Proficiency bonus.
-	 * @param usesSpent The `usesSpent` state.
-	 * @param usesRestsLeft The `usesRestsLeft` state.
-	 * @param [itemEntries] Inventory entries, for items with charges.
-	 * @param [counters] The user's own counters.
+	 * @param opts
+	 * @param opts.metas Class metas.
+	 * @param opts.features
+	 * @param opts.mods
+	 * @param opts.pb
+	 * @param opts.usesSpent
+	 * @param [opts.usesRestsLeft]
+	 * @param [opts.itemEntries] Inventory entries.
+	 * @param [opts.counters]
 	 * @return {Array<{key, name, origin, max, spent, recharge, die: ?string, isPool: boolean, restsLeft: ?number}>}
 	 */
 	static getResources ({metas, features, mods, pb, usesSpent, usesRestsLeft = null, itemEntries = [], counters = []}) {
@@ -322,7 +312,7 @@ export class CharBuilderResources {
 		);
 		out.push(...classResources);
 
-		// Other features' own uses, e.g. a Dragonborn's Breath Weapon
+		// Uses parsed from features, e.g. Breath Weapon
 		const seen = new Set();
 		features.forEach(f => {
 			this.getFeatureEntries(f.entity, {name: f.name}).forEach(({entry, name, text, ancestorNames}) => {
@@ -352,7 +342,6 @@ export class CharBuilderResources {
 		});
 	}
 
-	/** Magic items' charges, e.g. a Wand of Fireballs'. */
 	static _getItemResources (itemEntries) {
 		return itemEntries
 			.map(entry => {
@@ -370,7 +359,6 @@ export class CharBuilderResources {
 			.filter(Boolean);
 	}
 
-	/** The user's own counters: `{id, name, max, recharge}`. */
 	static _getCounterResources (counters) {
 		return counters.map(({id, name, max, recharge}) => ({
 			key: this.getCounterKey(id),
@@ -384,10 +372,7 @@ export class CharBuilderResources {
 
 	static getCounterKey (id) { return `counter__${id}`; }
 
-	/**
-	 * A Cleric/Paladin shares one Channel Divinity between the two: "getting the feature again doesn't give you an
-	 *  additional use of it. You gain additional uses only when you reach a class level that explicitly grants them".
-	 */
+	/** Clerics/Paladins share one Channel Divinity, and use the greater of the two classes' uses. */
 	static _getMergedChannelDivinity (classResources) {
 		const [first, ...others] = classResources.filter(res => res.name === "Channel Divinity");
 		if (!others.length) return classResources;
@@ -402,10 +387,10 @@ export class CharBuilderResources {
 			.map(res => res === first ? merged : res);
 	}
 
-	/** Features which improve how another's uses are regained, e.g. "You regain all expended uses of your Warding Flare when you finish a Short or Long Rest". */
+	/** E.g. "You regain all expended uses of your Warding Flare when you finish a Short or Long Rest". */
 	static _mutRechargeFromFeatures ({resources, features}) {
 		features.forEach(f => this.getFeatureEntries(f.entity, {name: f.name}).forEach(({text}) => {
-			// (A 2024 Greater Divine Intervention's Wish: "you can't use Divine Intervention again until you finish 2d4 Long Rests")
+			// E.g. "you can't use Divine Intervention again until you finish 2d4 Long Rests"
 			const mSlow = /\bcan't use ([A-Z][\w' ]+?) again until you finish (\d+d\d+) long rests\b/i.exec(text);
 			const resSlow = mSlow ? resources.find(it => it.name.toLowerCase() === mSlow[1].toLowerCase()) : null;
 			if (resSlow) resSlow.cooldown = {rechargeRests: mSlow[2], rechargeRestsText: `${mSlow[2]} Long Rests`};
@@ -421,10 +406,7 @@ export class CharBuilderResources {
 		}));
 	}
 
-	/**
-	 * A feature, and the named entries within it (e.g. a Monk's Flurry of Blows, within Ki), each with its own text
-	 *  (not that of the named entries within it).
-	 */
+	/** Get a feature and its nested named entries (e.g. Flurry of Blows in Ki), each with only its own text. */
 	static getFeatureEntries (entity, {name = null} = {}) {
 		const cached = this._FEATURE_ENTRIES_CACHE.get(entity);
 		if (cached?.name === name) return cached.out;
@@ -437,10 +419,10 @@ export class CharBuilderResources {
 			const ancestorNamesChild = nameEnt ? [...ancestorNames, nameEnt] : ancestorNames;
 			const walkChildren = children => (children || []).forEach(child => {
 				if (!child || typeof child !== "object") return;
-				// (Options to choose from, e.g. every Eldritch Invocation, aren't the character's)
+				// Skip options, as the character may not have these
 				if (child.type === "options") return;
 				if (child.name && child.type !== "item") return walk(child, depth + 1, ancestorNamesChild);
-				// (Unnamed wrappers: look within)
+				// Unnamed wrapper
 				if (!child.name && child.entries) walkChildren(child.entries);
 			});
 			walkChildren(ent.entries);
@@ -452,7 +434,7 @@ export class CharBuilderResources {
 
 	static _FEATURE_ENTRIES_CACHE = new WeakMap();
 
-	/** An entry's text, without that of the named entries within it. */
+	/** Get the text of an entry, excluding that of nested named entries. */
 	static _getOwnText (ent) {
 		const out = [];
 		const walk = (it, isRoot) => {
@@ -469,17 +451,14 @@ export class CharBuilderResources {
 		return out.join(" ");
 	}
 
-	/**
-	 * The resources which a feature (or a named entry within it) uses: its own uses, or else the class resources it
-	 *  spends; including those of the features it is within (e.g. a 2024 Cleric's Divine Spark, within Channel Divinity).
-	 */
+	/** Get the resources used by a feature/nested entry: its own, any it spends, and those of its ancestors. */
 	static getResourcesForEntry (resources, {name, text, featureKey = null, ancestorNames = []}) {
 		const own = resources.filter(res => res.featureKey && res.featureKey === featureKey);
 		if (own.length) return own;
 		return resources.filter(res => !res.featureKey && (this._isFeatureOfResource(res, {name, ancestorNames}) || res.rxText?.test(text)));
 	}
 
-	/** As above, for a feature as a whole, including the uses of entries within it (e.g. the Luck Points of the 2024 Lucky feat). */
+	/** Get the resources used by a feature, including those of its nested entries. */
 	static getResourcesForFeature (resources, f) {
 		const keyPrefix = this.getFeatureResourceKey(f);
 		const own = resources.filter(res => res.featureKey?.startsWith(keyPrefix));
@@ -495,26 +474,24 @@ export class CharBuilderResources {
 
 	static _getRolled (expr) { return Math.max(0, Number(isNaN(expr) ? Renderer.dice.parseRandomise2(`${expr}`) : expr) || 0); }
 
-	/** How many Long Rests a use takes to come back, rolled if need be (e.g. "1d4"). */
 	static getRolledRests ({rechargeRests}) { return Math.max(1, this._getRolled(rechargeRests)); }
 
 	/**
-	 * The `usesSpent` and `usesRestsLeft` states after a rest.
+	 * Get the `usesSpent`/`usesRestsLeft` states following a rest.
 	 * @param opts
 	 * @param opts.resources
-	 * @param opts.grantedUses Uses of spells cast without a slot.
+	 * @param [opts.grantedUses] Uses of granted spells.
 	 * @param opts.usesSpent
 	 * @param opts.usesRestsLeft
 	 * @param opts.isLong
-	 * @param [opts.isDawn] If a new day began during a Long Rest.
 	 */
-	static getUsesAfterRest ({resources, grantedUses = [], usesSpent, usesRestsLeft, isLong, isDawn = true}) {
-		// (A Long Rest also clears the uses of anything the character no longer has)
+	static getUsesAfterRest ({resources, grantedUses = [], usesSpent, usesRestsLeft, isLong}) {
+		// Long Rests also clear uses of features which the character no longer has
 		const out = {usesSpent: isLong ? {} : {...(usesSpent || {})}, usesRestsLeft: {}};
 
 		resources.forEach(res => {
 			if (!res.spent) return;
-			const {spent, restsLeft} = this._getAfterRest({res, restsLeft: usesRestsLeft?.[res.key], isLong, isDawn});
+			const {spent, restsLeft} = this._getAfterRest({res, restsLeft: usesRestsLeft?.[res.key], isLong});
 			if (spent > 0) out.usesSpent[res.key] = spent;
 			else delete out.usesSpent[res.key];
 			if (spent > 0 && restsLeft) out.usesRestsLeft[res.key] = restsLeft;
@@ -525,7 +502,7 @@ export class CharBuilderResources {
 		return out;
 	}
 
-	static _getAfterRest ({res, restsLeft, isLong, isDawn}) {
+	static _getAfterRest ({res, restsLeft, isLong}) {
 		const {recharge, spent} = res;
 
 		if (restsLeft || recharge === this.RECHARGE_RESTS) {
@@ -537,7 +514,7 @@ export class CharBuilderResources {
 		switch (recharge) {
 			case this.RECHARGE_SHORT: return {spent: 0};
 			case this.RECHARGE_SHORT_ONE: return {spent: isLong ? 0 : spent - 1};
-			case this.RECHARGE_DAWN: return {spent: !isLong || !isDawn ? spent : res.rechargeAmount ? Math.max(0, spent - this._getRolled(res.rechargeAmount)) : 0};
+			case this.RECHARGE_DAWN: return {spent: !isLong ? spent : res.rechargeAmount ? Math.max(0, spent - this._getRolled(res.rechargeAmount)) : 0};
 			case this.RECHARGE_NONE: return {spent};
 			default: return {spent: isLong ? 0 : spent};
 		}
@@ -563,7 +540,7 @@ export class CharBuilderResources {
 		"subclass feature",
 	]);
 
-	/** Whether some text describes an action, a Bonus Action, or a Reaction, by whichever it mentions first. */
+	/** Get the action type which is mentioned first. */
 	static getActionType (text) {
 		const matches = [
 			[this.ACTION_TYPE_REACTION, /\b(?:use|take|spend|expend) (?:your|a|the) reaction\b|\bas a reaction\b|\btake a reaction\b/i],
@@ -579,10 +556,7 @@ export class CharBuilderResources {
 		return matches[0]?.type || null;
 	}
 
-	/**
-	 * Actions, Bonus Actions, and Reactions which features give (e.g. Rage, Cunning Action, Uncanny Dodge).
-	 * @return {Array<{name, type, origin, entry, feature, resources}>}
-	 */
+	/** @return {Array<{name, type, origin, entry, feature, resources}>} */
 	static getFeatureActions ({features, resources}) {
 		const out = [];
 		const seen = new Set();
@@ -590,7 +564,7 @@ export class CharBuilderResources {
 			if (this._FEATURE_NAMES_NOT_ACTIONS.has((f.name || "").toLowerCase())) return;
 			const namesAction = new Set();
 			this.getFeatureEntries(f.entity, {name: f.name}).forEach(({entry, name, text, ancestorNames}) => {
-				// (The details of an action, e.g. Rage's Duration, aren't actions of their own)
+				// Skip an action's details, e.g. Rage's "Duration"
 				if (ancestorNames.some(it => namesAction.has(it))) return;
 				const type = this.getActionType(text);
 				if (!type) return;

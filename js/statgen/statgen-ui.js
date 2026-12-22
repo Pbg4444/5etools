@@ -95,7 +95,7 @@ export class StatGenUi extends BaseComponent {
 
 	get MODES () { return this._MODES; }
 
-	// region Locking (e.g. choices made before, in the Character Builder)
+	// region Locking
 	/** @param fn `({kind: "base"|"asi"|"additionalFeats", namespace?, ix?}) => boolean` */
 	setFnIsLocked (fn) { this._fnIsLocked = fn; }
 	isLocked (meta) { return !!this._fnIsLocked?.(meta); }
@@ -110,7 +110,7 @@ export class StatGenUi extends BaseComponent {
 		else if (ele.title === StatGenUi._LOCK_TITLE) ele.removeAttribute("title");
 	}
 
-	/** Lock (or unlock) an element now, and whenever `doRefreshLocks` is called. */
+	/** Apply locks now, and on `doRefreshLocks`. */
 	_registerLock (ele, meta) {
 		(this._lockTargets ||= new Map()).set(ele, meta);
 		StatGenUi._doApplyLock(ele, this.isLocked(meta));
@@ -1309,10 +1309,10 @@ export class StatGenUi extends BaseComponent {
 
 		const handleEntity = ({propIxEntity, page, propData, propHash}) => {
 			const ent = out.state[propIxEntity] == null || !~this._state[propIxEntity] ? null : this[propData][out.state[propIxEntity]];
-			// (An index past the end of the list, e.g. from an old save, is no entity)
+			// The index may be out of range, e.g. for an old save
 			if (!ent) {
 				delete out.state[propIxEntity];
-				// Keep a saved entity which isn't loaded (e.g. from homebrew which failed to load), rather than losing it
+				// Maintain saved entities which are not loaded, e.g. homebrew
 				if (this._unresolvedHashes?.[propHash]) out.state[propHash] = this._unresolvedHashes[propHash];
 				return;
 			}
@@ -1370,7 +1370,7 @@ export class StatGenUi extends BaseComponent {
 
 		saved.state.common_isAllowTashasRules = VetoolsConfig.get("styleSwitcher", "style") !== SITE_STYLE__ONE;
 
-		// Saved entities which aren't loaded (see `getSaveableState`)
+		// Saved entities which are not loaded; see `getSaveableState`
 		this._unresolvedHashes = {};
 
 		const handleEntityHash = ({propHash, page, propData, propIxEntity}) => {

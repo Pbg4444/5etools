@@ -1,15 +1,11 @@
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 
-/**
- * Proficiency and expertise choices, shown in the step where whatever grants them (a class, species, background, or
- * feat) is chosen.
- */
+/** Proficiency/expertise choices, shown in the step of the entity which grants them. */
 export class CharBuilderProfUi {
 	/**
-	 * @param ui The builder.
-	 * @param fnFilter `(src) => boolean`, for both proficiency sources and expertise sources (each has `group` and,
-	 *   for those from a class, `classIx`).
+	 * @param ui
+	 * @param fnFilter `(src) => boolean`; sources have a `group`, and those from classes a `classIx`.
 	 */
 	static getSources (ui, fnFilter) {
 		const summary = ui.summary;
@@ -19,7 +15,6 @@ export class CharBuilderProfUi {
 		};
 	}
 
-	/** A message describing the proficiency/expertise choices still to make, or `null`. */
 	static getMissingMessage (ui, fnFilter) {
 		const summary = ui.summary;
 		const {profSources, expertiseSources} = this.getSources(ui, fnFilter);
@@ -40,10 +35,10 @@ export class CharBuilderProfUi {
 	}
 
 	/**
-	 * @param ui The builder.
-	 * @param fnFilter See `getSources`.
-	 * @param fnRerender Called after a choice is changed.
-	 * @param [title] Heading for the section.
+	 * @param ui
+	 * @param fnFilter As per `getSources`.
+	 * @param fnRerender
+	 * @param [title]
 	 * @return {?HTMLElement}
 	 */
 	static render ({ui, fnFilter, fnRerender, title = "Proficiencies"}) {
@@ -51,7 +46,7 @@ export class CharBuilderProfUi {
 		const {profSources, expertiseSources} = this.getSources(ui, fnFilter);
 		if (!profSources.length && !expertiseSources.length) return null;
 
-		// Track which values are granted by which source/choice (across all sources), to flag duplicates
+		// Track values across all sources, to flag duplicates
 		const grantCounts = {};
 		summary.getProfSources().forEach(src => {
 			const {meta, picks} = summary.getResolvedProfSource(src);
@@ -65,11 +60,48 @@ export class CharBuilderProfUi {
 			...expertiseSources.map(src => this._render_getExpertise({ui, src, profs, fnRerender})),
 		];
 
-		return veT`<div class="ve-flex-col ve-mb-2 ve-charbuilder__profs">
+		return veT`<div class="ve-flex-col ve-mb-2">
 			<div class="ve-bold ve-mb-1">${title}</div>
 			${eles}
 		</div>`;
 	}
+
+	/** Render to a wrapper, re-rendering on change. */
+	static doRenderTo (wrp, opts) {
+		const wrpScroll = CharBuilderUtil.getScrollParent(wrp);
+		const scrollTop = wrpScroll?.scrollTop;
+
+		wrp.vee.empty();
+		this.render({...opts, fnRerender: () => this.doRenderTo(wrp, opts)})?.vee.appendTo(wrp);
+
+		if (wrpScroll && scrollTop != null) wrpScroll.scrollTop = scrollTop;
+	}
+
+	/* -------------------------------------------- */
+
+	static getHtmlProficiencies ({proficiencies}) {
+		return [
+			["Armor", proficiencies.armor.map(it => Renderer.get().render(`${it}`))],
+			["Weapons", proficiencies.weapons.map(it => Renderer.get().render(`${it}`))],
+			["Tools", [...[...proficiencies.tools].map(it => it.toTitleCase()), ...proficiencies.toolsText.map(it => Renderer.get().render(it))]],
+			["Languages", [...proficiencies.languages].map(it => it.toTitleCase())],
+		]
+			.map(([name, vals]) => `<div class="ve-mb-1"><b>${name}:</b> ${vals.length ? vals.join(", ") : `<span class="ve-muted">\u2014</span>`}</div>`)
+			.join("");
+	}
+
+	static getHtmlDefenses ({resist, immune, conditionImmune}) {
+		return [
+			["Resistances", resist?.length && Parser.getFullImmRes(resist)],
+			["Immunities", immune?.length && Parser.getFullImmRes(immune)],
+			["Condition Immunities", conditionImmune?.length && Parser.getFullCondImm(conditionImmune)],
+		]
+			.filter(([, text]) => text)
+			.map(([name, text]) => `<div class="ve-mb-1"><b>${name}:</b> ${text}</div>`)
+			.join("");
+	}
+
+	/* -------------------------------------------- */
 
 	static _getTypeName (type) {
 		switch (type) {
@@ -113,7 +145,7 @@ export class CharBuilderProfUi {
 				title: this._getChoiceTitle({choice, src, summary}),
 				count: choice.count,
 				options: options.map(val => {
-					// Granted by a different source or choice: picking it here would be wasted
+					// Already granted by another source/choice
 					const isTakenElsewhere = (grantCounts[val] || 0) - (picksCur.includes(val) ? 1 : 0) > 0;
 					return {
 						uid: val,
@@ -176,7 +208,7 @@ export class CharBuilderProfUi {
 		const fixed = src.fixed.filter(sk => profs.skills.has(sk));
 		const skillsProficient = [...profs.skills].sort(SortUtil.ascSortLower);
 
-		// Skills which already have expertise from another source (or are always expert from this one) can't be picked
+		// Disable skills with expertise from another source, or fixed expertise from this source
 		const takenElsewhere = new Set([...profs.expertiseFixed, ...profs.expertiseChosen].filter(sk => !picks.includes(sk)));
 
 		const list = !src.count ? null : CharBuilderStepBase.getChoiceList({
@@ -194,7 +226,7 @@ export class CharBuilderProfUi {
 				return (builder.expertise || []).includes(sk);
 			}),
 			fnSetPicks: nxt => {
-				// Tie every source's current picks to it, so that changing this one doesn't shift the others
+				// Pin the current picks of every source, to avoid these shifting on change
 				const nxtAll = MiscUtil.copyFast({...profs.expertiseBySource});
 				nxtAll[src.key] = nxt;
 				ui.state.expertiseChoices = nxtAll;

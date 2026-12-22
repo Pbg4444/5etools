@@ -1,9 +1,6 @@
 import {CharBuilderUtil} from "./charbuilder-util.js";
 
-/**
- * What worn or held (and, where needed, attuned) magic items give, e.g. a Cloak of Protection's +1 to AC and saving
- * throws. Armor's and shields' own bonuses are part of their AC, and weapons' of their attacks.
- */
+/** Bonuses from magic items, excluding those of armor/shields to their own AC, and of weapons to their own attacks. */
 export class CharBuilderItemEffects {
 	static ATTUNEMENT_MAX_DEFAULT = 3;
 
@@ -32,10 +29,10 @@ export class CharBuilderItemEffects {
 
 	static isAttunable (item) { return !!item?.reqAttune; }
 
-	/** (Some items only need attunement for a part of what they do.) */
+	/** "Optional" items only require attunement for some of their properties. */
 	static isAttunementNeeded (item) { return this.isAttunable(item) && item.reqAttune !== "optional"; }
 
-	/** An item which is used up, or read once (e.g. a Tome of Understanding), rather than worn. */
+	/** Consumables, and items used once (e.g. a Tome of Understanding). */
 	static _isUsedUp (item) {
 		const abv = CharBuilderUtil.getItemTypeAbv(item);
 		if ([Parser.ITM_TYP_ABV__POTION, Parser.ITM_TYP_ABV__SCROLL, Parser.ITM_TYP_ABV__AMMUNITION, Parser.ITM_TYP_ABV__FOOD_AND_DRINK].includes(abv)) return true;
@@ -43,28 +40,26 @@ export class CharBuilderItemEffects {
 		return /^(?:manual|tome) of\b/i.test(item.name) && !!item.ability;
 	}
 
-	/** Whether an item can be worn or held for what it gives: armor, a shield, a weapon, or e.g. a Ring of Protection. */
 	static isEquippable (item) {
 		if (!item) return false;
 		if (CharBuilderUtil.isArmor(item) || CharBuilderUtil.isShield(item) || CharBuilderUtil.isWeapon(item)) return true;
 		return this._PROPS_PASSIVE.some(prop => item[prop] != null) && !this._isUsedUp(item);
 	}
 
-	/** Whether an item gives its magic: it is equipped (if it can be), and attuned (if it must be). */
+	/** An item is active if it is equipped (if equippable) and attuned (if required). */
 	static isActive ({item, isEquipped, isAttuned, quantity}) {
 		if (!item || quantity <= 0) return false;
 		if (this.isEquippable(item) && !isEquipped) return false;
 		return !this.isAttunementNeeded(item) || !!isAttuned;
 	}
 
-	/** Without attunement, a magic weapon or armor is only as good as its mundane version. */
+	/** Get the mundane version of a magic weapon/armor, for use when not attuned. */
 	static getWithoutMagic (item) {
 		const out = {...item};
 		["bonusAc", "bonusWeapon", "bonusWeaponAttack", "bonusWeaponDamage", "critThreshold"].forEach(prop => delete out[prop]);
 		return out;
 	}
 
-	/** How many items the character can be attuned to at once: three, or more for e.g. an Artificer. */
 	static getAttunementMax (features) {
 		return Math.max(
 			this.ATTUNEMENT_MAX_DEFAULT,
@@ -137,7 +132,7 @@ export class CharBuilderItemEffects {
 		const bonus = Number(item.bonusAc) || 0;
 		if (!bonus) return null;
 		const sentence = sentences.find(it => /\bbonus to (?:your |their )?(?:AC|Armor Class)\b/i.test(it)) || "";
-		// (For one attack, or for others, e.g. a chariot's riders)
+		// Skip temporary bonuses, and bonuses for others (e.g. a chariot's riders)
 		if (/\breaction\b|\buntil the (?:start|end)\b|\briders\b|\bon the boat\b|\bsphere\b/i.test(sentence)) return null;
 		return {
 			bonus,
@@ -155,13 +150,13 @@ export class CharBuilderItemEffects {
 		if (!bonus) return out;
 		const sentence = sentences.find(it => /\bsaving throws?\b/i.test(it) && /[+-]\d+ (?:bonus|penalty)\b/i.test(it)) || "";
 		if (/\bdeath saving throws?\b/i.test(sentence)) return [...out, {rolls: ["save:death"], bonus}];
-		// (Not against everything, e.g. "against spells")
+		// Skip conditional bonuses, e.g. "against spells"
 		if (/\bsaving throws? against\b/i.test(sentence)) return out;
 		const abs = Parser.ABIL_ABVS.filter(ab => new RegExp(`\\b${Parser.attAbvToFull(ab)} saving throws?\\b`, "i").test(sentence));
 		return [...out, {rolls: abs.length ? abs.map(ab => `save:${ab}`) : ["save"], bonus}];
 	}
 
-	/** E.g. a Rod of the Pact Keeper only helps with "your warlock spells". */
+	/** E.g. "your warlock spells" (Rod of the Pact Keeper) */
 	static _getMeta_spellClasses (text) {
 		const m = /\bof your ([a-z]+(?:(?:, and |, or | and | or |, )[a-z]+)*) spells\b/i.exec(text);
 		if (!m) return null;
@@ -169,7 +164,7 @@ export class CharBuilderItemEffects {
 		return names.length ? new Set(names) : null;
 	}
 
-	/** Bonuses to attacks made with something else, e.g. unarmed strikes (Wraps of Unarmed Power) or bows (Bracers of Archery). */
+	/** Bonuses to other attacks, e.g. unarmed strikes (Wraps of Unarmed Power), bows (Bracers of Archery) */
 	static _getMeta_weapons ({item, text}) {
 		const attack = (Number(item.bonusWeapon) || 0) + (Number(item.bonusWeaponAttack) || 0);
 		const damage = (Number(item.bonusWeapon) || 0) + (Number(item.bonusWeaponDamage) || 0);
@@ -194,7 +189,6 @@ export class CharBuilderItemEffects {
 
 	// region Totals
 
-	/** Ability scores with e.g. a Belt of Giant Strength. */
 	static getAbilityScores ({scores, items}) {
 		const out = {...scores};
 		const metas = items.map(it => this.getMeta(it));
@@ -211,7 +205,7 @@ export class CharBuilderItemEffects {
 
 	static getCheckBonus (items) { return items.map(it => this.getMeta(it).checks).sum(); }
 
-	/** @param rolls What the saving throw is, e.g. `["save", "save:con"]`. */
+	/** @param rolls E.g. `["save", "save:con"]` */
 	static getSaveBonus (items, rolls) {
 		return items
 			.flatMap(it => this.getMeta(it).saves)
@@ -228,19 +222,19 @@ export class CharBuilderItemEffects {
 			.map(({item, ac}) => ({name: item.name, bonus: ac.bonus}));
 	}
 
-	/** Bonuses to spell attacks and save DCs, for a class's spells (or `null`, for others, e.g. from a feat). */
+	/** `className` is `null` for non-class spells, e.g. from a feat. */
 	static getSpellBonuses (items, {className = null} = {}) {
 		const metas = items
 			.map(it => this.getMeta(it))
 			.filter(({spellClasses}) => !spellClasses || (className && spellClasses.has(className.toLowerCase())));
-		// (Only one spellcasting focus can be used for a spell, so the best of them counts)
+		// Only one spellcasting focus can be used per spell
 		return {
 			attack: Math.max(0, ...metas.map(it => it.spellAttack)),
 			dc: Math.max(0, ...metas.map(it => it.spellDc)),
 		};
 	}
 
-	/** Bonuses to attacks with a weapon, or (without one) to unarmed strikes, e.g. from Bracers of Archery. */
+	/** `weapon` is `null` for unarmed strikes. */
 	static getWeaponBonuses (items, {weapon = null} = {}) {
 		const out = {attack: 0, damage: 0, names: []};
 		items.forEach(item => this.getMeta(item).weapons.forEach(meta => {
@@ -262,7 +256,7 @@ export class CharBuilderItemEffects {
 
 	static getWeaponProficiencies (items) { return items.flatMap(it => this.getMeta(it).weaponProfs); }
 
-	/** Speeds from items which always give them, e.g. a Ring of Swimming; others (e.g. Boots of Speed) are switched on. */
+	/** Excludes items which must be activated, e.g. Boots of Speed. */
 	static getSpeedMetas (items) {
 		return items
 			.map(item => ({item, meta: this.getMeta(item)}))
@@ -276,10 +270,7 @@ export class CharBuilderItemEffects {
 
 	// region Charges
 
-	/**
-	 * An item's charges, e.g. a Wand of Fireballs' seven.
-	 * @return {?{max: number, recharge: ?string, amount: ?string}} `amount` is a number, or dice (e.g. "1d6+1"); all of them if not given.
-	 */
+	/** @return {?{max: number, recharge: ?string, amount: ?string}} `amount` is a number or dice; `null` for all charges. */
 	static getCharges (item) {
 		const max = typeof item?.charges === "number" ? item.charges : Number(item?.charges) || 0;
 		if (!max || max < 0) return null;

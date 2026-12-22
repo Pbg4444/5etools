@@ -1,6 +1,6 @@
 import {CharBuilderResources} from "./charbuilder-resources.js";
 
-/** The user's own counters, e.g. for a boon's uses: made and changed in the sheet's list of limited uses. */
+/** Custom counters. */
 export class CharSheetCounters {
 	static _RECHARGES = [
 		{recharge: CharBuilderResources.RECHARGE_LONG, name: "Long Rest"},
@@ -9,10 +9,6 @@ export class CharSheetCounters {
 		{recharge: CharBuilderResources.RECHARGE_NONE, name: "By hand"},
 	];
 
-	/**
-	 * @param ui The `CharBuilderUi` holding the character.
-	 * @param fnRender Called to re-render the sheet, when nothing but which counter is being edited changed.
-	 */
 	constructor ({ui, fnRender}) {
 		this._ui = ui;
 		this._fnRender = fnRender;
@@ -50,7 +46,6 @@ export class CharSheetCounters {
 		this._ui.proxyAssignSimple("state", {counters: this._state.counters.filter(it => it.id !== id), usesSpent});
 	}
 
-	/** The fields of the counter being edited, in place of its row. */
 	getRowEdit (id) {
 		const counter = (this._state.counters || []).find(it => it.id === id);
 		if (!counter) return null;
@@ -59,7 +54,7 @@ export class CharSheetCounters {
 		iptName.value = counter.name || "";
 		iptName.vee.onn("change", () => this._doUpdate(id, {name: iptName.value.trim()}));
 
-		const iptMax = veT`<input class="ve-form-control ve-input-xs ve-text-center ve-charsheet__ipt-num ve-charsheet__ipt-uses" type="number" inputmode="numeric" min="1" max="999" title="Number of uses">`;
+		const iptMax = veT`<input class="ve-form-control ve-input-xs ve-text-center ve-charsheet__ipt-uses" type="number" inputmode="numeric" min="1" max="999" title="Number of uses">`;
 		iptMax.value = `${counter.max || 1}`;
 		iptMax.vee.onn("change", () => this._doUpdate(id, {max: Math.max(1, Math.min(999, Math.round(Number(iptMax.value)) || 1))}));
 

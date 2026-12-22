@@ -8,9 +8,7 @@ import {CharBuilderItemEffects} from "./charbuilder-item-effects.js";
 import {CharBuilderResources} from "./charbuilder-resources.js";
 import {CharBuilderRollMods} from "./charbuilder-roll-mods.js";
 
-/**
- * Derives the computed character (proficiencies, inventory, sheet values) from the builder's state.
- */
+/** Derives the character (proficiencies, inventory, sheet values, etc.) from the builder's state. */
 export class CharBuilderSummary {
 	constructor ({parent}) {
 		this._parent = parent;
@@ -39,7 +37,7 @@ export class CharBuilderSummary {
 		const languagesAll = new Set();
 		const languagesStandard = new Set();
 		const languagesExotic = new Set();
-		// Restrict "standard"/"exotic" pools to core rulebooks (and homebrew/prerelease), to avoid setting-specific languages
+		// Restrict "standard"/"exotic" pools to core rulebooks and homebrew/prerelease, to avoid setting-specific languages
 		const isCoreLanguage = lang => [Parser.SRC_PHB, Parser.SRC_XPHB].includes(lang.source)
 			|| PrereleaseUtil.hasSourceJson(lang.source)
 			|| BrewUtil2.hasSourceJson(lang.source);
@@ -91,13 +89,12 @@ export class CharBuilderSummary {
 
 	// region Proficiency sources
 
-	/** Builder steps in which proficiency (and expertise) choices are made: where the class, species, etc. granting them is chosen. */
+	/** The builder step in which the proficiencies of a source are chosen. */
 	static PROF_GROUP_CLASS = "class";
 	static PROF_GROUP_SPECIES = "species";
 	static PROF_GROUP_BACKGROUND = "background";
 	static PROF_GROUP_ABILITIES = "abilities";
 
-	/** The step in which a feat is chosen, by the stat generator's namespace for it (or "class", for a class feat). */
 	static _getFeatProfGroup (origin) {
 		switch (origin) {
 			case "race": return this.PROF_GROUP_SPECIES;
@@ -107,9 +104,7 @@ export class CharBuilderSummary {
 		}
 	}
 
-	/**
-	 * @return {Array<{key: string, label: string, type: string, blocks: Array<object>, group: string, classIx?: number}>}
-	 */
+	/** @return {Array<{key: string, label: string, type: string, blocks: Array<object>, group: string, classIx?: number}>} */
 	getProfSources () {
 		const out = [];
 
@@ -129,7 +124,7 @@ export class CharBuilderSummary {
 			if (profs?.skills?.length) out.push({...base, key: `${keyBase}__skill`, type: CharBuilderUtil.PROF_TYPE_SKILL, blocks: profs.skills});
 			if (profs?.toolProficiencies?.length) out.push({...base, key: `${keyBase}__tool`, type: CharBuilderUtil.PROF_TYPE_TOOL, blocks: profs.toolProficiencies});
 
-			// (e.g. a College of Lore Bard's three skills)
+			// E.g. a College of Lore Bard's three skills
 			this._getClassFeatureProfs(meta).forEach(({entity, level, isSubclass, profs}) => {
 				const toBlocks = block => block ? [block] : null;
 				pushEntityProfs({
@@ -144,7 +139,7 @@ export class CharBuilderSummary {
 
 		pushEntityProfs({keyBase: `race_${this._getEntityKey(this._parent.race)}`, label: `Species: ${CharBuilderUtil.getEntityDisplayName(this._parent.race)}`, ent: this._parent.race, group: this.constructor.PROF_GROUP_SPECIES});
 
-		// Under the 2024 rules, languages are granted during character creation rather than by species
+		// 2024 characters gain languages during character creation, rather than from their species
 		if (this._isModernLanguageRules()) {
 			out.push({key: "rules__language", label: "Character Creation", type: CharBuilderUtil.PROF_TYPE_LANGUAGE, blocks: [{common: true, anyStandard: 2}], group: this.constructor.PROF_GROUP_SPECIES, classIx: null});
 		}
@@ -157,7 +152,6 @@ export class CharBuilderSummary {
 		return out;
 	}
 
-	/** The proficiencies which a class's and subclass's features (and the options chosen for them) grant. */
 	_getClassFeatureProfs (meta) {
 		return [
 			...CharBuilderUtil.getFeatures(meta),
@@ -166,7 +160,6 @@ export class CharBuilderSummary {
 			.map(({entity, level, isSubclass}) => ({entity, level, isSubclass, profs: CharBuilderFeatureProfs.get(entity, {cls: meta.cls, pools: this.getOptionPools()})}));
 	}
 
-	/** Whether a proficiency source still has choices to make. */
 	isProfSourceIncomplete (src) {
 		const {picks} = this.getResolvedProfSource(src);
 		return picks.flat().some(it => it == null);
@@ -191,9 +184,7 @@ export class CharBuilderSummary {
 
 	getProfChoiceKey (src, ixSet, ixChoice) { return `${src.key}${CharBuilderSummary._UID_SEP}${ixSet}${CharBuilderSummary._UID_SEP}${ixChoice}`; }
 
-	/**
-	 * @return {{ixSet: number, meta: {fixed: string[], choices: Array}, picks: Array<Array<?string>>}}
-	 */
+	/** @return {{ixSet: number, meta: {fixed: string[], choices: Array}, picks: Array<Array<?string>>}} */
 	getResolvedProfSource (src) {
 		const ixSet = this.getProfSourceIxSet(src);
 		const meta = CharBuilderUtil.getProfSetMeta(src.blocks[ixSet], src.type);
@@ -228,9 +219,6 @@ export class CharBuilderSummary {
 		languageExotic: "any exotic language",
 	};
 
-	/**
-	 * Aggregate proficiencies from all sources.
-	 */
 	getProficiencies () {
 		const skills = new Set();
 		const tools = new Set();
@@ -246,13 +234,7 @@ export class CharBuilderSummary {
 
 		this.getProfSources().forEach(src => {
 			const {meta, picks} = this.getResolvedProfSource(src);
-			meta.fixed.forEach(val => {
-				const cat = this._getPickCategory(val, src.type);
-				if (cat === "skill") skills.add(val);
-				else if (cat === "language") languages.add(val);
-				else tools.add(val);
-			});
-			picks.flat().filter(Boolean).forEach(val => {
+			[...meta.fixed, ...picks.flat().filter(Boolean)].forEach(val => {
 				const cat = this._getPickCategory(val, src.type);
 				if (cat === "skill") skills.add(val);
 				else if (cat === "language") languages.add(val);
@@ -270,7 +252,7 @@ export class CharBuilderSummary {
 			const norm = CharBuilderUtil.getCleanProfName(it);
 			if (!norm || weaponsNorm.has(norm)) return;
 			weaponsNorm.add(norm);
-			// Also track the singular form of e.g. "longswords"
+			// Include the singular form of e.g. "longswords"
 			if (norm.endsWith("s")) weaponsNorm.add(norm.slice(0, -1));
 			weapons.push(typeof it === "object" ? it.full || it.proficiency : it);
 		});
@@ -297,7 +279,7 @@ export class CharBuilderSummary {
 				));
 			});
 
-		// Saving throws from feats (e.g. Resilient, for the ability its increase went to) and class features
+		// Saving throws from feats (e.g. Resilient) and class features
 		this.getFeats().forEach(({feat, abilityChosen}) => {
 			(feat.savingThrowProficiencies || []).forEach(set => {
 				Parser.ABIL_ABVS.filter(ab => set[ab] === true).forEach(ab => saves.add(ab));
@@ -315,7 +297,7 @@ export class CharBuilderSummary {
 		const {chosen: expertiseChosen, bySource: expertiseBySource} = this.getChosenExpertise({skills, expertiseMeta, fixed: expertiseFixedProficient});
 		const expertise = new Set([...expertiseFixedProficient, ...expertiseChosen]);
 
-		// Apply manual changes made on the character sheet
+		// Apply overrides set on the character sheet
 		const st = this._parent.state;
 		Object.entries(st.skillOverrides || {}).forEach(([skill, val]) => {
 			if (val == null) return;
@@ -334,8 +316,8 @@ export class CharBuilderSummary {
 	}
 
 	/**
-	 * The user's chosen expertise, by the source granting it, limited to proficient skills and to each source's number
-	 * of picks. Picks made before expertise was chosen per source are shared out among the sources without their own.
+	 * Get chosen expertise, limited to proficient skills and each source's count. Legacy picks, which have no source, are
+	 * distributed among sources without picks.
 	 * @return {{chosen: string[], bySource: Object<string, string[]>}}
 	 */
 	getChosenExpertise ({skills, expertiseMeta, fixed}) {
@@ -368,10 +350,7 @@ export class CharBuilderSummary {
 
 	// region Expertise
 
-	/**
-	 * Class/subclass features which grant expertise. `count` is the number of skills chosen; `fixed` are skills which
-	 * are always granted expertise.
-	 */
+	/** `count` is the number of skills to choose; `fixed` skills always gain expertise. */
 	static _EXPERTISE_FEATURES = {
 		"expertise": {count: 2},
 		"deft explorer": {count: 1},
@@ -380,9 +359,7 @@ export class CharBuilderSummary {
 		"survivalist": {count: 0, fixed: ["nature", "survival"]},
 	};
 
-	/**
-	 * @return {{sources: Array<{key: string, label: string, count: number, fixed: string[], group: string, classIx: ?number}>, cntChoosable: number, fixed: string[]}}
-	 */
+	/** @return {{sources: Array<{key: string, label: string, count: number, fixed: string[], group: string, classIx: ?number}>, cntChoosable: number, fixed: string[]}} */
 	getExpertiseMeta () {
 		const sources = [];
 
@@ -410,7 +387,7 @@ export class CharBuilderSummary {
 		]
 			.filter(({ent}) => ent?.expertise?.length)
 			.forEach(({ent, keyBase, group, classIx}) => {
-				// Use the first set of options, as with other proficiency blocks
+				// Use the first set, as per other proficiencies
 				const [set] = ent.expertise;
 				const fixed = Object.keys(set).filter(k => set[k] === true && Parser.SKILL_TO_ATB_ABV[k]);
 				const count = Number(set.anyProficientSkill || 0) + Number(set.anySkill || 0);
@@ -432,8 +409,7 @@ export class CharBuilderSummary {
 	// region Feats
 
 	/**
-	 * Feats from the ability scores step (species, background, ASIs), then those granted by classes, then those added on
-	 * the character sheet (which have a `customId`).
+	 * Feats from the stat generator, then from classes, then from the character sheet.
 	 * @return {Array<{feat: object, ix: number|string, origin: string, classIx?: number, category?: string, customId?: string}>}
 	 */
 	getFeats () {
@@ -471,7 +447,6 @@ export class CharBuilderSummary {
 		return out;
 	}
 
-	/** Feats added on the character sheet, and the abilities chosen for them to increase. */
 	_getFeatsCustom () {
 		return (this._parent.state.featuresCustom || [])
 			.map(({id, featUid, abilityChoice}) => {
@@ -481,7 +456,7 @@ export class CharBuilderSummary {
 			.filter(Boolean);
 	}
 
-	/** The builder's ability scores, with the increases of feats added on the character sheet. */
+	/** Apply the increases of feats added on the character sheet. */
 	getAbilityScoresWithFeats (scores) { return CharBuilderFeatAbility.getAbilityScores({scores, feats: this._getFeatsCustom()}); }
 
 	// endregion
@@ -494,7 +469,7 @@ export class CharBuilderSummary {
 		return `${this._parent.constructor.getClassHash(meta.cls)}__${prog._isSubclass ? "sc__" : ""}${prog.name}`.toLowerCase();
 	}
 
-	/** Optional features (e.g. 2014 Fighting Styles, Invocations) to choose for a class. */
+	/** E.g. 2014 Fighting Styles, Eldritch Invocations */
 	getOptFeatureMetas (meta) {
 		return CharBuilderUtil.getOptionalFeatureProgressions(meta)
 			.map(prog => {
@@ -503,7 +478,7 @@ export class CharBuilderSummary {
 			});
 	}
 
-	/** Feats (e.g. 2024 Fighting Styles, Epic Boons) to choose for a class. */
+	/** E.g. 2024 Fighting Styles, Epic Boons */
 	getFeatProgressionMetas (meta) {
 		return CharBuilderUtil.getFeatProgressions(meta)
 			.map(prog => {
@@ -514,7 +489,7 @@ export class CharBuilderSummary {
 
 	static getFeatureOptionUid (ent) { return `${ent.name}|${ent.source}`.toLowerCase(); }
 
-	/** Choices offered within a class feature (e.g. a 2024 Cleric's Divine Order). */
+	/** E.g. a 2024 Cleric's Divine Order */
 	getFeatureOptionMetas (meta) {
 		const classHash = this._parent.constructor.getClassHash(meta.cls);
 		return CharBuilderUtil.getFeatureOptionGroups(meta)
@@ -526,7 +501,6 @@ export class CharBuilderSummary {
 			});
 	}
 
-	/** A message describing the class choices (options, feats) still to make, or `null`. */
 	getClassChoicesMissingMessage (meta) {
 		const isMissing = [
 			...this.getOptFeatureMetas(meta),
@@ -586,9 +560,8 @@ export class CharBuilderSummary {
 
 	getEquipTypeChoiceKey (src, ixGroup, optKey, ixItem) { return `${src.key}__${ixGroup}__${optKey}__${ixItem}`; }
 
-	/** Items valid for a given `equipmentType` placeholder. */
 	getEquipmentTypeOptions (equipmentType) {
-		// Exclude magic items and firearms/futuristic items (which have an `age`)
+		// Exclude firearms/futuristic items, which have an `age`
 		const isMundane = it => (!it.rarity || it.rarity === "none") && !it._isItemGroup && !it.reqAttune && !it.age;
 		const items = this._parent.items.filter(isMundane);
 		const typeIs = (it, abv) => CharBuilderUtil.getItemTypeAbv(it) === abv;
@@ -615,7 +588,7 @@ export class CharBuilderSummary {
 			default: out = [];
 		}
 
-		// Prefer a single edition's version of each item, where the source matches the site's style
+		// Prefer a single edition's version of each item, matching the site's style
 		return out.sort((a, b) => SortUtil.ascSortLower(a.name, b.name) || SortUtil.ascSortLower(a.source, b.source));
 	}
 
@@ -641,16 +614,13 @@ export class CharBuilderSummary {
 
 	static _getHtmlWithQuantity ({html, quantity}) { return `${quantity !== 1 ? `${quantity}\u00D7 ` : ""}${html}`; }
 
-	/**
-	 * Resolve a raw starting-equipment item reference.
-	 * @return {{kind: string, uid?: string, item?: object, name: string, quantity: number, coinsCp: number, html: string, equipmentType?: string}}
-	 */
+	/** @return {{kind: string, uid?: string, item?: object, name: string, quantity: number, coinsCp: number, html: string, equipmentType?: string}} */
 	resolveEquipmentRef (ref, {typeChoiceUid = null} = {}) {
 		const out = this._getResolvedEquipmentRef(ref, {typeChoiceUid});
 		return {...out, htmlOne: out.html, html: this.constructor._getHtmlWithQuantity(out)};
 	}
 
-	/** (With `html` for one of the item, however many there are.) */
+	/** `html` is for a single item, regardless of quantity. */
 	_getResolvedEquipmentRef (ref, {typeChoiceUid}) {
 		if (typeof ref === "string") ref = {item: ref};
 
@@ -718,9 +688,7 @@ export class CharBuilderSummary {
 		return Parser.getDisplayCurrency(simplified);
 	}
 
-	/**
-	 * @return {{entries: Array<object>, coinsCp: number, currency: object}}
-	 */
+	/** @return {{entries: Array<object>, coinsCp: number, currency: object}} */
 	getInventory () {
 		const entries = [];
 		let coinsCp = 0;
@@ -749,7 +717,7 @@ export class CharBuilderSummary {
 		});
 
 		(this._parent.state.customItems || []).forEach(({uid, quantity, id, isHomebrew, name, weight, value}) => {
-			// An item made on the character sheet, with only a name, weight, and value
+			// Custom item, added on the character sheet
 			if (isHomebrew) {
 				const nameCustom = `${name || ""}`;
 				entries.push({
@@ -804,13 +772,13 @@ export class CharBuilderSummary {
 					isEquipped: this.constructor.isEquippable(it.item) ? state.isEquipped !== false : false,
 					isAttuned: CharBuilderItemEffects.isAttunable(it.item) && !!state.isAttuned,
 					marks: state.marks || [],
-					// Of one; `null` where not known (e.g. "a holy symbol" from starting equipment)
+					// `null` if unknown, e.g. "a holy symbol" from starting equipment
 					weight: it.item ? (Number(it.item.weight) || null) : (it.weight ?? null),
 					valueCp: it.item ? (it.item.value ?? null) : (it.valueCp ?? null),
 				};
 			});
 
-		// Coins entered on the character sheet replace those from starting equipment etc.
+		// Coins set on the character sheet override the total
 		const currency = st.coinsOverride
 			? Object.fromEntries(Parser.COIN_ABVS.map(abv => [abv, Math.max(0, Number(st.coinsOverride[abv]) || 0)]))
 			: {...Object.fromEntries(Parser.COIN_ABVS.map(abv => [abv, 0])), ...CurrencyUtil.doSimplifyCoins({cp: coinsCp})};
@@ -821,10 +789,8 @@ export class CharBuilderSummary {
 
 	static isEquippable (item) { return CharBuilderItemEffects.isEquippable(item); }
 
-	/** Worn (and, where needed, attuned) magic items. */
 	_getItemsActive ({entries}) { return entries.filter(it => CharBuilderItemEffects.isActive(it)).map(it => it.item); }
 
-	/** Ability modifiers with those items, for e.g. how many spells can be prepared. */
 	getAbilityModsWithItems () {
 		const scores = CharBuilderItemEffects.getAbilityScores({scores: this._parent.getAbilityScores(), items: this._getItemsActive(this.getInventory())});
 		return Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: CharBuilderUtil.getAbilityMod(scores[ab])}));
@@ -844,17 +810,13 @@ export class CharBuilderSummary {
 			|| Renderer.spell.getCombinedClasses(sp, "fromClassListVariant").some(isMatch);
 	}
 
-	/**
-	 * Spell list filters (e.g. `"level=1|class=Wizard"`) and specific spells which an entity's
-	 * `additionalSpells.expanded` adds to the spells available to it (e.g. Eldritch Knight, Warlock patrons).
-	 */
+	/** Get spell filters (e.g. `"level=1|class=Wizard"`) and spells from `additionalSpells.expanded`, e.g. for Warlock patrons. */
 	static _getExpandedSpellMetas (ent, {level = null} = {}) {
 		const filters = [];
 		const uids = [];
 		(ent?.additionalSpells || []).forEach(additionalSpells => {
 			Object.entries(additionalSpells.expanded || {})
-				// A class level (e.g. a 2024 Bard's Magical Secrets at 10th level); "s1" etc. are by spell level, which the
-				//  list is limited by anyway
+				// Keys are class levels, or spell levels (e.g. "s1"); the latter are limited by available slots
 				.filter(([levelKey]) => level == null || !/^\d+$/.test(levelKey) || Number(levelKey) <= level)
 				.flatMap(([, items]) => items)
 				.forEach(it => {
@@ -865,7 +827,7 @@ export class CharBuilderSummary {
 		return {filters, uids};
 	}
 
-	/** Spells matching a 5etools spell filter, e.g. `"level=0|class=Wizard"` or `"level=1|components & miscellaneous=ritual"`. */
+	/** @param filter E.g. `"level=0|class=Wizard"`, `"level=1|components & miscellaneous=ritual"` */
 	getSpellsMatchingFilter ({filter, edition}) {
 		const parts = Object.fromEntries(
 			filter.split("|")
@@ -894,10 +856,7 @@ export class CharBuilderSummary {
 		return out.length ? out : getMatches({isStrictSource: false});
 	}
 
-	/**
-	 * All spells available to a class (and subclass), including any spells the subclass adds to the list.
-	 * @param [level] The class's level, for additions gained at a level; all of them if not given.
-	 */
+	/** Get class spells, including those added by the subclass, optionally limited to those available at a level. */
 	getClassSpellList (cls, sc = null, {level = null} = {}) {
 		const out = new Set(this._parent.spells.filter(sp => this.constructor._isSpellOnClassList(sp, cls)));
 
@@ -910,16 +869,13 @@ export class CharBuilderSummary {
 		return [...out];
 	}
 
-	/** @param [keyName] The name the key uses, if not the one shown (e.g. a feat version's: "Magic Initiate; Wizard"). */
+	/** `keyName` is used if the display name differs, e.g. for "Magic Initiate; Wizard". */
 	static getFeatureKey ({name, keyName, origin}) { return `${origin}__${keyName ?? name}`.toLowerCase(); }
 
 	static CATEGORY_FEAT = "Feat";
 	static CATEGORY_OTHER = "Other";
 
-	/**
-	 * A feature added on the character sheet: a feat, a class option (e.g. an invocation), or free text.
-	 * It is filed under the same category as the features the builder grants.
-	 */
+	/** Get a feature added on the character sheet: a feat, class option (e.g. an invocation), or custom text. */
 	_getCustomFeature (custom, {optProgMetas}) {
 		if (!custom) return null;
 		const base = {key: `custom__${custom.id}`, customId: custom.id, level: null, isCustom: true};
@@ -935,7 +891,7 @@ export class CharBuilderSummary {
 		return {...base, name, origin: custom.category?.trim() || this.constructor.CATEGORY_OTHER, entity: {name, entries: CharBuilderUtil.getEntriesFromText(custom.text)}};
 	}
 
-	/** File an option under the class progression that grants its type (e.g. "Warlock: Eldritch Invocations"), else under the type's name. */
+	/** Use the class progression which grants the option (e.g. "Warlock: Eldritch Invocations"), if available. */
 	_getOptionalFeatureCategory ({of, optProgMetas}) {
 		const types = of.featureType || [];
 		const match = optProgMetas.find(({prog}) => (prog.featureType || []).some(ft => types.includes(ft)));
@@ -948,10 +904,7 @@ export class CharBuilderSummary {
 		return uids.map(uid => this._parent.getSpellByUid(uid)).filter(Boolean);
 	}
 
-	/**
-	 * The UIDs of a class's prepared spells (not cantrips): those prepared from its spellbook, or else its chosen spells.
-	 * @return {?Set<string>} `null` for a class which doesn't prepare spells after a Long Rest.
-	 */
+	/** @return {?Set<string>} Excludes cantrips; `null` if the class does not prepare spells after a Long Rest. */
 	getPreparedSpellUids (cls, prepareMode) {
 		if (!prepareMode) return null;
 		const uidsChosen = this.getChosenSpells(cls).filter(sp => sp.level > 0).map(sp => this._parent.constructor.getUid(sp));
@@ -960,7 +913,7 @@ export class CharBuilderSummary {
 		return new Set((this._parent.state.spellsPrepared?.[this.getSpellClassKey(cls)] || []).filter(uid => uidsBook.has(uid)));
 	}
 
-	/** Prepare spells (or for a Cleric etc., choose them) from a spellbook or spell list; cantrips are kept. */
+	/** Set prepared spells (or, for e.g. Clerics, chosen spells), maintaining cantrips. */
 	doSetPreparedSpellUids (cls, prepareMode, uids) {
 		const key = this.getSpellClassKey(cls);
 		if (prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK) return this._parent.setStateObjKey("spellsPrepared", key, [...uids]);
@@ -977,7 +930,7 @@ export class CharBuilderSummary {
 	_getUnarmoredDefenses ({metas, race, itemsActive, effectsActive}) {
 		const out = effectsActive.filter(eff => eff.acBase).map(eff => ({name: eff.name, base: eff.acBase}));
 
-		// (E.g. a Robe of the Archmagi)
+		// E.g. Robe of the Archmagi
 		itemsActive.forEach(item => {
 			const {acBaseText} = CharBuilderItemEffects.getMeta(item);
 			const meta = acBaseText ? this.constructor._getNaturalArmorFromText({name: item.name, text: acBaseText}) : null;
@@ -993,7 +946,7 @@ export class CharBuilderSummary {
 				else if (cls.name === "Monk") out.push({name: "Unarmored Defense", abilities: ["wis"], isNoShield: true});
 			}
 
-			// Draconic sorcerers: 13 + DEX (2014), or 10 + DEX + CHA (2024)
+			// 13 + DEX (2014), or 10 + DEX + CHA (2024)
 			const draconic = this.constructor._getDraconicResilience(features);
 			if (draconic) {
 				out.push(this.constructor._getNaturalArmorFromText({
@@ -1012,8 +965,8 @@ export class CharBuilderSummary {
 	}
 
 	/**
-	 * Parse a natural armor trait, e.g. "your base AC is 13 + your Dexterity modifier" or "a base AC of 17 (your
-	 * Dexterity modifier doesn't affect this number)".
+	 * Parse e.g. "your base AC is 13 + your Dexterity modifier", "a base AC of 17 (your Dexterity modifier doesn't affect
+	 * this number)".
 	 */
 	static _getNaturalArmorFromText ({name, text}) {
 		const mFlat = /base (?:AC|Armor Class) of (\d+) \(your Dexterity modifier doesn't affect/i.exec(text);
@@ -1030,7 +983,7 @@ export class CharBuilderSummary {
 		};
 	}
 
-	/** Always-on AC bonuses from species traits, e.g. a Warforged's Integrated Protection. */
+	/** E.g. a Warforged's Integrated Protection */
 	_getRaceAcBonus (race) {
 		return this._getRaceTraits(race)
 			.filter(({name}) => /^(?:natural armor|integrated protection)$/i.test(name.trim()))
@@ -1041,13 +994,13 @@ export class CharBuilderSummary {
 			.sum();
 	}
 
-	/** Species whose shell makes worn armor useless, e.g. a Tortle. */
+	/** E.g. a Tortle */
 	_isRaceNoArmor (race) {
 		return this._getRaceTraits(race)
 			.some(({entity}) => /can't wear light, medium, or heavy armor|gain no benefit from wearing armor/i.test(CharBuilderUtil.getEntriesText(entity.entries)));
 	}
 
-	/** Extra hit points per level from species traits, e.g. Dwarven Toughness. */
+	/** E.g. Dwarven Toughness */
 	_getRaceHpPerLevel (race) {
 		return this._getRaceTraits(race)
 			.map(({entity}) => {
@@ -1057,10 +1010,7 @@ export class CharBuilderSummary {
 			.sum();
 	}
 
-	/**
-	 * Features in order of level within each category (e.g. a 2024 Cleric's Protector, chosen at 1st level, after
-	 *  Spellcasting), and the categories in the order they first appear.
-	 */
+	/** Sort by level within each category, maintaining category order. */
 	static _getFeaturesSorted (features) {
 		const ixByOrigin = {};
 		features.forEach((f, ix) => { if (ixByOrigin[f.origin] == null) ixByOrigin[f.origin] = ix; });
@@ -1072,7 +1022,7 @@ export class CharBuilderSummary {
 			.map(({f}) => f);
 	}
 
-	/** Saving throw proficiencies from class features, e.g. a Monk's Diamond Soul or a Rogue's Slippery Mind. */
+	/** E.g. a Monk's Diamond Soul, a Rogue's Slippery Mind */
 	static _getClassFeatureSaves ({cls, sc, level, featuresOptional}) {
 		const names = new Set(CharBuilderUtil.getFeatures({cls, sc, level, featuresOptional}).map(({entity}) => (entity.name || "").toLowerCase()));
 		const isOne = cls.edition === "one";
@@ -1081,7 +1031,6 @@ export class CharBuilderSummary {
 		return [];
 	}
 
-	/** Speed from feats (e.g. Mobile), class features (e.g. a Monk's Unarmored Movement), and heavy armor. */
 	_getSpeedBonusFromFeatures ({metas, feats, race, acMeta, scores}) {
 		let out = feats.map(feat => this.constructor._getFeatSpeedBonus(feat)).sum();
 
@@ -1091,15 +1040,14 @@ export class CharBuilderSummary {
 			const {cls, level} = meta;
 			const features = CharBuilderUtil.getFeatures(meta);
 			const hasFeature = nameLower => features.some(({entity}) => (entity.name || "").toLowerCase() === nameLower);
-			// Monks: +10 ft. at 2nd level, rising by 5 ft. at 6th, 10th, 14th, and 18th, without armor or a shield
+			// +10 ft. at level 2, plus 5 ft. at levels 6, 10, 14, and 18
 			if (cls.name === "Monk" && hasFeature("unarmored movement") && !acMeta.armor && !acMeta.shield) {
 				out += 10 + 5 * [6, 10, 14, 18].filter(lvl => level >= lvl).length;
 			}
-			// Barbarians: +10 ft. at 5th level, without heavy armor
 			if (cls.name === "Barbarian" && hasFeature("fast movement") && !isHeavyArmor) out += 10;
 		});
 
-		// Heavy armor without the STR it needs: -10 ft., except for e.g. dwarves
+		// Heavy armor without the required STR, except for e.g. dwarves
 		const strReq = Number(acMeta.armor?.strength) || 0;
 		if (isHeavyArmor && strReq && (scores.str || 0) < strReq) {
 			const isIgnored = /speed is not reduced by wearing heavy armor/i.test(CharBuilderUtil.getEntriesText(race?.entries));
@@ -1114,7 +1062,7 @@ export class CharBuilderSummary {
 		return m ? Number(m[1]) : 0;
 	}
 
-	/** The Draconic Sorcerer feature, which is nested within the subclass's first feature. */
+	/** This feature is nested within the subclass's first feature. */
 	static _getDraconicResilience (features) {
 		return features
 			.filter(({isSubclass}) => isSubclass)
@@ -1122,14 +1070,14 @@ export class CharBuilderSummary {
 			.find(Boolean) || null;
 	}
 
-	/** Extra hit points from class features, e.g. a Draconic Sorcerer's +1 per Sorcerer level. */
+	/** E.g. a Draconic Sorcerer's +1 per level */
 	static _getClassHpBonus (metas) {
 		return metas
 			.map(meta => this._getDraconicResilience(CharBuilderUtil.getFeatures(meta)) ? meta.level : 0)
 			.sum();
 	}
 
-	/** Species entries which are covered elsewhere on the sheet, and so are not listed as traits. */
+	/** Species entries which are displayed elsewhere on the sheet. */
 	static _RACE_ENTRY_NAMES_IGNORED = new Set([
 		"age",
 		"alignment",
@@ -1174,18 +1122,16 @@ export class CharBuilderSummary {
 	}
 
 	/**
-	 * The spells classes, subclasses, the species, background, and feats grant, which the character has at their level.
-	 * Spells cast a limited number of times (e.g. "1/day") have a `useKey` (shared by spells which share their uses),
-	 *  `usesMax`, and `usesRecharge`.
+	 * Get granted spells available at the character's level. Limited-use spells have `useKey`, `usesMax`, and `usesRecharge`.
 	 * @return {Array<{key: string, label: string, name: string, prefix: string, cls: ?object, ability: ?string, dc: ?number, attack: ?number, spells: Array<{sp: object, usage: string, type: string, recharge: ?string, uses: ?string, useKey: ?string, usesMax: ?number, usesRecharge: ?string}>}>}
 	 */
 	_getGrantedSpellsSummary ({level, pb, mods, itemsActive}) {
 		return this.grantedSpells.getSources()
 			.map(src => {
 				const {ability, grants, block} = this.grantedSpells.getResolved(src, {level});
-				// (E.g. "You can also cast the spell using any spell slots you have")
+				// E.g. "You can also cast the spell using any spell slots you have"
 				const isSlotsUsable = /\bspell slots?\b/i.test(CharBuilderUtil.getEntriesText(src.ent.entries));
-				// ("You can cast the spells from this feature while you're in a Wild Shape form")
+				// "You can cast the spells from this feature while you're in a Wild Shape form"
 				const isCastableInForm = src.ent.shortName === "Moon" && src.ent.source === Parser.SRC_XPHB;
 				const spells = grants
 					.filter(grant => grant.isAvailable)
@@ -1203,7 +1149,7 @@ export class CharBuilderSummary {
 							usesRecharge: usesMeta?.recharge ?? null,
 							isCastableInForm,
 							isSlots: grant.type !== "innate" || (!!usesMeta && isSlotsUsable),
-							// (E.g. a Monk's 2 ki)
+							// E.g. a Monk's 2 ki
 							cost: grant.recharge === "resource" ? Number(grant.uses) || 1 : null,
 							resourceName: grant.recharge === "resource" ? block?.resourceName || null : null,
 						}));
@@ -1217,7 +1163,6 @@ export class CharBuilderSummary {
 					label: src.label,
 					name: src.name,
 					prefix: src.prefix,
-					// (For a class's or subclass's spells)
 					cls: src.cls || null,
 					ability,
 					dc: ability ? CharBuilderUtil.getSpellSaveDc({pb, abilityMod}) + bonuses.dc : null,
@@ -1228,7 +1173,6 @@ export class CharBuilderSummary {
 			.filter(Boolean);
 	}
 
-	/** How many times a granted spell can be cast before a rest, e.g. "1/day", or `null` if it isn't limited. */
 	static _getGrantUsesMeta ({grant, pb}) {
 		const recharge = grant.recharge === "daily"
 			? CharBuilderResources.RECHARGE_LONG
@@ -1241,10 +1185,7 @@ export class CharBuilderSummary {
 		return {max, isEach, recharge};
 	}
 
-	/**
-	 * Resistances etc. which a species offers a choice of (e.g. a Tiefling's `{choose: {from: [...]}}`), as text the
-	 *  5etools parser can show; others as they are.
-	 */
+	/** Convert choices (e.g. a Tiefling's `{choose: {from: [...]}}`) to text, for display by `Parser`. */
 	static _getImmResDisplayable (values) {
 		if (!values?.length) return null;
 		return values.map(it => {
@@ -1257,22 +1198,19 @@ export class CharBuilderSummary {
 	static _SIZE_TO_CARRY_MULT = {T: 0.5, S: 1, M: 1, L: 2, H: 4, G: 8};
 	static _COINS_PER_LB = 50;
 
-	/**
-	 * What the character carries, and can carry, and how it slows them.
-	 * @return {{weight: number, weightCoins: number, capacity: number, mode: string, status: ?string, speedPenalty: number, speedMax: ?number, isRollsPenalized: boolean}}
-	 */
+	/** @return {{weight: number, weightCoins: number, capacity: number, mode: string, status: ?string, speedPenalty: number, speedMax: ?number, isRollsPenalized: boolean}} */
 	_getEncumbrance ({inventory, scoreStr, size, race, features, effectsActive}) {
 		const mode = this._parent.state.encumbranceMode || "standard";
 
 		const weightCoins = Object.values(inventory.currency).sum() / this.constructor._COINS_PER_LB;
 		const weight = inventory.entries.map(it => (it.weight || 0) * (it.quantity || 0)).sum() + weightCoins;
 
-		// (E.g. a Goliath's Powerful Build)
+		// E.g. a Goliath's Powerful Build
 		const isLarger = this._getRaceTraits(race).some(({entity}) => /\bcount as one size larger when determining your carrying capacity\b/i.test(CharBuilderUtil.getEntriesText(entity.entries)));
 		const sizes = Object.keys(this.constructor._SIZE_TO_CARRY_MULT);
 		const sizeEffective = effectsActive.find(eff => eff.size)?.size || size;
 		const ixSize = Math.min(sizes.length - 1, Math.max(0, sizes.includes(sizeEffective) ? sizes.indexOf(sizeEffective) : sizes.indexOf("M")) + (isLarger ? 1 : 0));
-		// (A Totem Warrior's Aspect of the Bear)
+		// Totem Warrior's Aspect of the Bear
 		const isDoubled = features.some(f => f.name === "Bear" && /\bcarrying capacity\b[^.]*\bis doubled\b/i.test(CharBuilderUtil.getEntriesText(f.entity.entries)));
 		const mult = this.constructor._SIZE_TO_CARRY_MULT[sizes[ixSize]] * (isDoubled ? 2 : 1);
 		const capacity = scoreStr * 15 * mult;
@@ -1286,7 +1224,7 @@ export class CharBuilderSummary {
 		return out;
 	}
 
-	/** @return {{speedWalk: number, speedsOther: Array, reasons: string[]}} `reasons` are what slows the character. */
+	/** @return {{speedWalk: number, speedsOther: Array, reasons: string[]}} `reasons` for any reduced speed. */
 	_getSpeeds ({metas, feats, race, acMeta, scores, form, itemsActive, effectsActive, conditionsMeta, encumbrance}) {
 		const speedsItems = CharBuilderItemEffects.getSpeedMetas(itemsActive).filter(it => !it.isActivated).map(it => it.speed);
 
@@ -1321,7 +1259,7 @@ export class CharBuilderSummary {
 		};
 	}
 
-	/** Features which always change some rolls. (`isOne` is for those which only do so in the 2024 version.) */
+	/** Features which always modify some rolls. `isOne` features only do so in 2024. */
 	static _FEATURE_ROLL_MODS = [
 		{name: "danger sense", rolls: ["save:dex"]},
 		{name: "war caster", rolls: ["save:concentration"]},
@@ -1332,11 +1270,10 @@ export class CharBuilderSummary {
 		{name: "gnomish cunning", isOne: true, rolls: ["save:int", "save:wis", "save:cha"]},
 	];
 
-	/** Everything which changes the character's rolls. */
 	_getRollMods ({features, itemsEquipped, untrained, encumbrance, effectsActive, conditions, exhaustion, isRules2024, mods, form}) {
 		const rollMods = new CharBuilderRollMods();
 
-		// (Including those within others, e.g. a 2024 Champion's Remarkable Athlete)
+		// Include nested features, e.g. a 2024 Champion's Remarkable Athlete
 		const featuresByEdition = [features, features.filter(f => CharBuilderGrantedSpells.getEdition(f.entity) === "one")].map(it => CharBuilderAttacks.getFeatureNames(it));
 		this.constructor._FEATURE_ROLL_MODS.forEach(({name, isOne, rolls}) => {
 			if (featuresByEdition[isOne ? 1 : 0].has(name)) rollMods.add({type: "adv", rolls, reason: name.toTitleCase()});
@@ -1349,14 +1286,14 @@ export class CharBuilderSummary {
 		if (encumbrance?.isRollsPenalized) rollMods.add({type: "dis", rolls: ["check:str", "check:dex", "check:con", "attack:str", "attack:dex", "attack:con", "save:str", "save:dex", "save:con"], reason: encumbrance.status});
 
 		effectsActive.forEach(eff => (eff.rolls || []).forEach(({type, rolls, value}) => rollMods.add({type, rolls, value, reason: eff.name})));
-		// (A 2024 Circle of the Moon Druid's)
+		// 2024 Circle of the Moon
 		if (form && features.some(f => f.name === "Improved Circle Forms") && mods.wis) rollMods.add({type: "bonus", rolls: ["save:con"], value: mods.wis, reason: "Increased Toughness"});
 
 		const conditionsMeta = rollMods.addConditions({conditions, exhaustion, isRules2024});
 		return {rollMods, conditionsMeta};
 	}
 
-	/** The kinds of armor worn which the character isn't trained with, e.g. `["heavy armor"]`. */
+	/** @return {string[]} E.g. `["heavy armor"]` */
 	static _getUntrained ({itemsEquipped, armorNorm}) {
 		const has = kind => armorNorm.has(kind) || armorNorm.has(`${kind}s`) || armorNorm.has(`${kind} armor`) || armorNorm.has("all armor");
 		return itemsEquipped
@@ -1373,10 +1310,7 @@ export class CharBuilderSummary {
 			.unique();
 	}
 
-	/**
-	 * @param [isIgnoreEffects] If what is only so for now (e.g. Rage, conditions, Wild Shape) should not apply, e.g. for an
-	 *   export.
-	 */
+	/** @param [isIgnoreEffects] If temporary effects (e.g. Rage, conditions, Wild Shape) should be ignored, e.g. for export. */
 	getSummary ({isIgnoreEffects = false} = {}) {
 		const st = this._parent.state;
 		const metas = this._parent.getClassMetas();
@@ -1400,7 +1334,7 @@ export class CharBuilderSummary {
 		const pb = CharBuilderUtil.getProficiencyBonus(totalLevel) + CharBuilderItemEffects.getProficiencyBonus(itemsActive);
 		const scoresBase = this._parent.getAbilityScores();
 		const scoresOwn = CharBuilderItemEffects.getAbilityScores({scores: scoresBase, items: itemsActive});
-		// In a Wild Shape form, the body's scores are the creature's
+		// Forms replace physical ability scores
 		const form = isIgnoreEffects || !st.wildShape?.uid ? null : st.wildShape;
 		const scores = form ? {...scoresOwn, str: form.str, dex: form.dex, con: form.con} : scoresOwn;
 		const mods = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: CharBuilderUtil.getAbilityMod(scores[ab])}));
@@ -1411,11 +1345,11 @@ export class CharBuilderSummary {
 		const allFeatures = metas.flatMap(meta => CharBuilderUtil.getFeatures(meta).map(f => ({...f, cls: meta.cls, sc: meta.sc})));
 		const hasFeature = name => allFeatures.some(({entity}) => (entity.name || "").toLowerCase() === name);
 		const isJackOfAllTrades = hasFeature("jack of all trades");
-		// (The 2014 Champion's; the 2024 version gives advantage instead)
+		// 2014 Champion; the 2024 version grants advantage instead
 		const isRemarkableAthlete = allFeatures.some(({entity, cls}) => cls.edition !== "one" && (entity.name || "").toLowerCase() === "remarkable athlete");
-		// (The 2024 version only applies to skill checks)
+		// The 2024 version only applies to skill checks
 		const isJackOfAllTradesAnyCheck = allFeatures.some(({entity, cls}) => cls.edition !== "one" && (entity.name || "").toLowerCase() === "jack of all trades");
-		/** The bonus to an ability check which the character isn't proficient in, e.g. from Jack of All Trades. */
+		/** E.g. from Jack of All Trades */
 		const getNonProfCheckBonus = (ab, {isSkill = true} = {}) => Math.max(
 			(isSkill ? isJackOfAllTrades : isJackOfAllTradesAnyCheck) ? Math.floor(pb / 2) : 0,
 			isRemarkableAthlete && ["str", "dex", "con"].includes(ab) ? Math.ceil(pb / 2) : 0,
@@ -1440,7 +1374,7 @@ export class CharBuilderSummary {
 							.map(of => ({name: of.name, origin: `${meta.cls.name}: ${prog.name}`, level: null, entity: of}));
 					});
 			}),
-			// The options chosen within features, e.g. "Protector" for a 2024 Cleric's Divine Order
+			// Options chosen within features, e.g. "Protector" for a 2024 Cleric's Divine Order
 			...metas.flatMap(meta => {
 				return this.getFeatureOptionMetas(meta)
 					.flatMap(({chosen, isSubclass, level}) => chosen.map(ent => ({
@@ -1467,14 +1401,14 @@ export class CharBuilderSummary {
 				.filter(Boolean),
 		]);
 		const featureNames = CharBuilderAttacks.getFeatureNames(features);
-		// (Including those added on the character sheet, and not those removed there)
+		// Use features, to account for feats added/removed on the character sheet
 		const feats = features.filter(f => f.isFeat).map(f => f.entity);
 		const featNamesLower = new Set(feats.map(feat => feat.name.toLowerCase()));
-		// Fighting styles, as optional features (2014) or feats (2024)
+		// Fighting styles may be optional features (2014) or feats (2024)
 		const hasFightingStyle = nameStyle => features.some(({name, entity}) => name === nameStyle && (entity?.featureType || entity?.category?.startsWith("FS")));
 		// endregion
 
-		// region Limited uses and effects (e.g. Rage)
+		// region Limited uses and effects
 		const size = (Parser.SIZE_ABV_TO_FULL[st.size] ? st.size : null) || race?.size?.[0] || null;
 		const conditions = (st.conditions || []).filter(it => Parser.CONDITIONS.includes(it));
 		const exhaustion = Math.max(0, Math.min(6, Number(st.exhaustion) || 0));
@@ -1505,7 +1439,7 @@ export class CharBuilderSummary {
 			spellAbility: spellMetas.find(({spellMeta}) => spellMeta?.ability)?.spellMeta.ability || "wis",
 		});
 		const effectsActive = effects.filter(eff => eff.isActive && !eff.blockedBy);
-		// (A War Magic Wizard's)
+		// War Magic Wizard
 		if (concentration && !isIgnoreEffects && featureNames.has("durable magic")) effectsActive.push({name: "Durable Magic", acBonus: 2, rolls: [{type: "bonus", rolls: ["save"], value: 2}]});
 
 		const untrained = this.constructor._getUntrained({itemsEquipped, armorNorm: profs.armorNorm});
@@ -1527,11 +1461,11 @@ export class CharBuilderSummary {
 		// region Abilities/saves/skills
 		const bonusChecks = CharBuilderItemEffects.getCheckBonus(itemsActive);
 		const abilities = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: {score: scores[ab] || 0, scoreBase: scoresBase[ab] || 0, mod: mods[ab], check: mods[ab] + bonusChecks}}));
-		// A Paladin's Aura of Protection includes themselves (while they are conscious)
+		// Aura of Protection includes the Paladin while conscious
 		const bonusSaveAura = hasFeature("aura of protection") && !conditionsMeta.isIncapacitated ? Math.max(1, mods.cha) : 0;
 		const saves = Parser.ABIL_ABVS.mergeMap(ab => {
 			const isProficient = profs.saves.has(ab);
-			// (A Wild Shape form's own save, if it is better)
+			// Use the form's own save, if better
 			const bonus = Math.max(mods[ab] + (isProficient ? pb : 0), form?.saves?.[ab] ?? -Infinity);
 			return {[ab]: {isProficient, bonus: bonus + bonusSaveAura + CharBuilderItemEffects.getSaveBonus(itemsActive, ["save", `save:${ab}`])}};
 		});
@@ -1547,13 +1481,13 @@ export class CharBuilderSummary {
 				const bonus = Math.max(mods[ab] + profBonus, form?.skills?.[skill] ?? -Infinity);
 				return {[skill]: {ability: ab, isProficient, isExpertise, bonus: bonus + bonusChecks}};
 			});
-		// Initiative is a DEX check; the 2024 Alert feat adds proficiency to it, in place of e.g. Jack of All Trades
+		// 2024 Alert adds proficiency to initiative, in place of e.g. Jack of All Trades
 		const alert = feats.find(feat => feat.name.toLowerCase() === "alert");
 		const isAlertPb = alert && alert.source !== Parser.SRC_PHB;
 		let initiativeBonus = mods.dex + bonusChecks + (isAlertPb ? pb : getNonProfCheckBonus("dex", {isSkill: false})) + (st.initiativeBonus || 0);
 		if (alert && !isAlertPb) initiativeBonus += 5;
 
-		// Advantage or disadvantage changes a passive check by 5; as does the 2014 Observant feat
+		// Advantage/disadvantage modifies passive checks by 5, as does 2014 Observant
 		const bonusPassive = feats.some(feat => feat.name.toLowerCase() === "observant" && feat.source === Parser.SRC_PHB) ? 5 : 0;
 		const getPassive = skill => 10 + skills[skill].bonus + 5 * rollMods.get(["d20", "check", `check:${skills[skill].ability}`, `skill:${skill}`]).mode;
 		// endregion
@@ -1562,7 +1496,7 @@ export class CharBuilderSummary {
 		const slots = CharBuilderUtil.getSpellSlots(metas);
 		const spellcasting = spellMetas
 			.map(({meta, spellMeta}) => {
-				// (Until a chosen spellcasting ability, e.g. a Spellcaster Sidekick's, is chosen in the Spells step)
+				// The ability may not have been chosen, e.g. for a Spellcaster Sidekick
 				if (!spellMeta?.ability) return null;
 				const abilityMod = mods[spellMeta.ability] || 0;
 				const bonuses = CharBuilderItemEffects.getSpellBonuses(itemsActive, {className: meta.cls.name});
@@ -1586,7 +1520,6 @@ export class CharBuilderSummary {
 				.filter(it => it.useKey)
 				.mergeMap(it => ({[it.useKey]: {key: it.useKey, max: it.usesMax, recharge: it.usesRecharge, spent: Math.max(0, Math.min(it.usesMax, Number(st.usesSpent?.[it.useKey]) || 0))}})),
 		);
-		/** Why no spells can be cast for now, or `null`. */
 		const castingBlockedBy = [
 			untrained.length && !form ? `wearing ${untrained.join(" and ")} you aren't trained with` : null,
 			effectsActive.find(eff => eff.isNoCasting)?.name,
@@ -1635,7 +1568,7 @@ export class CharBuilderSummary {
 		const acMinEffect = effectsActive.find(eff => eff.acMin);
 		const acMin = acMinEffect ? {name: acMinEffect.name, ac: acMinEffect.acMin} : null;
 		const acMeta = form
-			// (Worn items merge into the form)
+			// Equipment merges into the form
 			? CharBuilderUtil.getArmorClass({
 				items: [],
 				abilityMods: mods,

@@ -1,12 +1,12 @@
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
+import {CharBuilderProfUi} from "./charbuilder-prof-ui.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
 import {CharBuilderTransfer} from "./charbuilder-transfer.js";
 import {CharBuilderIcon} from "./charbuilder-icon.js";
 import {CHARBUILDER_STEPS, CHARBUILDER_STEP_OVERVIEW, CHARBUILDER_STATUS_COMPLETE, CHARBUILDER_STATUS_INCOMPLETE} from "./charbuilder-consts.js";
 
 export class CharBuilderStepOverview extends CharBuilderStepBase {
-	/** Complete once every other step is. */
 	getStatus () {
 		const namesIncomplete = this._getIncompleteSteps().map(({name}) => name);
 		if (namesIncomplete.length) return {status: CHARBUILDER_STATUS_INCOMPLETE, message: `Incomplete: ${namesIncomplete.join(", ")}.`};
@@ -32,7 +32,7 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 		const warnings = this._getWarnings();
 
 		veT(wrp)`
-			<div class="ve-flex-v-center ve-flex-wrap ve-mb-2 ve-print__hidden ve-charbuilder__sheet-actions">
+			<div class="ve-flex-v-center ve-flex-wrap ve-mb-2 ve-print__hidden">
 				${btnImport}
 				${btnTransferExport}
 			</div>
@@ -162,7 +162,7 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 	_render_getSaves (s) {
 		return veT`<div class="ve-flex-col ve-charbuilder-sheet__box ve-mb-2">
 			<div class="ve-charbuilder-sheet__box-title">Saving Throws</div>
-			${Parser.ABIL_ABVS.map(ab => `<div class="ve-flex-v-center ve-charbuilder-sheet__row">
+			${Parser.ABIL_ABVS.map(ab => `<div class="ve-flex-v-center">
 				<div class="ve-mr-2">${this.constructor._getProfIcon(s.saves[ab].isProficient)}</div>
 				<div class="ve-charbuilder-sheet__row-bonus">${CharBuilderUtil.getSignedNumber(s.saves[ab].bonus)}</div>
 				<div>${Parser.attAbvToFull(ab)}</div>
@@ -173,7 +173,7 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 	_render_getSkills (s) {
 		return veT`<div class="ve-flex-col ve-charbuilder-sheet__box ve-mb-2">
 			<div class="ve-charbuilder-sheet__box-title">Skills</div>
-			${Object.entries(s.skills).map(([skill, meta]) => `<div class="ve-flex-v-center ve-charbuilder-sheet__row">
+			${Object.entries(s.skills).map(([skill, meta]) => `<div class="ve-flex-v-center">
 				<div class="ve-mr-2">${this.constructor._getProfIcon(meta.isProficient, meta.isExpertise)}</div>
 				<div class="ve-charbuilder-sheet__row-bonus">${CharBuilderUtil.getSignedNumber(meta.bonus)}</div>
 				<div>${Renderer.get().render(`{@skill ${skill.toTitleCase()}}`)} <span class="ve-muted ve-small">(${meta.ability.toUpperCase()})</span></div>
@@ -183,28 +183,16 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 	}
 
 	_render_getProficiencies (s) {
-		const p = s.proficiencies;
-		const parts = [
-			["Armor", p.armor.map(it => Renderer.get().render(`${it}`))],
-			["Weapons", p.weapons.map(it => Renderer.get().render(`${it}`))],
-			["Tools", [...[...p.tools].map(it => it.toTitleCase()), ...p.toolsText.map(it => Renderer.get().render(it))]],
-			["Languages", [...p.languages].map(it => it.toTitleCase())],
-		];
-
-		const senses = [];
-		if (s.darkvision) senses.push(`Darkvision ${s.darkvision} ft.`);
-		if (s.size) senses.push(`Size: ${Parser.sizeAbvToFull(s.size)}`);
-
-		const defenses = [];
-		if (s.resist?.length) defenses.push(`<div><b>Resistances:</b> ${Parser.getFullImmRes(s.resist)}</div>`);
-		if (s.immune?.length) defenses.push(`<div><b>Immunities:</b> ${Parser.getFullImmRes(s.immune)}</div>`);
-		if (s.conditionImmune?.length) defenses.push(`<div><b>Condition Immunities:</b> ${Parser.getFullCondImm(s.conditionImmune)}</div>`);
+		const senses = [
+			s.darkvision ? `Darkvision ${s.darkvision} ft.` : null,
+			s.size ? `Size: ${Parser.sizeAbvToFull(s.size)}` : null,
+		].filter(Boolean);
 
 		return veT`<div class="ve-flex-col ve-charbuilder-sheet__box ve-mb-2">
 			<div class="ve-charbuilder-sheet__box-title">Proficiencies &amp; Traits</div>
-			${parts.map(([k, arr]) => `<div class="ve-mb-1"><b>${k}:</b> ${arr.length ? arr.join(", ") : `<span class="ve-muted">\u2014</span>`}</div>`).join("")}
+			${CharBuilderProfUi.getHtmlProficiencies(s)}
 			${senses.length ? `<div class="ve-mb-1"><b>Senses:</b> ${senses.join(", ")}</div>` : ""}
-			${defenses.join("")}
+			${CharBuilderProfUi.getHtmlDefenses(s)}
 		</div>`;
 	}
 

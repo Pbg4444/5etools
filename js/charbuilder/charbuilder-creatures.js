@@ -1,13 +1,12 @@
 import {CharBuilderUtil} from "./charbuilder-util.js";
 
-/** Creatures' stat blocks, as Wild Shape forms and as companions (e.g. a familiar, or a Steel Defender). */
 export class CharBuilderCreatures {
-	/** UID → creature, or `null` if there is none. */
+	/** UID to creature, or `null` if the creature could not be found. */
 	static _CACHE = new Map();
 
 	static getUid ({name, source}) { return `${name}|${source}`.toLowerCase(); }
 
-	/** @return {?object|undefined} A creature which was loaded before; `undefined` if it wasn't. */
+	/** @return {?object|undefined} `undefined` if the creature has not been loaded. */
 	static getLoaded (uid) { return this._CACHE.get(uid); }
 
 	static async pLoad (uid) {
@@ -17,10 +16,10 @@ export class CharBuilderCreatures {
 		try {
 			out = await DataLoader.pCacheAndGet(UrlUtil.PG_BESTIARY, source, UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_BESTIARY]({name, source}), {isSilent: true});
 		} catch (e) {
-			// (Homebrew which is no longer loaded)
+			// Homebrew may have been unloaded
 			setTimeout(() => { throw e; });
 		}
-		// (To choose between it and its other kinds; see `getKinds`)
+		// Load the base creature, to allow switching between versions
 		if (out?._versionBase_isVersion) await this.pLoad(this.getUid({name: out._versionBase_name, source: out._versionBase_source}));
 		this._CACHE.set(uid, out || null);
 		return out || null;
@@ -32,7 +31,7 @@ export class CharBuilderCreatures {
 
 	static _RX_SUM = /^\s*-?\d+(?:\s*(?:\+|plus|-|\u2212)\s*-?\d+)*/i;
 
-	/** @return {number} The number a text such as "13 plus 3 (natural armor)" starts with. */
+	/** @return {number} The leading number of e.g. "13 plus 3 (natural armor)" */
 	static _getNumberFromText (text) {
 		const m = this._RX_SUM.exec(`${text}`);
 		return m
@@ -48,7 +47,7 @@ export class CharBuilderCreatures {
 
 	static getHpMax (mon) { return Math.max(1, Number(mon.hp?.average) || this._getNumberFromText(mon.hp?.special || "")); }
 
-	/** E.g. `{walk: 40, climb: 30}`. */
+	/** @return {object} E.g. `{walk: 40, climb: 30}` */
 	static getSpeeds (mon) {
 		if (typeof mon.speed === "number") return {walk: mon.speed};
 		return Object.fromEntries(
@@ -75,7 +74,6 @@ export class CharBuilderCreatures {
 		);
 	}
 
-	/** The attacks in a stat block, with bonuses to hit and damage. */
 	static _getAttacks (mon) {
 		return (mon.action || [])
 			.map(({name, entries}) => {
@@ -88,7 +86,7 @@ export class CharBuilderCreatures {
 				const type = mDamage?.[2]?.toLowerCase();
 				const reach = /\breach (\d+)/i.exec(text)?.[1];
 				const range = /\brange (\d+(?:\/\d+)?)/i.exec(text)?.[1];
-				// What else it does, e.g. knocking its target prone
+				// Other effects, e.g. being knocked prone
 				const notes = mDamage ? Renderer.stripTags(text.slice(mDamage.index + mDamage[0].length)).replace(/^ damage\b[.,]?\s*/i, "").trim() : "";
 
 				return {
@@ -112,10 +110,8 @@ export class CharBuilderCreatures {
 	// region Wild Shape
 
 	/**
-	 * What a Druid can turn into.
-	 * @param metas The character's class metas.
+	 * @param metas Class metas.
 	 * @return {?{level: number, isOne: boolean, isMoon: boolean, crMax: number, crMaxText: string, isSwim: boolean, isFly: boolean, isElemental: boolean, cntForms: ?number, tempHp: number}}
-	 *   `cntForms` is how many forms are known (2024), or `null` for any beast seen before (2014).
 	 */
 	static getWildShapeMeta (metas) {
 		const meta = metas.find(({cls}) => cls.name === "Druid");
@@ -140,7 +136,6 @@ export class CharBuilderCreatures {
 		};
 	}
 
-	/** For the site's creature filters. */
 	static getWildShapeFilterExpression ({crMaxText, isSwim, isFly, isOne}) {
 		const speeds = [isFly ? null : "!fly", isSwim ? null : "!swim"].filter(Boolean);
 		return [`challenge rating=[&0;&${crMaxText}]`, "type=beast", speeds.length ? `speed type=${speeds.join(";")}` : null, `miscellaneous=!swarm${isOne ? ";!reprinted" : ""}`].filter(Boolean).join("|");
@@ -148,7 +143,7 @@ export class CharBuilderCreatures {
 
 	static _isType (mon, type) { return (mon.type?.type ?? mon.type) === type; }
 
-	/** Why a creature can't be a form, or `null`. */
+	/** @return {?string} The reason the creature is an invalid form. */
 	static getWildShapeBlockedBy (mon, wsMeta) {
 		if (this._isType(mon, "elemental") && wsMeta.isElemental && this.getCrNumber(mon) <= 5) return null;
 		if (!this._isType(mon, "beast")) return "it isn't a beast";
@@ -159,13 +154,10 @@ export class CharBuilderCreatures {
 		return null;
 	}
 
-	/** (A 2014 Circle of the Moon Druid's elemental forms take two uses.) */
+	/** 2014 Circle of the Moon elemental forms cost two uses. */
 	static getWildShapeCost (mon) { return this._isType(mon, "elemental") ? 2 : 1; }
 
-	/**
-	 * A form taken, with those parts of its stat block which replace the character's; as kept in the builder's `wildShape`
-	 * state.
-	 */
+	/** Get a form, as stored in the `wildShape` state. */
 	static getForm (mon, {wsMeta, modWis}) {
 		const ac = this.getAc(mon);
 		return {
@@ -179,7 +171,7 @@ export class CharBuilderCreatures {
 			saves: this._getBonuses(mon.save),
 			skills: this._getBonuses(mon.skill),
 			attacks: this._getAttacks(mon),
-			// (The 2024 version keeps the character's own hit points)
+			// 2024 forms use the character's hit points
 			hpMax: wsMeta.isOne ? null : this.getHpMax(mon),
 			hpCurrent: wsMeta.isOne ? null : this.getHpMax(mon),
 		};
@@ -191,7 +183,7 @@ export class CharBuilderCreatures {
 
 	// region Companions
 
-	/** Creatures which some text (of a spell, or a feature) names, e.g. those a familiar can be. */
+	/** Get creatures tagged/embedded in entries. */
 	static getNamed (entries) {
 		const out = new Map();
 		const add = (name, source) => {
@@ -211,10 +203,10 @@ export class CharBuilderCreatures {
 		return [...out.values()];
 	}
 
-	/** The lowest level of the spell which summons a creature, if the creature is as strong as the spell's level. */
+	/** The minimum spell level, for creatures which scale with the level of a summoning spell. */
 	static getSummonSpellLevel (mon) { return Number(mon.summonedBySpellLevel) || null; }
 
-	/** The kinds a creature comes in, e.g. an Elemental Spirit's "Air" and "Earth", as `{uid, name}`; the first is the creature itself. */
+	/** Get the versions of a creature (e.g. "Air", for an Elemental Spirit), including the creature itself. */
 	static getKinds (mon) {
 		const base = mon._versionBase_isVersion
 			? this.getLoaded(this.getUid({name: mon._versionBase_name, source: mon._versionBase_source}))
@@ -228,10 +220,10 @@ export class CharBuilderCreatures {
 	}
 
 	/**
-	 * A companion's stat block, with the numbers which depend on the character worked out.
+	 * Scale a summoned creature's stat block to the character.
 	 * @param mon
-	 * @param s The character's summary.
-	 * @param [spellLevel] The level a summoning spell was cast at.
+	 * @param s Character summary.
+	 * @param [spellLevel]
 	 */
 	static async pGetScaled (mon, {s, spellLevel = null}) {
 		let out = this._getWithCharacterNumbers(mon, s);
@@ -244,24 +236,24 @@ export class CharBuilderCreatures {
 			const levelMin = this.getSummonSpellLevel(mon);
 			if (levelMin) {
 				const level = Math.max(levelMin, spellLevel || 0);
-				// E.g. an Otherworldly Steed's "5 + 10 per spell level", which the site leaves as it is
+				// E.g. "5 + 10 per spell level" (Otherworldly Steed)
 				[out.hp, ...(out.ac || [])]
 					.filter(it => it?.special)
 					.forEach(it => it.special = it.special.replace(/(\d+) per spell level\b/i, (_, num) => `${Number(num) * level}`));
 				out = await ScaleSpellSummonedCreature.scale(out, level);
 			}
 		}
-		// (By the character's level, not that of the class alone)
+		// Use total level, rather than class level
 		if (className) out = this._getMapped(out, str => str.replace(/\b(proficiency bonus) \(\+\d+\)/gi, (_, name) => `${name} (+${s.pb})`));
 
-		// E.g. "13 plus 2" → "15"
+		// E.g. "13 plus 2" to "15"
 		[out.hp, ...(out.ac || [])]
 			.filter(it => it?.special)
 			.forEach(it => it.special = it.special.replace(this._RX_SUM, sum => `${this._getNumberFromText(sum)}`));
 		return out;
 	}
 
-	/** Fills in e.g. "your Wisdom modifier", and "your spell attack modifier". */
+	/** Replace e.g. "your Wisdom modifier". */
 	static _getWithCharacterNumbers (mon, s) {
 		const out = MiscUtil.copyFast(mon);
 		const getMod = name => s.abilities[name.slice(0, 3).toLowerCase()].mod;
@@ -281,7 +273,6 @@ export class CharBuilderCreatures {
 		});
 	}
 
-	/** Changes the text of a creature's traits and actions. */
 	static _getMapped (mon, fnMap) {
 		const walker = MiscUtil.getWalker({keyBlocklist: MiscUtil.GENERIC_WALKER_ENTRIES_KEY_BLOCKLIST});
 		const out = {...mon};

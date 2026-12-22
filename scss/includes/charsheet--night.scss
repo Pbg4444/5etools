@@ -2,7 +2,7 @@
 
 @layer vetools {
 	.ve-night-mode {
-		// Draw the browser's own controls (e.g. number spinners, dropdown lists) in their dark style
+		// Use dark native controls, e.g. number spinners, dropdowns
 		.ve-charsheet,
 		.ve-charbuilder,
 		.ve-charbuilder-home {
@@ -27,7 +27,6 @@
 		}
 
 		.ve-charbuilder-home {
-			// Not the colour of links (the whole card is one)
 			&__name {
 				color: inherit;
 			}
@@ -91,7 +90,7 @@
 				background-color: vars--night.$rgb-border-grey--night;
 			}
 
-			// The day-mode red fill clashes with the night-mode gold accents; use a raised, gold-outlined tab instead
+			// Avoid the day-mode red fill, which clashes with the gold accents
 			&__tab.ve-active,
 			&__tab.ve-active:hover,
 			&__tab.ve-active:focus {

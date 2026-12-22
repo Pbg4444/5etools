@@ -1,20 +1,15 @@
-/**
- * Proficiencies which class and subclass features grant (e.g. a College of Lore Bard's "Bonus Proficiencies"). Unlike
- *  those of species, backgrounds, and feats, these are only given in the features' text.
- */
+/** Proficiencies from class/subclass features. These have no structured data, so are parsed from the text. */
 export class CharBuilderFeatureProfs {
 	static _WORD_TO_NUM = {one: 1, another: 1, two: 2, three: 3, four: 4, five: 5};
 	static _RE_COUNT = "one|another|two|three|four|five";
 
-	/** Class → feature → its proficiencies. */
 	static _cache = new WeakMap();
 
 	/**
-	 * @param entity The feature.
-	 * @param cls Its class.
-	 * @param pools The summary's option pools.
-	 * @return {{armor: string[], weapons: string[], skill: ?object, tool: ?object, language: ?object}} The last three as
-	 *  per e.g. a background's `skillProficiencies`.
+	 * @param entity Feature.
+	 * @param cls
+	 * @param pools Option pools, as per the character summary.
+	 * @return {{armor: string[], weapons: string[], skill: ?object, tool: ?object, language: ?object}}
 	 */
 	static get (entity, {cls, pools}) {
 		if (!this._cache.has(cls)) this._cache.set(cls, new WeakMap());
@@ -23,7 +18,7 @@ export class CharBuilderFeatureProfs {
 		return cacheCls.get(entity);
 	}
 
-	/** A feature's text, without that of options to choose from (e.g. a 2024 Cleric's Protector). */
+	/** Get feature text, excluding any options (e.g. a 2024 Cleric's Protector). */
 	static _getText (entity) {
 		const out = [];
 		const walk = ent => {
@@ -38,12 +33,12 @@ export class CharBuilderFeatureProfs {
 
 	static _get ({text, cls, pools}) {
 		const out = {armor: [], weapons: [], skill: null, tool: null, language: null};
-		// (e.g. "Choose one of the following skills: ... You have proficiency in that skill.")
+		// E.g. "Choose one of the following skills: ... You have proficiency in that skill."
 		const isChosenSkill = /\byou have proficiency in that skill\b/i.test(text);
 
 		text
 			.split(/(?<=\.)\s+/)
-			// (What is gained instead, if the character already has it)
+			// Skip alternatives for characters which are already proficient
 			.filter(sentence => !/^(?:if (?!it is a humanoid)|alternatively)/i.test(sentence))
 			.map(sentence => sentence.replace(/,? or if you already.*$/i, ""))
 			.forEach(sentence => {
@@ -85,7 +80,7 @@ export class CharBuilderFeatureProfs {
 	}
 
 	static _getWeapons (sentence) {
-		// (e.g. "Melee Martial weapons that don't have the Two-Handed or Heavy property", "Martial Ranged weapons")
+		// E.g. "Melee Martial weapons that don't have the Two-Handed or Heavy property"
 		const mByProperty = /\b(?:(?:melee|ranged) martial weapons that don't have the .+? property|martial ranged weapons)\b/i.exec(sentence);
 		if (mByProperty) return [mByProperty[0]];
 		return [
@@ -97,7 +92,7 @@ export class CharBuilderFeatureProfs {
 	}
 
 	static _getSkills ({sentence, cls, names}) {
-		// (e.g. "one of the following skills of your choice: Arcana, History, or Religion")
+		// E.g. "one of the following skills of your choice: Arcana, History, or Religion"
 		const mList = new RegExp(`\\b(${this._RE_COUNT}) (?:of (?:the following|these) )?skills?\\b[^.:]*:(.+)`, "i").exec(sentence);
 		if (mList) return {choose: {from: this._getNamesIn(mList[2], names), count: this._WORD_TO_NUM[mList[1].toLowerCase()]}};
 
@@ -111,7 +106,7 @@ export class CharBuilderFeatureProfs {
 			return fromClass ? {choose: {from: [...new Set([...named, ...fromClass])], count}} : {any: count};
 		}
 
-		// (e.g. "the Intimidation or Persuasion skill (your choice)")
+		// E.g. "the Intimidation or Persuasion skill (your choice)"
 		if (named.length > 1 && /\bor\b/i.test(mNamed[1])) return {choose: {from: named, count: 1}};
 		return this._getFixed(named);
 	}
@@ -141,7 +136,7 @@ export class CharBuilderFeatureProfs {
 		const mAny = new RegExp(`\\b(${this._RE_COUNT})(?: other| additional)? languages? (?:of your choice|from the language tables)`, "i").exec(m[1]);
 		if (mAny) out.any = this._WORD_TO_NUM[mAny[1].toLowerCase()];
 
-		// (Not e.g. "Draconic or one other language of your choice")
+		// Skip e.g. "Draconic or one other language of your choice"
 		if (!/\bor one other language\b/i.test(m[1])) {
 			const secret = this._getNamesIn(m[1], ["thieves' cant", "druidic"]);
 			const spoken = /\bspeak, read, and write (\w+)/i.exec(sentence)?.[1];

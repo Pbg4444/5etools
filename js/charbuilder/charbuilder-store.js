@@ -1,8 +1,6 @@
 /**
- * Persistent storage for characters.
- *
- * Each write re-reads the store and changes only the given character, so that several open pages (e.g. a sheet in one
- * tab and the builder in another) do not overwrite each other's characters.
+ * Persistent storage for characters. Writes re-read the store and update only the given character, to avoid
+ * overwriting changes made in other tabs.
  */
 export class CharBuilderStore {
 	static _PAGE = "charbuilder.html";
@@ -18,7 +16,7 @@ export class CharBuilderStore {
 
 		const out = {activeId: null, characters: {}};
 
-		// Migrate any state from the legacy Stat Generator page
+		// Migrate state from the legacy Stat Generator page
 		const legacy = await StorageUtil.pGetForPage(this._KEY_LEGACY_STATGEN, {page: this._PAGE_LEGACY_STATGEN});
 		if (legacy?.state) {
 			const id = CryptUtil.uid();
@@ -36,7 +34,7 @@ export class CharBuilderStore {
 
 	static _pUpdateLast = Promise.resolve();
 
-	/** Updates run one after another, so that none is lost to another which started before it finished. */
+	/** Queue updates, to avoid race conditions. */
 	static _pUpdate (fnUpdate) {
 		const pUpdate = this._pUpdateLast.then(async () => {
 			const store = await this.pGet();
@@ -48,7 +46,6 @@ export class CharBuilderStore {
 		return pUpdate;
 	}
 
-	/** Create or update a character. */
 	static pSetCharacter (slot, {isActive = false} = {}) {
 		return this._pUpdate(store => {
 			store.characters[slot.id] = slot;
@@ -56,7 +53,6 @@ export class CharBuilderStore {
 		});
 	}
 
-	/** Update several characters at once, e.g. after working out something new about older saves. */
 	static pUpdateCharacters (slots) {
 		return this._pUpdate(store => slots.forEach(slot => store.characters[slot.id] = slot));
 	}
@@ -72,8 +68,8 @@ export class CharBuilderStore {
 		return this._pUpdate(store => store.activeId = id);
 	}
 
-	static getNewSlot ({name = "New Character", data = null, meta = null} = {}) {
-		return {id: CryptUtil.uid(), name, lastModified: Date.now(), data, meta};
+	static getNewSlot ({name = "New Character", data = null} = {}) {
+		return {id: CryptUtil.uid(), name, lastModified: Date.now(), data, meta: null};
 	}
 
 	static getSortedCharacters (store) {
@@ -83,20 +79,20 @@ export class CharBuilderStore {
 
 	/* -------------------------------------------- */
 
-	// The character list, builder, and sheet are views of a single page, chosen by the URL hash
+	// Views of the page, as set by the URL hash
 	static HASH_HOME = "home";
 	static HASH_SHEET = "sheet";
 	static HASH_BUILD = "build";
 	static HASH_EDIT = "edit";
 
-	/** `#sheet,<character ID>`, or `#sheet,<character ID>,edit` to start in edit mode. */
+	/** `#sheet,<id>[,edit]` */
 	static getSheetHash (id, {isEdit = false} = {}) {
 		return [this.HASH_SHEET, encodeURIComponent(id), isEdit ? this.HASH_EDIT : null].filter(Boolean).join(HASH_PART_SEP);
 	}
 
 	static HASH_STEP_ONLY = "only";
 
-	/** `#build,<character ID>,<step ID>`: the character in the builder, at a step; `…,only` shows only that step. */
+	/** `#build,<id>[,<step ID>[,only]]` */
 	static getBuildHash (id, stepId = null, {isStepOnly = false} = {}) {
 		return [this.HASH_BUILD, encodeURIComponent(id), stepId, stepId && isStepOnly ? this.HASH_STEP_ONLY : null].filter(Boolean).join(HASH_PART_SEP);
 	}

@@ -1,12 +1,7 @@
 import {CharBuilderEffects} from "./charbuilder-effects.js";
 import {CharSheetRolls} from "./charsheet-rolls.js";
 
-/** Casts spells from the character sheet: spends the slot (or use), and keeps track of concentration. */
 export class CharSheetCasting {
-	/**
-	 * @param ui The `CharBuilderUi` holding the character.
-	 * @param effects The sheet's `CharSheetEffects`.
-	 */
 	constructor ({ui, effects}) {
 		this._ui = ui;
 		this._effects = effects;
@@ -21,11 +16,12 @@ export class CharSheetCasting {
 	// region Ways to cast
 
 	/**
-	 * The ways to cast a spell, e.g. with each level of slot.
-	 * @param s The summary.
-	 * @param entry The spell's entry in its group: `{sp, grp, usage, useKey, usesMax, recharge, isSlots, cost, resourceName}`.
-	 * @return {Array<{name: string, level: number, remaining: ?number, isRitual?: boolean, patch: object}>} `remaining` is `null` if it isn't
-	 *  limited; `patch` is what casting it that way changes.
+	 * Get the ways in which a spell can be cast, e.g. one per level of slot.
+	 * @param opts
+	 * @param opts.s Character summary.
+	 * @param opts.entry Spell group entry, as `{sp, grp, usage, useKey, usesMax, recharge, isSlots, cost, resourceName}`.
+	 * @return {Array<{name: string, level: number, remaining: ?number, isRitual?: boolean, patch: object}>} `remaining` is
+	 *   `null` if unlimited; `patch` is the state to apply on casting.
 	 */
 	_getWays ({s, entry}) {
 		const {sp, grp, type, useKey, usesMax, recharge, isSlots, cost, resourceName, isUnprepared} = entry;
@@ -61,7 +57,7 @@ export class CharSheetCasting {
 			});
 			if (pact?.count && pact.level >= sp.level) {
 				const way = {name: `Pact Magic slot (${Parser.getOrdinalForm(pact.level)} level)`, level: pact.level, remaining: pact.count - s.pactSpent, patch: {pactSlotsSpent: s.pactSpent + 1}};
-				// (A Warlock's own spells are cast with these first)
+				// Warlocks prefer Pact Magic slots
 				if (grp.caster?.cls.name === "Warlock") out.unshift(way);
 				else out.push(way);
 			}
@@ -77,7 +73,7 @@ export class CharSheetCasting {
 
 	// region Casting
 
-	/** A button to cast a spell, or `null` where there is nothing to keep track of (e.g. for most cantrips). */
+	/** @return {?HTMLElement} `null` if there is nothing to track, e.g. for most cantrips. */
 	getBtnCast ({s, entry}) {
 		const {sp} = entry;
 		if (sp.level === 0 && !this.constructor._isConcentration(sp) && !CharBuilderEffects.getIdsForSpell(sp).length) return null;
@@ -114,7 +110,7 @@ export class CharSheetCasting {
 			patch.concentrationDcs = [];
 		}
 
-		// Spells which always affect the caster, e.g. Shield
+		// Apply effects which always affect the caster, e.g. Shield
 		const ids = CharBuilderEffects.getIdsForSpell(sp, {isCasterOnly: true});
 		if (ids.length) {
 			patch.effectsActive = {
@@ -137,7 +133,6 @@ export class CharSheetCasting {
 
 	// region Concentration
 
-	/** Shown with the conditions: the spell being concentrated on, and a button for each saving throw still to make to keep it. */
 	getChipConcentration ({s}) {
 		const {concentration, concentrationDcs} = s.play;
 		if (!concentration) return null;

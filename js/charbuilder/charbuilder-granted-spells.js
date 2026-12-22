@@ -1,20 +1,12 @@
 import {CharBuilderUtil} from "./charbuilder-util.js";
 
 /**
- * Spells granted by classes and subclasses (e.g. Domain Spells), the species, the background, and feats (their
- * `additionalSpells`): spells which are always had, spells to choose (e.g. a cantrip from the Wizard spell list), and
- * the ability they are cast with.
- *
- * Choices are stored in the builder's `grantedSpells` state: source key → `{ixBlock, ability, picks}`, where `picks`
- * is choice key → spell UIDs. Keys include the granting entity's UID, so that changing it leaves no stray picks.
+ * Spells granted by the `additionalSpells` of classes, subclasses, species, backgrounds, and feats.
+ * Choices are stored in the `grantedSpells` state, as `{[sourceKey]: {ixBlock, ability, picks: {[choiceKey]: [uid]}}}`.
  */
 export class CharBuilderGrantedSpells {
 	static _TYPES = ["innate", "known", "prepared"];
 
-	/**
-	 * @param ui The builder.
-	 * @param summary The builder's summary (for feats, and spell list filters).
-	 */
 	constructor ({ui, summary}) {
 		this._ui = ui;
 		this._summary = summary;
@@ -22,17 +14,13 @@ export class CharBuilderGrantedSpells {
 
 	/* -------------------------------------------- */
 
-	/**
-	 * The classes, subclasses, species, background, and feats which grant spells.
-	 * A class or subclass source has the class's `level` (which its spells are gained by, in place of the character's)
-	 * and `abilityDefault` (the class's spellcasting ability, for spells which don't name one).
-	 */
+	/** Classes/subclasses provide their own `level` (used in place of character level) and `abilityDefault`. */
 	getSources () {
 		const out = [];
 		const getUid = ent => this._ui.constructor.getUid(ent);
 
 		const add = ({key, prefix, label = null, tag = null, ent, cls = null, level = null, abilityDefault = null, abilityChosen = null, fnFilterBlock = null}) => {
-			// (`expanded` spells only add to a class' spell list; see `CharBuilderSummary.getClassSpellList`)
+			// `expanded` spells only affect class spell lists; see `CharBuilderSummary.getClassSpellList`
 			const blocks = (ent?.additionalSpells || [])
 				.filter(blk => this.constructor._TYPES.some(type => blk[type]))
 				.filter(blk => !fnFilterBlock || fnFilterBlock(blk));
@@ -54,7 +42,7 @@ export class CharBuilderGrantedSpells {
 				cls,
 				level,
 				abilityDefault,
-				// (A 2014 Bard's Magical Secrets are chosen as spells known, and count against them)
+				// 2014 Magical Secrets count against spells known
 				fnFilterBlock: blk => blk.name !== "Magical Secrets",
 			});
 			if (sc) {
@@ -70,17 +58,17 @@ export class CharBuilderGrantedSpells {
 			}
 		});
 
-		// (A species with several versions, e.g. Elf lineages, needs one chosen in the Species step; its blocks are theirs)
+		// Species with versions (e.g. Elf lineages) require a version to be selected
 		const race = this._ui.race;
 		if (race && !(race._versions?.length > 1)) add({key: `race__${getUid(race)}`, prefix: "Species", ent: race});
 
 		const background = this._ui.background;
 		if (background) add({key: `background__${getUid(background)}`, prefix: "Background", tag: "background", ent: background});
 
-		// A feat may be taken more than once (e.g. Magic Initiate, for different classes)
+		// Feats may be taken multiple times, e.g. Magic Initiate
 		const cntByUid = {};
 		this._summary.getFeats().forEach(({feat, customId, abilityChosen}) => {
-			// (Added on the character sheet)
+			// Added on the character sheet
 			if (customId) return add({key: `feat__custom_${customId}`, prefix: "Feat", tag: "feat", ent: feat, abilityChosen});
 			const uid = getUid(feat);
 			const n = cntByUid[uid] = (cntByUid[uid] || 0) + 1;
@@ -90,12 +78,10 @@ export class CharBuilderGrantedSpells {
 		return out;
 	}
 
-	/** E.g. "Magic Initiate (Wizard)" for the "Magic Initiate; Wizard" version. */
 	static _getDisplayName (ent) { return CharBuilderUtil.getEntityDisplayName(ent); }
 
 	_getSaved (key) { return this._ui.state.grantedSpells?.[key] || {}; }
 
-	/** Change a source's saved choices, e.g. `{ability: "wis"}`. */
 	doUpdateSaved (key, toAssign) {
 		this._ui.setStateObjKey("grantedSpells", key, {...this._getSaved(key), ...toAssign});
 	}
@@ -107,13 +93,10 @@ export class CharBuilderGrantedSpells {
 
 	/* -------------------------------------------- */
 
-	/**
-	 * A source, with its choices applied.
-	 * @return {{src, isBlockChoice: boolean, ixBlock: ?number, block: ?object, abilityOptions: ?string[], ability: ?string, grants: Array}}
-	 */
+	/** @return {{src, isBlockChoice: boolean, ixBlock: ?number, block: ?object, abilityOptions: ?string[], ability: ?string, grants: Array}} */
 	getResolved (src, {level}) {
 		const saved = this._getSaved(src.key);
-		// (A class's spells are gained by its level)
+		// Class spells are gained by class level
 		level = src.level ?? level;
 
 		const isBlockChoice = src.blocks.length > 1;
@@ -122,7 +105,7 @@ export class CharBuilderGrantedSpells {
 			: 0;
 		const block = ixBlock != null ? src.blocks[ixBlock] : null;
 
-		// "inherit": the ability the feat increases
+		// "inherit" uses the ability increased by the feat
 		const isAbilityInherited = block?.ability === "inherit";
 		const abilityMeta = isAbilityInherited ? this.constructor._getInheritedAbility(src) : block?.ability;
 		const abilityOptions = abilityMeta?.choose?.length ? abilityMeta.choose : null;
@@ -137,7 +120,6 @@ export class CharBuilderGrantedSpells {
 		return {src, isBlockChoice, ixBlock, block, abilityOptions: abilityOptions?.length > 1 ? abilityOptions : null, ability, isAbilityInherited, grants};
 	}
 
-	/** The ability (or abilities to choose from) an entity increases, e.g. Intelligence, Wisdom, or Charisma for Fey Touched. */
 	static _getInheritedAbility ({ent, abilityChosen}) {
 		const abs = new Set();
 		(ent.ability || []).forEach(abilMeta => {
@@ -145,7 +127,7 @@ export class CharBuilderGrantedSpells {
 			(abilMeta.choose?.from || []).forEach(ab => abs.add(ab));
 		});
 		if (abs.size === 1) return [...abs][0];
-		// (The one chosen, for the feat's increase)
+		// Use the ability chosen for the feat's increase
 		const chosen = [...abs].filter(ab => abilityChosen?.[ab] > 0);
 		if (chosen.length === 1) return chosen[0];
 		return {choose: abs.size ? [...abs] : ["int", "wis", "cha"]};
@@ -153,19 +135,15 @@ export class CharBuilderGrantedSpells {
 
 	static getBlockName (block, ix) { return block.name || `Option ${ix + 1}`; }
 
-	/** E.g. "character level 3", or "Cleric level 3" for a class's spells. */
 	static getLevelReqText (src, levelReq) { return `${src.isClass ? `${src.prefix} level` : "character level"} ${levelReq}`; }
 
-	/**
-	 * Every group of spells in a block, by when it is gained and how it is cast.
-	 * @return {Array<{key, type, levelReq: number, isAvailable: boolean, recharge: ?string, uses: ?string, spells: Array, choice: ?{count, options: Array, picks: string[]}}>}
-	 */
+	/** @return {Array<{key, type, levelReq: number, isAvailable: boolean, recharge: ?string, uses: ?string, spells: Array, choice: ?{count, options: Array, picks: string[]}}>} */
 	_getGrants ({src, block, saved, level}) {
 		const out = [];
 
 		this.constructor._TYPES.forEach(type => {
 			Object.entries(block[type] || {}).forEach(([levelKey, levelMeta]) => {
-				// A character level, or "_" (always); "s1" etc. are by spell level, and are treated as always had
+				// Character level, or "_" (always); treat spell levels (e.g. "s1") as always available
 				const levelReq = /^\d+$/.test(levelKey) ? Number(levelKey) : 0;
 				const add = ({recharge = null, uses = null, items}) => {
 					(items || []).forEach((item, ixItem) => {
@@ -192,13 +170,13 @@ export class CharBuilderGrantedSpells {
 			});
 		});
 
-		// Cantrips and spells known before the limited-use spells
+		// Cantrips/known spells before limited-use spells
 		return out.sort((a, b) => SortUtil.ascSort(a.levelReq, b.levelReq) || SortUtil.ascSort(this.constructor._TYPES_ORDER.indexOf(a.type), this.constructor._TYPES_ORDER.indexOf(b.type)));
 	}
 
 	static _TYPES_ORDER = ["known", "prepared", "innate"];
 
-	/** Whether an entity is from the 2024 rules, which (e.g. for a 2024 feat) means the 2024 class spell lists. */
+	/** 2024 entities use 2024 class spell lists. */
 	static getEdition (ent) {
 		if (ent.edition) return ent.edition;
 		return [Parser.SRC_XPHB, Parser.SRC_XDMG, Parser.SRC_XMM].includes(ent.source) ? "one" : null;
@@ -235,7 +213,7 @@ export class CharBuilderGrantedSpells {
 
 	/* -------------------------------------------- */
 
-	/** How a group of spells is cast, e.g. "1/day" or "At will". */
+	/** @return {string} E.g. "1/day", "At will" */
 	static getUsageText ({type, recharge, uses, pb = null}) {
 		const ptUses = uses == null
 			? "1"
@@ -260,7 +238,6 @@ export class CharBuilderGrantedSpells {
 		}
 	}
 
-	/** Why the spell choices aren't complete, or `null`. */
 	getMissingMessage ({level}) {
 		for (const src of this.getSources()) {
 			const msg = this.getSourceMissingMessage(src, {level});
@@ -269,7 +246,6 @@ export class CharBuilderGrantedSpells {
 		return null;
 	}
 
-	/** Why one source's spell choices aren't complete, or `null`. */
 	getSourceMissingMessage (src, {level, resolved = null}) {
 		resolved ||= this.getResolved(src, {level});
 		if (resolved.isBlockChoice && resolved.ixBlock == null) return `Choose which spells ${src.label} grants.`;

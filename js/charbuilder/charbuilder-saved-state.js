@@ -1,7 +1,6 @@
 /**
- * Checks saved characters as they are loaded. These may come from other people (files, and links), and could be damaged
- * or made to do harm: whatever isn't of the expected type is converted, or replaced by its default. Text may still
- * contain anything, so must be escaped wherever it is shown.
+ * Validate the types in saved states, as these may be shared by other users, and so could be malformed or malicious.
+ * Note that strings are not sanitized, and should be escaped when rendered.
  */
 export class CharBuilderSavedState {
 	static _isObject (val) { return val != null && typeof val === "object" && !(val instanceof Array); }
@@ -20,7 +19,7 @@ export class CharBuilderSavedState {
 
 	/* -------------------------------------------- */
 
-	/** Give every property the type of its default. */
+	/** Convert values to the types of their defaults, or replace them with their defaults. */
 	static getOfDefaultTypes (state, defaults) {
 		const out = {...state};
 		Object.entries(defaults).forEach(([k, valDefault]) => {
@@ -34,7 +33,6 @@ export class CharBuilderSavedState {
 		return out;
 	}
 
-	/** As above, plus the contents of those properties of the builder's state which the sheet relies on. */
 	static getBuilderState (state, defaults) {
 		const out = this.getOfDefaultTypes(state, defaults);
 		["classes", "customItems", "featuresCustom", "counters"].filter(k => out[k]).forEach(k => out[k] = this._getObjects(out[k]));
@@ -46,7 +44,7 @@ export class CharBuilderSavedState {
 		return out;
 	}
 
-	/** See `CharBuilderCreatures.getForm`. */
+	/** @see CharBuilderCreatures.getForm */
 	static _getForm (form) {
 		if (!this._isObject(form) || typeof form.uid !== "string") return null;
 		const getNumberOrNull = val => val == null ? null : this._getNumber(val);

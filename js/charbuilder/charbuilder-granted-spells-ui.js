@@ -1,14 +1,13 @@
 import {CharBuilderGrantedSpells} from "./charbuilder-granted-spells.js";
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 
-/** The choices of a source of granted spells, e.g. the Magic Initiate feat's spell list, ability, and spells. */
 export class CharBuilderGrantedSpellsUi {
 	/**
-	 * @param ui The `CharBuilderUi`.
-	 * @param src The source; see `CharBuilderGrantedSpells`.
-	 * @param resolved The source, with its choices applied.
-	 * @param pb Proficiency bonus.
-	 * @param fnRerender Called after a choice is changed.
+	 * @param ui
+	 * @param src Spell source, as per `CharBuilderGrantedSpells`.
+	 * @param resolved Resolved spell source.
+	 * @param pb
+	 * @param fnRerender
 	 * @return {Array<HTMLElement>}
 	 */
 	static getRows ({ui, src, resolved, pb, fnRerender}) {
@@ -87,7 +86,7 @@ export class CharBuilderGrantedSpellsUi {
 				source: sp.source,
 			})),
 			picks,
-			// (As with class spells, picks can be swapped, e.g. a High Elf's cantrip after a Long Rest)
+			// Allow picks to be swapped, e.g. a High Elf's cantrip after a Long Rest
 			fnIsLocked: () => false,
 			fnSetPicks: uids => {
 				ui.summary.grantedSpells.doSetPicks(src.key, grant.key, uids);

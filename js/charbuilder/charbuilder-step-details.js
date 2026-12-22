@@ -27,8 +27,8 @@ export class CharBuilderStepDetails extends CharBuilderStepBase {
 		return ComponentUiUtil.getIptStr(this._parent, prop, {html: `<input class="ve-form-control ve-input-sm" type="text" placeholder="${placeholder}">`});
 	}
 
-	_getTextArea (prop, {placeholder = "", rows = 3} = {}) {
-		const ta = veT`<textarea class="ve-form-control ve-charbuilder__textarea" rows="${rows}" placeholder="${placeholder}"></textarea>`;
+	_getTextArea (prop, {rows = 3} = {}) {
+		const ta = veT`<textarea class="ve-form-control ve-charbuilder__textarea" rows="${rows}"></textarea>`;
 		const hk = () => {
 			if (ta.vee.val() !== (this._state[prop] || "")) ta.vee.val(this._state[prop] || "");
 		};

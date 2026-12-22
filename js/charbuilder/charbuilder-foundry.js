@@ -4,13 +4,11 @@ import {CharBuilderResources} from "./charbuilder-resources.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CHARBUILDER_SAVE_VERSION} from "./charbuilder-consts.js";
 
-/**
- * Lookup tables between 5etools and the Foundry VTT "dnd5e" game system.
- */
+/** Lookup tables between 5etools and the Foundry VTT "dnd5e" system. */
 export class CharBuilderFoundryMaps {
 	static FLAG_SCOPE = "5etools-charbuilder";
 
-	/** The dnd5e data format produced. Later system versions migrate this format when the data is loaded. */
+	/** Later system versions migrate this format when the data is loaded. */
 	static SYSTEM_VERSION = "3.3.1";
 	static CORE_VERSION = "12.331";
 
@@ -183,14 +181,11 @@ export class CharBuilderFoundryMaps {
 	static getInverted (obj) { return Object.fromEntries(Object.entries(obj).map(([k, v]) => [Array.isArray(v) ? v[0] : v, k])); }
 }
 
-/**
- * Convert characters to and from Foundry VTT "dnd5e" actor JSON, as produced by an actor's "Export Data" and
- * accepted by its "Import Data" context menu options.
- */
+/** Converts characters to/from Foundry VTT "dnd5e" actor JSON, as used by "Export Data"/"Import Data". */
 export class CharBuilderFoundry {
 	static _ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
-	/** A random ID in the same format as Foundry's `foundry.utils.randomID()`. */
+	/** As per `foundry.utils.randomID()`. */
 	static getRandomId () {
 		let out = "";
 		for (let i = 0; i < 16; ++i) out += this._ID_CHARS[Math.floor(Math.random() * this._ID_CHARS.length)];
@@ -209,9 +204,7 @@ export class CharBuilderFoundry {
 
 	// region Export
 
-	/**
-	 * Render 5etools entries as plain HTML, without links back to the site (which would be broken inside Foundry).
-	 */
+	/** Render entries as plain HTML, without site links, as these would be broken inside Foundry. */
 	static getHtml (entries) {
 		if (entries == null) return "";
 		const arr = [entries].flat().filter(it => it != null);
@@ -234,13 +227,13 @@ export class CharBuilderFoundry {
 		return {value: valueCp, denomination: "cp"};
 	}
 
-	/** A Foundry item's weight (a number, or `{value}` in newer versions), in pounds. */
+	/** @return {number} Weight in pounds. */
 	static _getImportedWeight (weight) {
 		const val = Number(typeof weight === "object" && weight ? weight.value : weight);
 		return isFinite(val) && val > 0 ? val : 0;
 	}
 
-	/** A Foundry item's price (a number of gp, or `{value, denomination}`), in copper pieces. */
+	/** @return {number} Price in copper pieces. */
 	static _getImportedValueCp (price) {
 		if (price == null) return 0;
 		const isObj = typeof price === "object";
@@ -266,7 +259,7 @@ export class CharBuilderFoundry {
 		};
 	}
 
-	/** @param ent @param [more] What else to keep, to find this again on import: `{usesKey?, itemKey?}`. */
+	/** `more` allows an entity to be found on re-import, as `{usesKey?, itemKey?}`. */
 	static _getFlags (ent, more = {}) {
 		const out = {
 			...(ent?.name && ent?.source ? {name: ent.name, source: ent.source} : {}),
@@ -275,11 +268,10 @@ export class CharBuilderFoundry {
 		return Object.keys(out).length ? {[CharBuilderFoundryMaps.FLAG_SCOPE]: out} : {};
 	}
 
-	/** Limited uses, e.g. of Rage, or a wand's charges. */
 	static _getUses ({max, spent, recharge, rechargeAmount = null}) {
 		const per = {
 			[CharBuilderResources.RECHARGE_SHORT]: "sr",
-			// (Foundry has nothing for "one use on a Short Rest, all on a Long Rest")
+			// Foundry has no equivalent to "one use on a Short Rest, all on a Long Rest"
 			[CharBuilderResources.RECHARGE_SHORT_ONE]: "lr",
 			[CharBuilderResources.RECHARGE_LONG]: "lr",
 			[CharBuilderResources.RECHARGE_DAWN]: "dawn",
@@ -287,7 +279,7 @@ export class CharBuilderFoundry {
 		return {value: max - spent, max: `${max}`, per, recovery: per === "dawn" ? rechargeAmount || `${max}` : ""};
 	}
 
-	/** A bonus which Foundry doesn't work out by itself, e.g. a Cloak of Protection's to saving throws. */
+	/** Bonuses which Foundry does not calculate, e.g. a Cloak of Protection's saving throw bonus. */
 	static _getBonusText (bonus) { return bonus ? UiUtil.intToBonus(bonus) : ""; }
 
 	static _getWeaponType (item) {
@@ -303,7 +295,7 @@ export class CharBuilderFoundry {
 
 	/**
 	 * @param opts
-	 * @param opts.item The item, or `null` for one which isn't among the site's items.
+	 * @param opts.item `null` for custom items.
 	 * @param opts.name
 	 * @param opts.quantity
 	 * @param opts.isEquipped
@@ -311,8 +303,8 @@ export class CharBuilderFoundry {
 	 * @param [opts.weight]
 	 * @param [opts.valueCp]
 	 * @param [opts.isAttuned]
-	 * @param [opts.itemKey] The inventory entry's key.
-	 * @param [opts.charges] The resource with its charges, if any.
+	 * @param [opts.itemKey]
+	 * @param [opts.charges] Resource tracking the item's charges.
 	 */
 	static _getItemDoc ({item, name, quantity, isEquipped, sourceLabel, weight = null, valueCp = null, isAttuned = false, itemKey = null, charges = null}) {
 		const id = this.getRandomId();
@@ -436,8 +428,8 @@ export class CharBuilderFoundry {
 	 * @param cls
 	 * @param sc
 	 * @param isPact
-	 * @param [isPrepared] False for a spell in a Wizard's spellbook which isn't prepared.
-	 * @param [preparation] For a spell a species, background, or feat grants: `{mode, uses?, ability?}`.
+	 * @param [isPrepared]
+	 * @param [preparation] For granted spells, `{mode, uses?, ability?}`.
 	 */
 	static _getSpellDoc ({sp, cls, sc, isPact, isPrepared = true, preparation = null}) {
 		const time = sp.time?.[0];
@@ -514,7 +506,7 @@ export class CharBuilderFoundry {
 		};
 	}
 
-	/** How a spell a species, background, or feat grants is cast, as a dnd5e spell's preparation (and uses). */
+	/** Convert granted spell usage to a dnd5e spell's preparation/uses. */
 	static _getGrantedPreparation ({type, recharge, uses, useKey, usesMax, usesRecharge, usesSpent, pb, ability}) {
 		const out = {mode: type === "innate" ? "innate" : "always", ability: ability || null};
 		if (recharge === "will") out.mode = "atwill";
@@ -529,7 +521,6 @@ export class CharBuilderFoundry {
 		return out;
 	}
 
-	/** @param [opts.res] The resource with its uses, if any. */
 	static _getFeatureDoc ({name, entity, typeValue, requirements = "", res = null}) {
 		return {
 			_id: this.getRandomId(),
@@ -546,10 +537,7 @@ export class CharBuilderFoundry {
 		};
 	}
 
-	/**
-	 * @param ui The `CharBuilderUi`.
-	 * @return {object} A Foundry dnd5e actor, ready for "Import Data".
-	 */
+	/** @return {object} A Foundry dnd5e actor, for use with "Import Data". */
 	static getActor (ui) {
 		const s = ui.summary.getSummary({isIgnoreEffects: true});
 		const st = ui.state;
@@ -646,7 +634,7 @@ export class CharBuilderFoundry {
 		// endregion
 
 		// region Features and feats
-		// (Items' charges are on the items)
+		// Item charges are exported on the items
 		const resourcesRemaining = s.resources.filter(res => !res.itemKey);
 		const getTypeValue = origin => ({"Species": "race", "Background": "background", "Feat": "feat"}[origin] || "class");
 		s.features.forEach(f => {
@@ -657,7 +645,7 @@ export class CharBuilderFoundry {
 			if (res) resourcesRemaining.splice(resourcesRemaining.indexOf(res), 1);
 			items.push(this._getFeatureDoc({name: f.name, entity: f.entity, typeValue, requirements, res}));
 		});
-		// A feature's second kind of uses, and the user's own counters
+		// Additional feature uses, and custom counters
 		resourcesRemaining.forEach(res => items.push(this._getFeatureDoc({name: res.name, entity: {entries: (res.entry || CharBuilderResources.getEntryOfResource(s.features, res))?.entries || []}, typeValue: "class", requirements: res.counterId ? "" : res.origin, res})));
 		// endregion
 
@@ -669,7 +657,7 @@ export class CharBuilderFoundry {
 				items.push(this._getSpellDoc({sp, cls: caster.cls, sc: caster.sc, isPact, isPrepared}));
 			});
 		});
-		// Spells from the species, background, and feats
+		// Species, background, and feat spells
 		s.grantedSpells.forEach(gs => {
 			gs.spells.forEach(({sp, ...grant}) => {
 				items.push(this._getSpellDoc({sp, preparation: this._getGrantedPreparation({...grant, usesSpent: st.usesSpent, pb: s.pb, ability: gs.ability})}));
@@ -683,7 +671,7 @@ export class CharBuilderFoundry {
 		let isArmorEquipped = false;
 		let isShieldEquipped = false;
 		s.inventory.entries.forEach(entry => {
-			// Only one suit of armor and one shield may be equipped in Foundry; use those which give the character's AC
+			// Foundry allows one equipped armor/shield; use those which determine the character's AC
 			let isEquipped = false;
 			if (entry.item && entry.itemEffective === armorEquipped && !isArmorEquipped) isEquipped = isArmorEquipped = true;
 			else if (entry.item && entry.itemEffective === shieldEquipped && !isShieldEquipped) isEquipped = isShieldEquipped = true;
@@ -749,7 +737,7 @@ export class CharBuilderFoundry {
 		// endregion
 
 		// region Abilities and skills
-		// Foundry adds up modifiers and proficiency; what else gives a bonus (e.g. a magic item) is added as such
+		// Foundry calculates modifiers and proficiency; export only the remaining bonuses
 		const pbFoundry = CharBuilderUtil.getProficiencyBonus(s.totalLevel);
 		const bonusNonProf = s.isJackOfAllTrades ? Math.floor(pbFoundry / 2) : 0;
 		const bonusCheck = Object.fromEntries(Parser.ABIL_ABVS.map(ab => [ab, s.abilities[ab].check - s.abilities[ab].mod]));
@@ -781,7 +769,7 @@ export class CharBuilderFoundry {
 		const unarmoredDefense = s.ac.unarmoredDefenseName === "Unarmored Defense"
 			? {con: "unarmoredBarb", wis: "unarmoredMonk"}[s.ac.unarmoredDefenseAbilities?.[0]] || null
 			: null;
-		// Anything Foundry can't work out from the items, e.g. natural armor or the Defense fighting style
+		// Use flat AC if Foundry cannot calculate it from items, e.g. natural armor, Defense fighting style
 		const isFlatAc = !!(s.ac.bonus || s.ac.bonusArmored || (s.ac.unarmoredDefenseName && !unarmoredDefense));
 		const ac = isFlatAc
 			? {calc: "flat", flat: s.ac.ac, formula: ""}
@@ -907,10 +895,7 @@ export class CharBuilderFoundry {
 		return null;
 	}
 
-	/**
-	 * Decide which rules edition an actor uses, from (in order of preference) its class, species and background
-	 * items, and then all its items, by majority.
-	 */
+	/** Determine the actor's edition from its class/species/background, or otherwise by a majority of its items. */
 	static _isModernActor (json) {
 		const items = json.items || [];
 		const getVotes = docs => docs.map(doc => this._isModernDoc(doc)).filter(it => it != null);
@@ -921,7 +906,7 @@ export class CharBuilderFoundry {
 		return votes.filter(Boolean).length > votes.length / 2;
 	}
 
-	/** Choose the best entity from several with the same name, preferring the actor's rules edition and core books. */
+	/** Prefer entities matching the actor's edition, then those from core books. */
 	static _pickBest (cands, {isModern, sourceHint = null}) {
 		if (!cands.length) return null;
 		if (sourceHint) {
@@ -930,7 +915,7 @@ export class CharBuilderFoundry {
 		}
 		const score = ent => {
 			let out = 0;
-			// Note that "edition" can be set on 2014 content too, but only that has been reprinted
+			// "edition" may also be set on 2014 content, but only content reprinted in 2024
 			const isEntModern = [Parser.SRC_XPHB, Parser.SRC_XDMG, Parser.SRC_XMM].includes(ent.source) || (ent.edition === "one" && !ent.reprintedAs);
 			if (isEntModern === isModern) out += 4;
 			if ([Parser.SRC_PHB, Parser.SRC_XPHB, Parser.SRC_DMG, Parser.SRC_XDMG].includes(ent.source)) out += 2;
@@ -954,7 +939,7 @@ export class CharBuilderFoundry {
 		const ref = this._getFlagRef(doc);
 		const name = this._getNormName(ref?.name || doc.name);
 		const cands = arr.filter(ent => {
-			// (On PDFs, versions are named e.g. "Elf (High Elf Lineage)")
+			// Versions are named e.g. "Elf (High Elf Lineage)" on PDFs
 			const names = [...(fnGetNames ? fnGetNames(ent) : [ent.name]), CharBuilderUtil.getEntityDisplayName(ent)];
 			return names.some(n => this._getNormName(n) === name);
 		});
@@ -973,12 +958,11 @@ export class CharBuilderFoundry {
 	static _getSubclassNames (sc) { return [sc.name, sc.shortName].filter(Boolean); }
 
 	/**
-	 * Apply a Foundry dnd5e actor to the builder, which should have been reset beforehand. A character exported from
-	 * this page is restored (with its hit points and so on as they are now); others are mapped onto the builder as
-	 * closely as possible.
-	 * @param ui The `CharBuilderUi`.
+	 * Import a Foundry dnd5e actor to a (previously reset) builder. Actors exported from the builder are restored from
+	 * their flags; other actors are matched on a best-effort basis.
+	 * @param ui
 	 * @param json Foundry actor JSON.
-	 * @return {string[]} Warnings for anything which could not be imported.
+	 * @return {string[]} Warnings.
 	 */
 	static doImport (ui, json) {
 		const saved = json.flags?.[CharBuilderFoundryMaps.FLAG_SCOPE]?.data;
@@ -1000,7 +984,7 @@ export class CharBuilderFoundry {
 
 	static _TYPES_INVENTORY = ["weapon", "equipment", "consumable", "tool", "loot", "container", "backpack"];
 
-	/** What was changed in Foundry (e.g. levels or items gained), which the restored character lacks. */
+	/** Warn about changes made in Foundry (e.g. levels, items) which will not be restored. */
 	static _getWarningsChangedSinceExport (ui, json) {
 		const getNames = (items, types) => items
 			.filter(it => types.includes(it.type) || (types.includes("feat") && it.type === "feat" && it.system?.type?.value === "feat"))
@@ -1033,7 +1017,6 @@ export class CharBuilderFoundry {
 
 	static _getImportedNum (val, {max = Infinity} = {}) { return Math.max(0, Math.min(max, Math.round(Number(val)) || 0)); }
 
-	/** Uses spent of features, spells, and items, and which items are attuned; for a character exported from here. */
 	static _getImportedUses (ui, json) {
 		const usesSpent = {...(ui.state.usesSpent || {})};
 		const itemState = {...(ui.state.itemState || {})};
@@ -1042,7 +1025,7 @@ export class CharBuilderFoundry {
 			const {uses, attuned} = doc.system || {};
 
 			const max = Number(uses?.max);
-			// (Later versions of the system keep the uses spent, rather than those which are left)
+			// Later system versions store spent uses, rather than remaining uses
 			if (usesKey && max && (uses.value != null || uses.spent != null)) {
 				const spent = this._getImportedNum(uses.spent ?? max - uses.value, {max});
 				if (spent) usesSpent[usesKey] = spent;
@@ -1056,7 +1039,6 @@ export class CharBuilderFoundry {
 		return {usesSpent, itemState};
 	}
 
-	/** Hit points, spell slots, and so on. */
 	static _doImportPlayState (ui, json) {
 		const {attributes: attrs = {}, spells = {}} = json.system || {};
 		const {hp, slots} = ui.summary.getSummary({isIgnoreEffects: true});
@@ -1065,7 +1047,7 @@ export class CharBuilderFoundry {
 			hpTemp: this._getImportedNum(attrs.hp?.temp),
 			isInspired: !!attrs.inspiration,
 			exhaustion: this._getImportedNum(attrs.exhaustion, {max: 6}),
-			// (A deceased character is exported with three failures)
+			// Deceased characters are exported with three failures
 			...(ui.state.isDeceased
 				? {}
 				: {
@@ -1079,16 +1061,16 @@ export class CharBuilderFoundry {
 			toAssign.hpCurrent = current === hp.max ? null : current;
 		}
 
-		// (Foundry keeps the slots which are left)
+		// Foundry stores remaining slots
 		const getSpent = (total, meta) => {
 			if (!total) return 0;
-			// (Official sheets, which are imported by way of this, have those spent)
+			// Imported PDFs provide spent slots
 			if (meta?.spent != null) return this._getImportedNum(meta.spent, {max: total});
 			return meta?.value != null ? total - this._getImportedNum(meta.value, {max: total}) : 0;
 		};
 		const slotsSpent = slots.slots.map((total, ix) => getSpent(total, spells[`spell${ix + 1}`]));
 		toAssign.slotsSpent = slotsSpent.some(Boolean) ? slotsSpent : [];
-		// (Official sheets have Pact Magic slots among those of their level)
+		// PDFs include Pact Magic slots in the slots of their level
 		const spentPactLevel = slots.pact ? spells[`spell${slots.pact.level}`]?.spent : null;
 		toAssign.pactSlotsSpent = getSpent(slots.pact?.count, spentPactLevel != null ? {spent: spentPactLevel - slots.slots[slots.pact.level - 1]} : spells.pact);
 
@@ -1104,12 +1086,11 @@ export class CharBuilderFoundry {
 	}
 
 	/**
-	 * Apply a (non-builder) Foundry actor to the builder, which should have been reset beforehand.
-	 * @param ui The `CharBuilderUi`.
+	 * @param ui
 	 * @param json
 	 * @param [opts]
-	 * @param [opts.isScoresWithItems] If the ability scores include what magic items give, as on an official sheet.
-	 * @return {string[]} Warnings for anything which could not be imported.
+	 * @param [opts.isScoresWithItems] If ability scores include magic item bonuses, as per PDFs.
+	 * @return {string[]} Warnings.
 	 */
 	static doImportActor (ui, json, {isScoresWithItems = false} = {}) {
 		const warnings = [];
@@ -1205,13 +1186,13 @@ export class CharBuilderFoundry {
 				if (item) {
 					const state = {
 						...(doc.system?.equipped === false ? {isEquipped: false} : {}),
-						// (Older versions of the system have a number)
+						// Older system versions use a number
 						...(doc.system?.attuned === true || doc.system?.attunement === 2 ? {isAttuned: true} : {}),
 					};
 					if (Object.keys(state).length) itemState[`custom__${id}`] = state;
 					return customItems.push({id, uid: ui.constructor.getUid(item), quantity});
 				}
-				// Items not found (e.g. homebrew) are kept as custom items, with their weight and value
+				// Keep unknown items (e.g. homebrew) as custom items
 				customItems.push({
 					id,
 					isHomebrew: true,
@@ -1259,7 +1240,7 @@ export class CharBuilderFoundry {
 		});
 
 		// region Ability scores
-		// Foundry's scores are final values; the builder accounts for any species/background bonuses
+		// Foundry scores are final values, whereas the builder adds species/background bonuses
 		const scores = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: Number(sys.abilities?.[ab]?.value) || 10}));
 		ui.setAbilityScoreTotals(scores);
 		if (isScoresWithItems) {
@@ -1270,7 +1251,7 @@ export class CharBuilderFoundry {
 		}
 		// endregion
 
-		// region Optional features (e.g. fighting styles, invocations)
+		// region Optional features
 		const featDocs = itemsByType("feat");
 		const featNames = new Set(featDocs.map(it => this._getNormName(it.name)));
 		const optFeatures = {};
@@ -1320,7 +1301,7 @@ export class CharBuilderFoundry {
 		this._doFillProfChoices({ui, wanted: [...wantedSkills, ...wantedLanguages, ...wantedTools]});
 		ui.state.expertise = expertise;
 
-		// Set those which no choice (or class, etc.) gives as on the character sheet
+		// Set any proficiencies which could not be matched to a choice as overrides
 		const profsNow = ui.summary.getProficiencies();
 		const skillsOther = [...wantedSkills].filter(sk => !profsNow.skills.has(sk) || (expertise.includes(sk) && !profsNow.expertise.has(sk)));
 		ui.state.skillOverrides = Object.fromEntries(skillsOther.map(sk => [sk, expertise.includes(sk) ? 2 : 1]));
@@ -1369,10 +1350,7 @@ export class CharBuilderFoundry {
 		return warnings;
 	}
 
-	/**
-	 * Greedily fill the builder's proficiency choices with the given proficiencies, where the builder does not
-	 * already grant them.
-	 */
+	/** Greedily fill proficiency choices with wanted proficiencies which the character does not already have. */
 	static _doFillProfChoices ({ui, wanted}) {
 		const wantedNorm = wanted.map(it => it.toLowerCase());
 		const sources = ui.summary.getProfSources();

@@ -1,25 +1,22 @@
 /**
- * What changes the character's rolls: conditions, exhaustion, armor they aren't trained with, and effects (e.g. Rage,
- * Bless).
- *
- * Each roll is described by tags, from general to specific, e.g. `["d20", "check", "check:dex", "skill:stealth"]`; and
- * each modifier says which rolls it is for. "a&b" is for rolls with both tags.
+ * Modifiers to the character's rolls, e.g. from conditions, exhaustion, and effects.
+ * Rolls are described by tags, e.g. `["d20", "check", "check:dex", "skill:stealth"]`. Modifiers apply to rolls with a
+ * matching tag; "a&b" matches rolls with both tags.
  */
 export class CharBuilderRollMods {
 	static TYPE_ADVANTAGE = "adv";
 	static TYPE_DISADVANTAGE = "dis";
 	static TYPE_FAIL = "fail";
 	static TYPE_BONUS = "bonus";
-	/** Added dice, e.g. "+1d4" from Bless. */
 	static TYPE_DICE = "dice";
 
 	constructor () { this._mods = []; }
 
 	/**
-	 * @param type One of the types above.
-	 * @param rolls Tags of the rolls it is for.
+	 * @param type
+	 * @param rolls Tags to match.
 	 * @param reason E.g. "Poisoned".
-	 * @param [value] The bonus, or the dice.
+	 * @param [value] Bonus, or dice.
 	 */
 	add ({type, rolls, reason, value = null}) {
 		this._mods.push({type, rolls, reason, value});
@@ -29,9 +26,9 @@ export class CharBuilderRollMods {
 	static _isMatch (rolls, tags) { return rolls.some(roll => roll.split("&").every(it => tags.includes(it))); }
 
 	/**
-	 * @param tags The roll's tags.
-	 * @return {{mode: number, isFail: boolean, bonus: number, dice: string[], reasons: string[]}} `mode` is 1 for advantage, -1 for
-	 *  disadvantage, and 0 for neither (or both).
+	 * @param tags
+	 * @return {{mode: number, isFail: boolean, bonus: number, dice: string[], reasons: string[]}} `mode` is `1` for
+	 *   advantage, `-1` for disadvantage, and `0` for neither.
 	 */
 	get (tags) {
 		const mods = this._mods.filter(mod => this.constructor._isMatch(mod.rolls, tags));
@@ -64,12 +61,12 @@ export class CharBuilderRollMods {
 
 	static _CONDITIONS_INCAPACITATED = new Set(["incapacitated", "paralyzed", "petrified", "stunned", "unconscious"]);
 
-	/** (2014 characters who are stunned can't move either.) */
+	// In 2014, this also includes "stunned"
 	static _CONDITIONS_SPEED_ZERO = new Set(["grappled", "paralyzed", "petrified", "restrained", "unconscious"]);
 
 	static isIncapacitating (condition) { return this._CONDITIONS_INCAPACITATED.has(condition); }
 
-	/** What each condition does to rolls, as `[type, ...rolls]`. */
+	/** As `[type, ...rolls]`. */
 	static _CONDITION_TO_MODS = {
 		blinded: [["dis", "attack"]],
 		frightened: [["dis", "check", "attack"]],
@@ -83,10 +80,7 @@ export class CharBuilderRollMods {
 		unconscious: [["fail", "save:str", "save:dex"]],
 	};
 
-	/**
-	 * Adds the modifiers of conditions and exhaustion.
-	 * @return {{isIncapacitated: boolean, speedZeroReasons: string[], speedPenalty: number, isSpeedHalved: boolean, isHpMaxHalved: boolean, isDead: boolean}}
-	 */
+	/** @return {{isIncapacitated: boolean, speedZeroReasons: string[], speedPenalty: number, isSpeedHalved: boolean, isHpMaxHalved: boolean, isDead: boolean}} */
 	addConditions ({conditions, exhaustion, isRules2024}) {
 		conditions.forEach(cond => {
 			(this.constructor._CONDITION_TO_MODS[cond] || []).forEach(([type, ...rolls]) => this.add({type, rolls, reason: cond.toTitleCase()}));

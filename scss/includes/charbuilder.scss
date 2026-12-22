@@ -1,7 +1,7 @@
 @use "../vars/vars";
 
 @layer vetools {
-	// Allow wide content (e.g. the stat generator) to scroll, rather than widening the page
+	// Scroll wide content, rather than widening the page
 	.ve-charbuilder,
 	.ve-charbuilder__content,
 	.ve-charbuilder__step,
@@ -9,22 +9,19 @@
 		min-width: 0;
 	}
 
-	// The builder and sheet pages grow with their content, so that the page scrolls (with its scrollbar at the edge of
-	//  the window), rather than a box within it; each wrapper still fills at least the rest of the window
+	// Allow the page to scroll, rather than its content
 	.ve-charbuilder-grow {
 		flex: 1 0 auto;
 		min-height: 0;
 	}
 
-	// Species and background are chosen in their own steps; hide the stat generator's own pickers
+	// Hide the stat generator's species/background pickers, as these have their own steps
 	.ve-charbuilder__wrp-statgen .ve-statgen__sel-entity-lbl,
 	.ve-charbuilder__wrp-statgen .ve-statgen__sel-entity-row {
 		display: none !important;
 	}
 
-	// The stat generator's tab panel (its side tabs are replaced by the "Mode" dropdown): no border or background of its
-	//  own, so the page background (and its pattern, in night mode) shows through, and no scrollbar of its own (the step
-	//  scrolls instead)
+	// Reset the stat generator's tab panel
 	.ve-charbuilder__wrp-statgen.ve-statgen .ve-ui-tab-side__wrp-tab {
 		height: auto !important;
 		overflow: visible !important;
@@ -32,14 +29,14 @@
 		background: transparent;
 	}
 
-	// Choices made before the character was opened (see "Force Edit")
+	// Locked choices; see "Force Edit"
 	.ve-charbuilder--locked,
 	.ve-statgen--locked {
 		opacity: 0.6;
 		filter: grayscale(0.5);
 	}
 
-	// After an option is picked, keep the options hidden (despite any lingering hover) until the dropdown is next used
+	// Hide options after picking one, despite any lingering hover
 	.ve-ui-sel2__wrp--closed > .ve-ui-sel2__wrp-options {
 		display: none !important;
 	}
@@ -55,7 +52,6 @@
 			min-width: 0;
 		}
 
-		// The character's icon, beside its name (a smaller version of the sheet's)
 		&__toolbar-avatar {
 			display: flex;
 			align-items: center;
@@ -121,7 +117,7 @@
 			color: #d08a00;
 		}
 
-		// An option the character already has from elsewhere
+		// Option gained from another source
 		&__icn-taken {
 			color: #e8740c;
 			font-size: 0.85em;
@@ -133,14 +129,12 @@
 			color: #fff;
 		}
 
-		// Kept in view at the bottom of the window while the page scrolls
 		&__footer {
 			position: sticky;
 			bottom: 0;
 			z-index: 2;
 			justify-content: space-between;
-			// Clear of the dice roller's button, fixed in the bottom-right corner of the window: as much padding as the
-			//  (centred) footer is short of 40px from the window's edge
+			// Avoid the fixed dice roller button
 			padding-right: max(4px, calc(40px - (100vw - 100%) / 2));
 			border-top: 1px solid vars.$rgb-border-grey;
 			background-color: vars.$rgb-bg;
@@ -155,7 +149,6 @@
 			border-bottom: 1px solid vars.$rgb-border-grey;
 		}
 
-		// Panels are see-through, so that the page background (and its pattern, in night mode) shows through
 		&__class-row,
 		&__prof-source,
 		&__caster,
@@ -172,29 +165,26 @@
 			max-width: 360px;
 		}
 
-		// The spells (or spellcasting ability) a species, background, or feat grants
 		&__sel-granted {
 			min-width: 180px;
 			max-width: 280px;
 		}
 
-		// 5etools searchable dropdowns fill their container by default; size them as per the selects they replace
+		// Searchable dropdowns fill their container by default
 		&__sel-searchable {
 			flex: 0 1 auto;
 
-			// When disabled, the (invisible) search input otherwise gets an opaque background, hiding the value
+			// Avoid the disabled search input hiding the value
 			.ve-ui-sel2__ipt-search:disabled {
 				background: transparent !important;
 			}
 		}
 
-		// A searchable dropdown with a "Filter" button
 		&__sel-filter-wrp {
 			flex: 0 1 auto;
 			min-width: 0;
 			max-width: 100%;
 			gap: 2px;
-			// The "Filter" button matches the dropdown's height
 			align-items: stretch !important;
 
 			> .ve-ui-sel2__wrp {
@@ -215,7 +205,7 @@
 			max-width: 320px;
 		}
 
-		// region Class picker: the class and subclass dropdowns, with one "Filter" button to their right
+		// region Class picker
 		&__class-picker {
 			align-items: stretch;
 			gap: 2px;
@@ -250,14 +240,12 @@
 		}
 		// endregion
 
-		// region Lists of options to tick (e.g. fighting styles)
+		// region Choice lists
 		&__choice-head {
 			border-bottom: 1px solid vars.$rgb-border-grey;
 			padding-bottom: 2px;
 		}
 
-		// Rows alternate between the page background (see-through) and a faint stripe. (Choice lists show all their
-		//  options, rather than scrolling within the page.)
 		&__choice-row {
 			padding: 4px 6px;
 			font-weight: normal;
@@ -272,12 +260,11 @@
 			}
 		}
 
-		// region Level table: one row per class level, with its features
+		// region Level table
 		&__level-table {
 			border-top: 1px solid vars.$rgb-border-grey;
 		}
 
-		// Levels above the chosen one sit on the page background; the chosen level and those below it are highlighted
 		&__level-row {
 			padding: 2px 4px;
 			border-bottom: 1px solid vars.$rgb-border-grey--muted;
@@ -294,7 +281,7 @@
 			background-color: rgba(vars.$rgb-active-blue, 0.14);
 		}
 
-		// Fade the contents, not the row, so its background still matches the rows around it
+		// Fade the contents, rather than the row, to maintain its background
 		&__level-row--disabled {
 			cursor: default;
 
@@ -310,7 +297,7 @@
 		}
 		// endregion
 
-		// Fade the contents, not the row, so its background still matches the rows around it
+		// Fade the contents, rather than the row, to maintain its background
 		&__choice-row--disabled {
 			cursor: default;
 
@@ -324,13 +311,11 @@
 			border-bottom: 1px solid vars.$rgb-border-grey--muted;
 		}
 
-		// A section of the Spells step, e.g. one class's spells; its header shows or hides it
 		&__caster-head {
 			row-gap: 2px;
 			user-select: none;
 		}
 
-		// A level of a class's spells; its header shows or hides them
 		&__spell-level {
 			user-select: none;
 			border-bottom: 1px solid vars.$rgb-border-grey;
@@ -484,7 +469,6 @@
 			gap: 6px;
 		}
 
-		// (Each row shares the full width)
 		&__stat,
 		&__ability {
 			flex: 1 1 0;
@@ -561,7 +545,7 @@
 
 	// region Small screens
 	@media screen and (width <= #{vars.$width-screen-sm}) {
-		// Inputs of at least 16px stop mobile browsers zooming in on focus
+		// Avoid mobile browsers zooming in on focused inputs, which occurs below 16px
 		.ve-charbuilder input:not([type="checkbox"], [type="radio"]),
 		.ve-charbuilder select,
 		.ve-charbuilder textarea {
@@ -569,12 +553,11 @@
 		}
 
 		.ve-charbuilder {
-			// Keep the (icon-only) tags, so that e.g. the Foundry and PDF button groups can be told apart
+			// Keep the icons, to differentiate the buttons
 			&__toolbar-lbl {
 				display: none;
 			}
 
-			// Steps become a single, horizontally-scrolling strip, labelled only for the active step
 			&__nav {
 				flex-wrap: nowrap !important;
 				overflow-x: auto;

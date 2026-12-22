@@ -29,7 +29,7 @@ import {CharBuilderSummary} from "./charbuilder-summary.js";
 import {CharBuilderSavedState} from "./charbuilder-saved-state.js";
 
 export class CharBuilderUi extends BaseComponent {
-	// The stat generator shows a "Mode" dropdown (as in Plutonium), whose first option is "Select..."
+	// The "Select..." mode
 	static _IX_STATGEN_TAB_DEFAULT = 0;
 
 	/**
@@ -80,7 +80,6 @@ export class CharBuilderUi extends BaseComponent {
 		this._isLocksSuspended = false;
 		this._statGenUi.setFnIsLocked(({kind, namespace, ix}) => this.isLocked(({builder, statgen}) => {
 			switch (kind) {
-				// The ability score method and the base scores (and species/background bonuses)
 				case "base": return !!builder.statgenIxTab;
 				case "asi": {
 					const props = this._statGenUi.getPropsAsi(ix, namespace);
@@ -219,9 +218,7 @@ export class CharBuilderUi extends BaseComponent {
 		return (cls.subclasses || []).find(sc => this.constructor.getSubclassKey(sc) === scKey) || null;
 	}
 
-	/**
-	 * @return {Array<{id: string, cls: object, sc: ?object, level: number, ix: number}>}
-	 */
+	/** @return {Array<{id: string, cls: object, sc: ?object, level: number, ix: number}>} */
 	getClassMetas () {
 		return (this._state.classes || [])
 			.map((meta, ix) => {
@@ -236,9 +233,9 @@ export class CharBuilderUi extends BaseComponent {
 					ix,
 					hpMode: meta.hpMode || CharBuilderUtil.HP_MODE_AVERAGE,
 					hpByLevel: meta.hpByLevel || null,
-					// For a class whose spellcasting ability is chosen (e.g. a Spellcaster Sidekick's, by its role)
+					// Chosen ability, e.g. for a Spellcaster Sidekick
 					spellcastingAbility: meta.spellcastingAbility || null,
-					// The optional class features chosen (e.g. Tasha's options), shared by all classes
+					// Optional class features are shared by all classes
 					featuresOptional: this._state.featuresOptional || {},
 				};
 			})
@@ -248,8 +245,8 @@ export class CharBuilderUi extends BaseComponent {
 	getTotalLevel () { return CharBuilderUtil.getTotalLevel(this.getClassMetas()); }
 
 	/**
-	 * Summarize a saved character (e.g. for a list of characters), without loading it.
-	 * @param saved Output of `getSaveableState`.
+	 * Get info for a character list, without loading the character.
+	 * @param saved As per `getSaveableState`.
 	 */
 	getCardMeta (saved) {
 		const st = saved?.builder?.state || {};
@@ -263,7 +260,7 @@ export class CharBuilderUi extends BaseComponent {
 			})
 			.filter(Boolean);
 
-		// Saves store the species/background as a page hash; older saves may store an index
+		// Species/background are saved as a hash, or, in older saves, as an index
 		const getEntity = ({arr, propHash, propIx, page}) => {
 			if (sg[propHash]) return arr.find(ent => UrlUtil.URL_TO_HASH_BUILDER[page](ent) === sg[propHash]) || null;
 			if (sg[propIx] != null) return arr[sg[propIx]] || null;
@@ -291,10 +288,7 @@ export class CharBuilderUi extends BaseComponent {
 
 	static _IX_STATGEN_TAB_MANUAL = 4;
 
-	/**
-	 * Set the character's final ability scores. This switches the stat generator to "manual" entry, and accounts for any
-	 * bonuses (e.g. from species, background, or feats) which the stat generator adds.
-	 */
+	/** Set final ability scores, using the "manual" mode, and accounting for bonuses added by the stat generator. */
 	setAbilityScoreTotals (totals) {
 		const getManualState = scores => Parser.ABIL_ABVS.mergeMap(ab => ({[`manual_${ab}_abilValue`]: scores[ab]}));
 
@@ -322,20 +316,19 @@ export class CharBuilderUi extends BaseComponent {
 
 	// region Locking
 	/**
-	 * Choices which a character already had when it was opened in the builder are locked, unless "Force Edit" is on.
-	 * Choices made since (e.g. for new levels) stay editable.
-	 * @param saved The character as opened (output of `getSaveableState`), or `null` for a new character.
+	 * Lock choices which the character already had when opened, unless "Force Edit" is enabled.
+	 * @param saved As per `getSaveableState`, or `null` for a new character.
 	 */
 	setLockBaseline (saved) {
 		this._lockBaseline = saved ? MiscUtil.copyFast(saved) : null;
 		this._isForceEdit = false;
-		// A step left incomplete (e.g. a species without its lineage) stays shown, even if its choices are locked
+		// Keep incomplete steps visible
 		this._stepIdsIncompleteAtBaseline = new Set(
 			saved
 				? CHARBUILDER_STEPS_FORCE_EDIT_ONLY.filter(id => this.getStepStatus(id)?.status === CHARBUILDER_STATUS_INCOMPLETE)
 				: [],
 		);
-		// A character still being created (some step incomplete) keeps its Equipment step shown
+		// Keep the Equipment step visible for incomplete characters
 		this._isWipAtBaseline = !!saved && this.getFirstIncompleteStepId() != null;
 		this._doRefreshLocks();
 		this._doUpdateStepVisibility();
@@ -350,17 +343,14 @@ export class CharBuilderUi extends BaseComponent {
 		this.doRenderActiveStep();
 	}
 
-	/**
-	 * The lowest level a class can be set to: the level it had when the character was opened (levels can only be
-	 * added), unless "Force Edit" is on.
-	 */
+	/** Levels which the character had when opened cannot be removed, unless "Force Edit" is enabled. */
 	getMinClassLevel (classId) {
 		if (this._isForceEdit || !this._lockBaseline || !classId) return 1;
 		const metaBaseline = (this._lockBaseline.builder?.state?.classes || []).find(it => it.id === classId && it.classHash);
 		return Math.max(1, metaBaseline?.level || 1);
 	}
 
-	/** Lock (or unlock) an element of a step which is not re-rendered (e.g. species), now and when locks change. */
+	/** Apply locks to elements of persistent steps, which are not re-rendered. */
 	registerLock (ele, fnIsSetInBaseline) {
 		(this._lockTargets ||= new Map()).set(ele, fnIsSetInBaseline);
 		CharBuilderStepBase.doApplyLock(ele, this.isLocked(fnIsSetInBaseline));
@@ -372,12 +362,9 @@ export class CharBuilderUi extends BaseComponent {
 		this._statGenUi.doRefreshLocks();
 	}
 
-	/** Whether anything at all can be locked, i.e. this character had choices when it was opened. */
 	get isLockable () { return !!this._lockBaseline; }
 
-	/**
-	 * @param fnIsSetInBaseline `({builder, statgen}) => boolean`, given the states the character was opened with.
-	 */
+	/** @param fnIsSetInBaseline `({builder, statgen}) => boolean`, run with the state of the character when opened. */
 	isLocked (fnIsSetInBaseline) {
 		if (this._isForceEdit || this._isLocksSuspended || !this._lockBaseline) return false;
 		return !!fnIsSetInBaseline({
@@ -386,7 +373,7 @@ export class CharBuilderUi extends BaseComponent {
 		});
 	}
 
-	/** Call a function which renders choices, without any of them being locked (e.g. for those made on the character sheet). */
+	/** Run a render function with locks disabled, e.g. for choices made on the character sheet. */
 	withoutLocks (fn) {
 		this._isLocksSuspended = true;
 		try {
@@ -397,21 +384,15 @@ export class CharBuilderUi extends BaseComponent {
 	}
 	// endregion
 
-	/** Set the handler for importing a character (from the Overview step's "Import" menu). */
 	setPFnImport (pFn) { this._pFnImport = pFn; }
 	get pFnImport () { return this._pFnImport; }
 
-	/** Set the handler for the "Finish" button, shown on the last step. */
 	setPFnOnFinish (pFn) { this._pFnOnFinish = pFn; }
-	/** Called by "Done", which ends the single-step view (see `setIsStepOnly`). */
 	setPFnOnDone (pFn) { this._pFnOnDone = pFn; }
 
 	get isStepOnly () { return !!this._isStepOnly; }
 
-	/**
-	 * Show only the current step, without the step tabs or "Back"/"Next" (e.g. the Spells step, opened from the sheet
-	 *  to prepare spells); "Done" ends it.
-	 */
+	/** Show only the current step, with a "Done" button. Used to e.g. prepare spells from the character sheet. */
 	setIsStepOnly (isStepOnly) {
 		this._isStepOnly = !!isStepOnly;
 		this._fnUpdateStepOnly?.();
@@ -420,11 +401,11 @@ export class CharBuilderUi extends BaseComponent {
 	async pInit () {
 		CharBuilderStepBase.doInitSelCloseOnSelect();
 		await this._statGenUi.pInit();
-		// (The item filter is only used when its search is opened, which sets it up then; that is a sizable job.)
+		// Populate the item filter on first use, for performance
 		await this._modalFilterClasses.pPopulateHiddenWrapper();
 		await this._modalFilterOptionalFeatures.pPopulateHiddenWrapper();
 
-		// Keep the stat generator's count of ability score improvements in sync with class levels
+		// Update the stat generator's ASI count on changing class level
 		const hkCntAsi = () => {
 			const cnt = this.getClassMetas()
 				.map(meta => CharBuilderUtil.getAsiCount(meta))
@@ -434,7 +415,7 @@ export class CharBuilderUi extends BaseComponent {
 		this._addHookBase("classes", hkCntAsi);
 		hkCntAsi();
 
-		// Persist the stat generator's active mode (roll/array/point buy/manual) as part of the character
+		// Save the stat generator's active mode with the character
 		this._statGenUi.addHookActiveTag(() => {
 			if (this._state.statgenIxTab !== this._statGenUi.ixActiveTab) this._state.statgenIxTab = this._statGenUi.ixActiveTab;
 		});
@@ -452,7 +433,7 @@ export class CharBuilderUi extends BaseComponent {
 		const wrpContent = veT`<div class="ve-flex-col ve-w-100 ve-charbuilder__content"></div>`;
 
 		CHARBUILDER_STEPS.forEach((stepMeta, ixStep) => {
-			const dispStatus = veT`<span class="ve-charbuilder__nav-status ve-ml-1"></span>`;
+			const dispStatus = veT`<span class="ve-ml-1"></span>`;
 			const dispNum = veT`<span class="ve-charbuilder__nav-num">${ixStep + 1}</span>`;
 			const btn = veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-charbuilder__nav-btn" title="${stepMeta.name}">
 				${dispNum}
@@ -478,7 +459,7 @@ export class CharBuilderUi extends BaseComponent {
 			});
 		const btnNext = veT`<button class="ve-btn ve-btn-primary">Next <span class="glyphicon glyphicon-chevron-right"></span></button>`
 			.vee.onn("click", async () => {
-				// On the last step (Overview), "Finish" opens the character sheet
+				// "Finish" is shown on the last step
 				if (this._state.ixStep >= CHARBUILDER_STEPS.length - 1) {
 					if (this._pFnOnFinish && !this._getFinishBlockedMessage()) await this._pFnOnFinish();
 					return;
@@ -505,19 +486,19 @@ export class CharBuilderUi extends BaseComponent {
 			const isStepOnly = this.isStepOnly;
 			[wrpNav, hrNav, btnPrev, btnNext].forEach(ele => ele.vee.toggle(!isStepOnly));
 			btnDone.vee.toggle(isStepOnly);
-			// (The title is centred between the buttons; with only "Done", it starts at the left)
+			// Left-align the title if there is no "Back" button
 			dispStepTitle.classList.toggle("ve-mr-auto", !isStepOnly);
 			this._hkStep?.();
 		};
 
 		const hkStep = () => {
 			let ixStep = Math.max(0, Math.min(CHARBUILDER_STEPS.length - 1, this._state.ixStep || 0));
-			// A hidden step (e.g. species, without "Force Edit") shows the next visible step instead
+			// Skip hidden steps
 			const ixsVisible = this._getVisibleStepIxs();
 			if (!ixsVisible.includes(ixStep)) {
 				const ixNxt = ixsVisible.find(ix => ix > ixStep) ?? ixsVisible.findLast(ix => ix < ixStep) ?? 0;
 				if (this._state.ixStep !== ixNxt) {
-					// Re-runs this hook
+					// This re-runs the hook
 					this._state.ixStep = ixNxt;
 					return;
 				}
@@ -530,7 +511,7 @@ export class CharBuilderUi extends BaseComponent {
 				this._stepWrps[id].vee.toggle(ix === ixStep);
 			});
 
-			// Keep the active step visible when the step bar scrolls horizontally (on small screens)
+			// Keep the active step visible in the scrollable step bar
 			const btnActive = this._stepNavMetas[stepMeta.id].btn;
 			if (wrpNav.scrollWidth > wrpNav.clientWidth) {
 				wrpNav.scrollLeft = btnActive.offsetLeft - wrpNav.offsetLeft - (wrpNav.clientWidth - btnActive.offsetWidth) / 2;
@@ -549,7 +530,7 @@ export class CharBuilderUi extends BaseComponent {
 		this._addHookBase("ixStep", hkStep);
 		this._hkStep = hkStep;
 
-		// The page (not this) scrolls, so that the scrollbar is at the edge of the window; the footer sticks to its bottom
+		// Allow the page to scroll, rather than this element; the footer is sticky
 		veT(parent)`<div class="ve-flex-col ve-w-100 ve-charbuilder-grow ve-charbuilder">
 			${wrpNav}
 			${hrNav}
@@ -566,10 +547,7 @@ export class CharBuilderUi extends BaseComponent {
 		this._doUpdateNavStatuses();
 	}
 
-	/**
-	 * Species, background and equipment are set when a character is created. Once a character opened in the builder
-	 *  has them set, their steps are only shown with "Force Edit" on.
-	 */
+	/** Steps which are set on creation (e.g. species) are hidden for existing characters, unless "Force Edit" is enabled. */
 	isStepVisible (stepId) {
 		if (!CHARBUILDER_STEPS_FORCE_EDIT_ONLY.includes(stepId)) return true;
 		if (this._stepIdsIncompleteAtBaseline?.has(stepId)) return true;
@@ -578,11 +556,10 @@ export class CharBuilderUi extends BaseComponent {
 		return !fnIsSet || !this.isLocked(fnIsSet);
 	}
 
-	/** Whether a step's choices were set when the character was opened. */
 	static _STEP_TO_FN_IS_SET = {
 		[CHARBUILDER_STEP_SPECIES]: ({statgen}) => statgen._pb_raceHash != null || (statgen.common_ixRace != null && !!~statgen.common_ixRace),
 		[CHARBUILDER_STEP_BACKGROUND]: ({statgen}) => statgen._pb_backgroundHash != null || (statgen.common_ixBackground != null && !!~statgen.common_ixBackground),
-		// (Starting equipment is the class' and background's default options, unless others were chosen)
+		// Ignore default starting equipment
 		[CHARBUILDER_STEP_EQUIPMENT]: ({builder}) => !!(
 			(builder.classes || []).length
 			|| builder.isSkipStartingEquipment
@@ -627,7 +604,7 @@ export class CharBuilderUi extends BaseComponent {
 		step.render(wrp);
 	}
 
-	/** Re-render the currently-visible step, if it is non-persistent. */
+	/** Re-render the active step, if it is non-persistent. */
 	doRenderActiveStep () {
 		const stepMeta = CHARBUILDER_STEPS[this._state.ixStep || 0];
 		if (!stepMeta) return;
@@ -640,14 +617,13 @@ export class CharBuilderUi extends BaseComponent {
 		if (wrpScroll && scrollTop != null) wrpScroll.scrollTop = scrollTop;
 	}
 
-	/** Why "Finish" can't be used yet (some steps are incomplete), or `null`. */
+	/** @return {?string} The reason the character cannot be finished. */
 	_getFinishBlockedMessage () {
 		const status = this._steps[CHARBUILDER_STEP_OVERVIEW]?.getStatus?.();
 		if (status?.status !== CHARBUILDER_STATUS_INCOMPLETE) return null;
 		return `Complete every step to finish. ${status.message || ""}`.trim();
 	}
 
-	/** On the last step (Overview), the "Next" button is "Finish", which is only enabled once every step is complete. */
 	_doUpdateBtnFinish () {
 		const btnNext = this._btnNext;
 		if (!btnNext) return;
@@ -705,7 +681,7 @@ export class CharBuilderUi extends BaseComponent {
 		// Support legacy "statgen" saves, which contain only the stat generator state
 		if (saved.state && !saved.builder) {
 			this._setStatGenStateFrom(saved, isOverwrite);
-			// These were point buy (the mode the builder used to start in)
+			// Legacy saves default to point buy
 			this._state.statgenIxTab = 3;
 			return;
 		}
@@ -716,14 +692,14 @@ export class CharBuilderUi extends BaseComponent {
 			const stateDefault = this._getDefaultState();
 			Object.keys(cpy.state || {}).filter(k => !(k in stateDefault)).forEach(k => delete cpy.state[k]);
 			if (cpy.state) cpy.state = CharBuilderSavedState.getBuilderState(cpy.state, stateDefault);
-			// Saved before the stat generator gained its "Select..." mode, which shifted the other modes up by one
+			// Migrate saves from before the "Select..." mode was added, which shifted the other modes
 			if (cpy.state && cpy.state.isStatgenModeSelect == null) {
 				cpy.state.statgenIxTab = (cpy.state.statgenIxTab ?? 2) + 1;
 				cpy.state.isStatgenModeSelect = true;
 			}
-			// Characters saved before XP leveling was opt-in keep using XP if they had any
+			// Migrate saves from before XP leveling was opt-in
 			if (cpy.state && cpy.state.isXpLeveling == null && cpy.state.xp > 0) cpy.state.isXpLeveling = true;
-			// Notes were for a while kept at the end of the backstory; move them back to their own field
+			// Migrate notes which were stored as part of the backstory
 			if (cpy.state && !cpy.state.notes?.trim() && typeof cpy.state.backstory === "string") {
 				const mNotes = /(?:^|\n\n)Notes:\n([\s\S]*)$/.exec(cpy.state.backstory);
 				if (mNotes) {
@@ -738,7 +714,7 @@ export class CharBuilderUi extends BaseComponent {
 	_setStatGenStateFrom (saved, isOverwrite) {
 		if (!isOverwrite) return this._statGenUi.setStateFrom(saved, false);
 
-		// Back-fill any missing props with defaults, as saved/linked states may be partial
+		// Back-fill missing props, as saved/linked states may be partial
 		const cpy = MiscUtil.copyFast(saved);
 		const stateDefault = this._statGenUi._getDefaultState();
 		cpy.state = {...stateDefault, ...CharBuilderSavedState.getOfDefaultTypes(cpy.state || {}, stateDefault)};
@@ -764,7 +740,7 @@ export class CharBuilderUi extends BaseComponent {
 
 	getStepStatus (stepId) { return this._steps[stepId]?.getStatus?.() || null; }
 
-	/** The first step (other than the overview) which still needs a choice, or `null` once the character is complete. */
+	/** @return {?string} Excludes the overview; `null` if the character is complete. */
 	getFirstIncompleteStepId () {
 		return CHARBUILDER_STEPS
 			.find(({id}) => id !== CHARBUILDER_STEP_OVERVIEW && this.getStepStatus(id)?.status === CHARBUILDER_STATUS_INCOMPLETE)
@@ -784,26 +760,26 @@ export class CharBuilderUi extends BaseComponent {
 			// region Class
 			classes: [],
 			optFeatures: {},
-			/** Feats granted by a class progression, e.g. a 2024 Fighting Style or Epic Boon: key → feat UIDs. */
+			/** Feats granted by class progressions, as `{[key]: [uid]}`. */
 			featChoices: {},
-			/** Choices offered within a class feature, e.g. a 2024 Cleric's Divine Order: key → option UIDs. */
+			/** Choices within class features (e.g. a 2024 Cleric's Divine Order), as `{[key]: [uid]}`. */
 			featureOptions: {},
 			// endregion
 
 			// region Proficiencies
 			profSetIxs: {},
 			profChoices: {},
-			/** Legacy: expertise picks, not yet tied to the feature which grants them. See `expertiseChoices`. */
+			/** Legacy; replaced by `expertiseChoices`. */
 			expertise: [],
-			/** Expertise picks by the feature (or species, background, feat) which grants them: key → skills. */
+			/** Expertise by source, as `{[key]: [skill]}`. */
 			expertiseChoices: {},
 			// endregion
 
 			// region Spells
 			spells: {},
-			/** Spells prepared from a spellbook (a Wizard's): class key → spell UIDs. Other classes' chosen spells are their prepared spells. */
+			/** Prepared spellbook spells, as `{[classKey]: [uid]}`. */
 			spellsPrepared: {},
-			/** Choices for the spells a species, background, or feat grants: source key → `{ixBlock, ability, picks}`. See `CharBuilderGrantedSpells`. */
+			/** @see CharBuilderGrantedSpells */
 			grantedSpells: {},
 			// endregion
 
@@ -855,7 +831,7 @@ export class CharBuilderUi extends BaseComponent {
 			isDeceased: false,
 			// endregion
 
-			// region Character sheet (play state and manual changes)
+			// region Character sheet
 			hpCurrent: null,
 			hpTemp: 0,
 			hitDiceSpent: {},
@@ -874,26 +850,26 @@ export class CharBuilderUi extends BaseComponent {
 			featuresRemoved: {},
 			featuresOptional: {},
 			featuresCustom: [],
-			/** Limited uses spent, e.g. of Rage or a species' 1/day spell: resource key → number spent. See `CharBuilderResources`. */
+			/** Spent uses, as `{[resourceKey]: number}`. */
 			usesSpent: {},
-			/** Long Rests left until uses which take longer (e.g. "7 days") are regained: resource key → number. */
+			/** Remaining Long Rests until uses are regained, as `{[resourceKey]: number}`. */
 			usesRestsLeft: {},
-			/** The user's own counters: `{id, name, max, recharge}`. */
+			/** Custom counters, as `[{id, name, max, recharge}]`. */
 			counters: [],
-			/** Effects switched on, e.g. Rage: effect ID → `true`, or `{level}` for a spell. See `CharBuilderEffects`. */
+			/** Active effects, as `{[effectId]: true}` or `{[effectId]: {level}}`. */
 			effectsActive: {},
-			/** The spell being concentrated on, as `{uid, name, level}`, and the DCs of the saves still to make to keep it. */
+			/** As `{uid, name, level}`. */
 			concentration: null,
 			concentrationDcs: [],
-			/** How carried weight slows the character: "standard", "variant", or "off". */
+			/** "standard", "variant", or "off" */
 			encumbranceMode: "standard",
-			/** Wild Shape forms known: creature UIDs. */
+			/** Known forms, as creature UIDs. */
 			wildShapeForms: [],
-			/** The form taken with Wild Shape, with the parts of its stat block the sheet needs. See `CharBuilderCreatures`. */
+			/** Current form, as per `CharBuilderCreatures.getForm`. */
 			wildShape: null,
-			/** Companions, e.g. a familiar: `{id, uid, name, level, hpMax, hpCurrent}`. */
+			/** As `[{id, uid, name, level, hpMax, hpCurrent}]`. */
 			companions: [],
-			/** Spellcasting sources hidden on the sheet: group key → `true`. */
+			/** Hidden spell groups, as `{[key]: true}`. */
 			spellGroupsHidden: {},
 			// endregion
 		};

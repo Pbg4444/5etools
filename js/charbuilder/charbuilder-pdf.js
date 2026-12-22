@@ -1,10 +1,7 @@
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderFoundry, CharBuilderFoundryMaps} from "./charbuilder-foundry.js";
 
-/**
- * Field names of the official fillable character sheets.
- * Note that some of the names in the 2014 sheet have trailing spaces.
- */
+/** Field names of the official fillable character sheets. Note that some 2014 names have trailing spaces. */
 class CharBuilderPdfMaps {
 	// region 2014
 	static S14_ABILITIES = {
@@ -110,10 +107,10 @@ class CharBuilderPdfMaps {
 	static S24_WEAPONS = [30, 34, 38, 42, 46, 50]
 		.map(n => ({name: `Text${n}`, atk: `Text${n + 1}`, dmg: `Text${n + 2}`, notes: `Text${n + 3}`}));
 
-	/** Slot totals, by spell level (1-9). */
+	/** By spell level. */
 	static S24_SLOT_TOTALS = ["Text112", "Text113", "Text114", "Text117", "Text116", "Text115", "Text118", "Text119", "Text120"];
 
-	/** "Expended" checkboxes, by spell level (1-9). */
+	/** By spell level. */
 	static S24_SLOT_EXPENDED = [
 		[227, 228, 229, 230],
 		[231, 232, 233],
@@ -126,7 +123,6 @@ class CharBuilderPdfMaps {
 		[248],
 	].map(arr => arr.map(n => `Check Box${n}`));
 
-	/** "Magic Item Attunement" rows. */
 	static S24_ATTUNEMENT = [{name: "Text101", cb: "Check Box249"}, {name: "Text102", cb: "Check Box250"}, {name: "Text103", cb: "Check Box251"}];
 
 	static S24_COINS = {cp: "Text226", sp: "Text267", ep: "Text268", gp: "Text269", pp: "Text270"};
@@ -166,9 +162,7 @@ class CharBuilderPdfMaps {
 	// endregion
 }
 
-/**
- * Import from, and export to, the official fillable D&D 5e character sheet PDFs (2014 and 2024 editions).
- */
+/** Import/export for the official fillable character sheet PDFs. */
 export class CharBuilderPdf {
 	static SHEET_2014 = "2014";
 	static SHEET_2024 = "2024";
@@ -219,7 +213,7 @@ export class CharBuilderPdf {
 
 	// region Text helpers
 
-	/** Characters which the PDF's standard (WinAnsi-encoded) fonts can display, beyond Latin-1. */
+	/** Characters available in WinAnsi-encoded fonts, in addition to Latin-1. */
 	static _WIN_ANSI_EXTRA = new Set([..."\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178"]);
 
 	static _getSafeText (str) {
@@ -233,7 +227,7 @@ export class CharBuilderPdf {
 			.map(ch => {
 				const code = ch.codePointAt(0);
 				if (ch === "\n" || (code >= 0x20 && code <= 0x7E) || (code >= 0xA0 && code <= 0xFF) || this._WIN_ANSI_EXTRA.has(ch)) return ch;
-				// Strip accents where possible, otherwise drop the character
+				// Strip accents where possible; otherwise, drop the character
 				const decomposed = ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 				return [...decomposed].every(c => c.codePointAt(0) <= 0xFF) ? decomposed : "";
 			})
@@ -261,7 +255,7 @@ export class CharBuilderPdf {
 		].filter(Boolean).join("\n");
 	}
 
-	/** @param [opts.attunedElsewhere] Entries which the sheet has another place for, as attuned. */
+	/** `attunedElsewhere` are entries which are listed in the sheet's own attunement section. */
 	static _getEquipmentText (s, {attunedElsewhere = []} = {}) {
 		return s.inventory.entries
 			.filter(it => it.quantity > 0)
@@ -291,10 +285,7 @@ export class CharBuilderPdf {
 		}
 	}
 
-	/**
-	 * Class spells, then those the species, background, and feats grant.
-	 * @return {Array<Array<{sp: object, note: string, isGranted: boolean, isPrepared: boolean}>>} By spell level.
-	 */
+	/** @return {Array<Array<{sp: object, note: string, isGranted: boolean, isPrepared: boolean}>>} By spell level. */
 	static _getSpellsByLevel (s) {
 		const out = [...new Array(10)].map(() => []);
 		const seen = new Set();
@@ -304,7 +295,7 @@ export class CharBuilderPdf {
 				const key = getKey(sp);
 				if (seen.has(key)) return;
 				seen.add(key);
-				// (A spell in a Wizard's spellbook may not be prepared)
+				// Spellbook spells may be unprepared
 				const isPrepared = sp.level === 0 || !sc.uidsPrepared || sc.uidsPrepared.has(key);
 				out[sp.level]?.push({sp, note: sc.cls.name, isGranted: false, isPrepared});
 			});
@@ -336,12 +327,10 @@ export class CharBuilderPdf {
 
 	// region Export
 
-	/**
-	 * @return {{text: Object<string, string>, checks: Object<string, boolean>, warnings: string[]}}
-	 */
+	/** @return {{text: Object<string, string>, checks: Object<string, boolean>, warnings: string[]}} */
 	static getFieldValues (ui, sheetType) {
 		const s = ui.summary.getSummary({isIgnoreEffects: true});
-		// Milestone characters have no XP to show
+		// Milestone characters have no XP
 		if (!ui.state.isXpLeveling) s.xp = 0;
 		return sheetType === this.SHEET_2014 ? this._getFieldValues2014(s) : this._getFieldValues2024(s);
 	}
@@ -445,7 +434,7 @@ export class CharBuilderPdf {
 		const {totals, spent} = this._getSlotTotals(s);
 		totals.forEach((total, i) => {
 			text[`SlotsTotal ${19 + i}`] = total ? `${total}` : "";
-			// Despite its name, this is the sheet's "slots expended" box
+			// Despite the name, this is the "slots expended" box
 			text[`SlotsRemaining ${19 + i}`] = total && spent[i] ? `${spent[i]}` : "";
 		});
 
@@ -500,7 +489,10 @@ export class CharBuilderPdf {
 			"Text60": [...s.proficiencies.tools, ...s.proficiencies.toolsText].map(it => this._getStripped(it).toTitleCase()).join(", "),
 			"Text96": [
 				s.details.appearance,
-				[s.details.age && `Age: ${s.details.age}`, s.details.height && `Height: ${s.details.height}`, s.details.weight && `Weight: ${s.details.weight}`, s.details.eyes && `Eyes: ${s.details.eyes}`, s.details.hair && `Hair: ${s.details.hair}`, s.details.skin && `Skin: ${s.details.skin}`].filter(Boolean).join(", "),
+				["age", "height", "weight", "eyes", "hair", "skin"]
+					.filter(prop => s.details[prop])
+					.map(prop => `${prop.toTitleCase()}: ${s.details[prop]}`)
+					.join(", "),
 			].filter(Boolean).join("\n"),
 			"Text97": [
 				s.details.personality && `Personality: ${s.details.personality}`,
@@ -592,10 +584,7 @@ export class CharBuilderPdf {
 		return {text, checks, warnings};
 	}
 
-	/**
-	 * Fill in a blank official character sheet.
-	 * @return {Promise<{bytes: Uint8Array, warnings: string[]}>}
-	 */
+	/** @return {Promise<{bytes: Uint8Array, warnings: string[]}>} */
 	static async pGetFilledPdf (ui, sheetType) {
 		const PDFLib = await this._pGetPdfLib();
 		const bytesBlank = await this._pGetBlankSheetBytes(sheetType);
@@ -620,7 +609,7 @@ export class CharBuilderPdf {
 			const rect = field.acroField.getWidgets()[0]?.getRectangle();
 			const fontSize = rect ? this._getFittedFontSize({font, str, rect, isMultiline: field.isMultiline()}) : 9;
 
-			// Point the field at the sheet's own Helvetica, so that PDF viewers can re-draw it when edited
+			// Use the sheet's own Helvetica, to allow PDF viewers to re-draw the field on edit
 			const da = PDFLib.PDFString.of(`/Helv ${fontSize} Tf 0 g`);
 			field.acroField.dict.set(PDFLib.PDFName.of("DA"), da);
 			field.setText(str);
@@ -646,7 +635,6 @@ export class CharBuilderPdf {
 		return {bytes, warnings};
 	}
 
-	/** The largest font size (within reason) at which the text fits in the field. */
 	static _getFittedFontSize ({font, str, rect, isMultiline}) {
 		const padding = 2;
 		const width = rect.width - padding * 2;
@@ -687,7 +675,6 @@ export class CharBuilderPdf {
 		return warnings;
 	}
 
-	/** Export with user feedback (a toast, or a list of anything which did not fit). */
 	static async pDoExportWithUi (ui, sheetType) {
 		try {
 			const warnings = await this.pDoExport(ui, sheetType);
@@ -701,7 +688,7 @@ export class CharBuilderPdf {
 
 	static isPdfFile (file) { return file.type === "application/pdf" || /\.pdf$/i.test(file.name || ""); }
 
-	/** Ask the user to pick a file. Resolves `null` if cancelled. */
+	/** Resolves to `null` if cancelled. */
 	static pGetUserFile ({accept}) {
 		return new Promise(resolve => {
 			const ipt = document.createElement("input");
@@ -738,7 +725,6 @@ export class CharBuilderPdf {
 
 	// region Import
 
-	/** Read the form fields of a filled character sheet. */
 	static async pGetFieldValuesFromPdf (bytes) {
 		const PDFLib = await this._pGetPdfLib();
 		const doc = await PDFLib.PDFDocument.load(bytes, {ignoreEncryption: true});
@@ -796,14 +782,14 @@ export class CharBuilderPdf {
 			.filter(Boolean);
 	}
 
-	/** e.g. "Daggers" -> "Dagger", where only the latter is an item. */
+	/** E.g. "Daggers" to "Dagger", if only the latter is a known item. */
 	static _getSingularItemName (name, {itemNamesKnown}) {
 		if (!itemNamesKnown || itemNamesKnown.has(name.toLowerCase())) return name;
 		const cand = [name.replace(/es$/i, ""), name.replace(/s$/i, "")].find(it => it !== name && itemNamesKnown.has(it.toLowerCase()));
 		return cand || name;
 	}
 
-	/** Parse an equipment line, e.g. "2x Dagger", "Dagger (2)", "Torch x10". */
+	/** Parse e.g. "2x Dagger", "Dagger (2)", "Torch x10". */
 	static _getParsedItem (str, opts = {}) {
 		return {...this._getParsedItemName(str, opts), isAttuned: /\(attuned\)/i.test(str)};
 	}
@@ -814,7 +800,7 @@ export class CharBuilderPdf {
 		const mPrefix = /^(\d+)\s*[x\u00D7]?\s+(.+)$/i.exec(name);
 		if (mPrefix) return {name: this._getSingularItemName(mPrefix[2].trim(), {itemNamesKnown}), quantity: Math.max(1, Number(mPrefix[1]))};
 
-		// e.g. "Crossbow Bolts (20)" is an item's name, rather than a quantity
+		// Avoid parsing e.g. "Crossbow Bolts (20)" as a quantity
 		if (itemNamesKnown?.has(name.toLowerCase())) return {name, quantity: 1};
 
 		const mSuffix = /^(.+?)\s*\((\d+)\)$/.exec(name) || /^(.+?)\s*[x\u00D7]\s*(\d+)$/i.exec(name);
@@ -823,10 +809,10 @@ export class CharBuilderPdf {
 		return {name, quantity: 1};
 	}
 
-	/** How a granted spell is cast, as noted on export, e.g. "Fey Touched, 1/day". */
+	/** Granted spell usage, as noted on export. */
 	static _RE_GRANTED_USAGE = /, (?:at will|ritual only|\d+\/(?:day|rest)|\d+ uses?|known|always prepared|innate)\b/i;
 
-	/** Convert the sheet's fields to a (minimal) Foundry dnd5e actor, so that the Foundry importer can be reused. */
+	/** Convert fields to a minimal Foundry dnd5e actor, to allow the Foundry importer to be re-used. */
 	static _getPseudoActor ({ui, text, checks, sheetType}) {
 		const maps = CharBuilderPdfMaps;
 		const is2014 = sheetType === this.SHEET_2014;
@@ -856,7 +842,7 @@ export class CharBuilderPdf {
 		if (race?.trim()) addItem("race", race.trim());
 		if (background?.trim()) addItem("background", background.trim());
 
-		// region Abilities, saves and skills
+		// region Abilities, saves, and skills
 		const abilityMaps = is2014 ? maps.S14_ABILITIES : maps.S24_ABILITIES;
 		const skillMaps = is2014 ? maps.S14_SKILLS : maps.S24_SKILLS;
 
@@ -876,7 +862,7 @@ export class CharBuilderPdf {
 			const bonus = this._getNum(text[meta.val]);
 			const ab = Parser.SKILL_TO_ATB_ABV[skill];
 			let value = checks[meta.cb] ? 1 : 0;
-			// The sheets have no box for expertise; infer it from the bonus
+			// The sheets have no expertise checkbox; infer it from the bonus
 			if (value && bonus != null && bonus === mods[ab] + pb * 2) value = 2;
 			skills[key] = {value};
 		});
@@ -915,12 +901,12 @@ export class CharBuilderPdf {
 			: maps.S24_SPELL_ROWS.map(row => ({name: text[row.name], level: this._getNum(text[row.level]), notes: text[row.notes]}));
 		spellNames
 			.filter(it => it.name?.trim())
-			// (Those a species, feat, etc. grants aren't among the spells chosen for a class)
+			// Skip granted spells
 			.filter(it => ![it.name, it.notes].some(str => this._RE_GRANTED_USAGE.test(str || "")))
 			.forEach(({name, level}) => addItem("spell", name.trim(), {level: level ?? 0, preparation: {mode: "prepared"}}));
 		// endregion
 
-		// (With Pact Magic slots among those of their level)
+		// These include Pact Magic slots
 		const slots = Object.fromEntries(Array.from({length: 9}, (_, i) => [`spell${i + 1}`, {
 			spent: is2014 ? this._getNum(text[`SlotsRemaining ${19 + i}`]) || 0 : maps.S24_SLOT_EXPENDED[i].filter(cb => checks[cb]).length,
 		}]));
@@ -928,7 +914,7 @@ export class CharBuilderPdf {
 		const languages = is2014
 			? this._getProfLineFromProfText(text["ProficienciesLang"], "languages?")
 			: this._getSplitList(text["Text98"]);
-		// Tool proficiencies; the importer matches these (like languages) against the builder's proficiency choices
+		// The importer matches these against the builder's proficiency choices
 		const tools = is2014 ? this._getProfLineFromProfText(text["ProficienciesLang"], "tools?") : this._getSplitList(text["Text60"]);
 
 		const deathSuccess = (is2014 ? maps.S14_DEATH_SUCCESSES : maps.S24_DEATH_SUCCESSES).filter(cb => checks[cb]).length;
@@ -978,7 +964,7 @@ export class CharBuilderPdf {
 		};
 	}
 
-	/** Split the 2024 sheet's combined text boxes back into their parts (as written on export). */
+	/** Split the 2024 sheet's combined text boxes, as written on export. */
 	static _getDetails2024 (text) {
 		const out = {};
 
@@ -1020,7 +1006,7 @@ export class CharBuilderPdf {
 	}
 
 	/**
-	 * Apply a filled official character sheet to the builder, which should have been reset beforehand.
+	 * Import a character sheet to a (previously reset) builder.
 	 * @return {Promise<string[]>} Warnings.
 	 */
 	static async pDoImport (ui, bytes) {

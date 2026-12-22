@@ -1,7 +1,4 @@
-/**
- * Pure(-ish) helpers used by the Character Builder. These operate on plain 5etools data entities (classes, subclasses,
- * races, backgrounds, items, ...) and avoid touching the DOM, so they can be unit tested.
- */
+/** Helpers which operate on 5etools entities, and avoid touching the DOM (where possible) to allow unit testing. */
 export class CharBuilderUtil {
 	static MAX_LEVEL = 20;
 
@@ -14,7 +11,7 @@ export class CharBuilderUtil {
 	}
 
 	static getProficiencyBonus (totalLevel) {
-		// Imported characters may be above the maximum level, which the builder doesn't allow
+		// Imported characters may exceed the maximum level
 		return Parser.levelToPb(Math.max(1, Math.min(this.MAX_LEVEL, totalLevel || 0)));
 	}
 
@@ -22,19 +19,16 @@ export class CharBuilderUtil {
 		return Parser.getAbilityModNumber(score || 0);
 	}
 
-	/** (Without the extension.) */
+	/** Excludes the file extension. */
 	static getSafeFilename (name) { return (name || "").replace(/[^-\w ]+/g, "").trim() || "character"; }
 
-	/**
-	 * Paragraphs of the user's own text, which may contain tags (e.g. `{@spell fireball}`), but no HTML, or links which run
-	 * code (a character may come from someone else).
-	 */
+	/** Convert user text to entries, allowing tags, but not HTML or links which run code, as characters may be shared. */
 	static getEntriesFromText (text) {
 		return `${text || ""}`
 			.trim()
 			.replace(/&/g, "&amp;")
 			.replace(/</g, "&lt;")
-			// (Browsers ignore control characters, e.g. tabs, within a link's "javascript:")
+			// Browsers ignore control characters in "javascript:" links
 			.replace(/(?!\n)\p{Cc}/gu, " ")
 			.replace(/((?:java|vb)script)\s*:/gi, "$1 ")
 			.split(/\n+/)
@@ -45,21 +39,17 @@ export class CharBuilderUtil {
 		return num >= 0 ? `+${num}` : `${num}`;
 	}
 
-	/** The XP needed to reach a given level. */
 	static getXpForLevel (level) {
 		const lvl = Math.max(1, Math.min(this.MAX_LEVEL, level || 1));
 		return Parser.LEVEL_XP_REQUIRED[lvl - 1];
 	}
 
-	/** The highest level an amount of XP is enough for. */
 	static getLevelForXp (xp) {
 		const ixNext = Parser.LEVEL_XP_REQUIRED.findIndex(it => it > (xp || 0));
 		return ~ixNext ? Math.max(1, ixNext) : this.MAX_LEVEL;
 	}
 
-	/**
-	 * @return {{xp: number, xpLevel: number, xpCur: number, xpNext: ?number, progress: number, isLevelUpAvailable: boolean, isBelowLevel: boolean}}
-	 */
+	/** @return {{xp: number, xpLevel: number, xpCur: number, xpNext: ?number, progress: number, isLevelUpAvailable: boolean, isBelowLevel: boolean}} */
 	static getXpMeta (xp, totalLevel) {
 		xp = Math.max(0, xp || 0);
 		const xpLevel = this.getLevelForXp(xp);
@@ -82,7 +72,6 @@ export class CharBuilderUtil {
 
 	// region Class features
 
-	/** The level at which a class grants its subclass, or `null` if it has no subclasses. */
 	static getSubclassLevel (cls) {
 		if (!cls?.classFeatures) return null;
 		for (let i = 0; i < cls.classFeatures.length; ++i) {
@@ -92,39 +81,29 @@ export class CharBuilderUtil {
 		return null;
 	}
 
-	/**
-	 * Get class (and subclass) features gained up to and including the given level.
-	 * @return {Array<{level: number, entity: object, isSubclass: boolean, isOptional: boolean}>}
-	 */
-	/** The element which scrolls the page: the site's `.viewport-wrapper`, or else the document. */
+	/** The site scrolls `.viewport-wrapper`, where available. */
 	static getScrollParent (ele) {
 		return ele?.closest(".viewport-wrapper") || document.scrollingElement || document.documentElement;
 	}
 
-	/** Whether characters are kept after the page is closed; not so if the browser blocks IndexedDB (e.g. some private windows). */
+	/** Some browsers block IndexedDB, e.g. in private windows. */
 	static async pIsStoragePersistent () {
 		await StorageUtil._initAsyncStorage();
 		return !StorageUtil._fakeStorageAsync;
 	}
 
-	/**
-	 * Ask the browser to keep this site's storage, so that characters are not cleared to free space or (in Safari)
-	 * after a week without a visit. Firefox asks the user; other browsers decide for themselves.
-	 */
+	/** Ask the browser not to clear this site's storage, e.g. to free space, or after a week without a visit (Safari). */
 	static async pRequestPersistentStorage () {
 		try {
 			if (!navigator.storage?.persist) return;
 			if (await navigator.storage.persisted?.()) return;
 			await navigator.storage.persist();
 		} catch {
-			// Not supported, or refused; characters are still saved, but the browser may clear them
+			// Not supported, or refused; storage may be cleared by the browser
 		}
 	}
 
-	/**
-	 * Ask before the page is left while a change is not yet saved. Save when the page is hidden, too, since mobile
-	 * browsers may close it without asking.
-	 */
+	/** Warn before leaving with unsaved changes; save on hide, as mobile browsers may close the page without warning. */
 	static bindLeaveGuard ({fnIsUnsaved, pFnSave}) {
 		window.addEventListener("beforeunload", evt => {
 			if (!fnIsUnsaved()) return;
@@ -138,8 +117,9 @@ export class CharBuilderUtil {
 	}
 
 	/**
-	 * Optional class features (e.g. Tasha's options for 2014 classes) are only included when chosen, in
-	 *  `featuresOptional` (keyed by `getOptionalFeatureKey`), or when `isAllOptional` is set.
+	 * Get class/subclass features gained up to and including the given level. Optional class features are only included if
+	 * listed in `featuresOptional`, or if `isAllOptional` is set.
+	 * @return {Array<{level: number, entity: object, isSubclass: boolean, isOptional: boolean}>}
 	 */
 	static getFeatures ({cls, sc, level, featuresOptional = null, isAllOptional = false}) {
 		const out = [];
@@ -178,10 +158,7 @@ export class CharBuilderUtil {
 		return `${prefix}__${entity.name}|${entity.source || ""}__${level}`.toLowerCase();
 	}
 
-	/**
-	 * A feature, or the features within a nameless wrapper: some subclass features load as `{type: "entries", entries:
-	 *  [<the features>]}` (e.g. a 2024 Life Domain's "Blessed Healer"), which would otherwise show without a name.
-	 */
+	/** Some features are loaded as `{type: "entries", entries: [<features>]}`, e.g. a 2024 Life Domain's "Blessed Healer". */
 	static _getFeaturesUnwrapped (ent) {
 		if (!ent || typeof ent !== "object") return [];
 		if (ent.name) return [ent];
@@ -195,17 +172,13 @@ export class CharBuilderUtil {
 		return name === "ability score improvement" || name.startsWith("ability score improvement ");
 	}
 
-	/** Count the number of "Ability Score Improvement" features granted by the class/subclass, up to the given level. */
 	static getAsiCount ({cls, sc, level, featuresOptional}) {
 		return this.getFeatures({cls, sc, level, featuresOptional})
 			.filter(it => this._isAsiFeature(it.entity))
 			.length;
 	}
 
-	/**
-	 * Get the number of optional features (e.g. Fighting Styles, Invocations) available at a given level.
-	 * Progressions are either an array indexed by level, or an object of `{"<level>": <total>}`.
-	 */
+	/** Progressions are either an array indexed by level, or an object of `{"<level>": <total>}`. */
 	static getOptionalFeatureCount (progression, level) {
 		if (progression == null) return 0;
 		if (progression instanceof Array) return progression[Math.min(level, progression.length) - 1] || 0;
@@ -227,7 +200,7 @@ export class CharBuilderUtil {
 			.filter(prog => prog.count > 0);
 	}
 
-	/** Feats a class (or subclass) grants at set levels, e.g. a 2024 Fighting Style or Epic Boon feat. */
+	/** Feats granted at set levels, e.g. a 2024 Fighting Style or Epic Boon. */
 	static getFeatProgressions ({cls, sc, level}) {
 		return [
 			...(cls?.featProgression || []).map(it => ({...it, _isSubclass: false})),
@@ -237,7 +210,6 @@ export class CharBuilderUtil {
 			.filter(prog => prog.count > 0);
 	}
 
-	/** The first level at which a progression (of optional features or feats) grants anything. */
 	static getProgressionFirstLevel (progression) {
 		if (progression == null) return null;
 		if (progression instanceof Array) {
@@ -251,9 +223,8 @@ export class CharBuilderUtil {
 	static _FEATURE_PROPS_CHOOSABLE = new Set(["classFeature", "subclassFeature"]);
 
 	/**
-	 * Choices between class (or subclass) features, offered within a feature, e.g. a 2024 Cleric's Divine Order
-	 * (Protector or Thaumaturge), or a Hunter's Prey. Choices between optional features (e.g. Fighting Styles) are
-	 * handled by `getOptionalFeatureProgressions` instead.
+	 * Get choices between features within a feature, e.g. a 2024 Cleric's Divine Order. Choices between optional features
+	 * (e.g. Fighting Styles) are handled by `getOptionalFeatureProgressions`.
 	 * @return {Array<{feature: object, level: number, isSubclass: boolean, ixGroup: number, count: number, options: Array<object>}>}
 	 */
 	static getFeatureOptionGroups ({cls, sc, level, featuresOptional}) {
@@ -264,7 +235,7 @@ export class CharBuilderUtil {
 			if (!ent || typeof ent !== "object") return;
 			if (ent instanceof Array) return ent.forEach(it => walk(it, ctx));
 
-			// A (resolved) feature nested within another, e.g. "Hunter's Prey" within "Hunter"
+			// Nested feature, e.g. "Hunter's Prey" in "Hunter"
 			if (ctx && ent !== ctx.feature && this._FEATURE_PROPS_CHOOSABLE.has(ent.__prop) && ent.name) {
 				if ((ent.level || 0) > level) return;
 				ctx = {...ctx, feature: ent, ixGroup: 0};
@@ -281,7 +252,7 @@ export class CharBuilderUtil {
 						out.push({feature, level: feature.level || 1, isSubclass, ixGroup, count: Math.max(1, ent.count || 1), options});
 					}
 				}
-				// Do not look for choices within the options themselves
+				// Skip choices within options
 				return;
 			}
 
@@ -319,7 +290,7 @@ export class CharBuilderUtil {
 		{mode: this.HP_MODE_MIN, name: "Minimum Value"},
 	];
 
-	/** The hit points gained from a hit die for a new level, or `null` for the average (the default). */
+	/** @return {?number} `null` for the (default) average. */
 	static getHitDieValue (faces, mode, {fnRandom = null} = {}) {
 		switch (mode) {
 			case this.HP_MODE_ROLL: return fnRandom ? fnRandom(faces) : RollerUtil.randomise(faces);
@@ -330,13 +301,10 @@ export class CharBuilderUtil {
 	}
 
 	/**
-	 * Compute max HP using the "fixed value" rules: max hit die at first level of the first class, average (rounded up)
-	 * thereafter.
-	 * @param classMetas Array of `{cls, level, hpByLevel?}`; the first entry is the starting class. `hpByLevel` maps a
-	 *   class level to the hit points rolled (or otherwise chosen) for it, instead of the average.
-	 * @param conMod Constitution modifier.
-	 * @param [hpPerLevelBonus] Additional HP per level (e.g. from the Tough feat).
-	 * @param [hpBonus] Flat additional HP.
+	 * @param classMetas `[{cls, level, hpByLevel?}]`, starting class first. `hpByLevel` overrides the average for a level.
+	 * @param conMod
+	 * @param [hpPerLevelBonus] E.g. from the Tough feat.
+	 * @param [hpBonus]
 	 */
 	static getMaxHp ({classMetas, conMod, hpPerLevelBonus = 0, hpBonus = 0}) {
 		let total = 0;
@@ -358,7 +326,7 @@ export class CharBuilderUtil {
 		return total + hpBonus;
 	}
 
-	/** @return {Array<{faces: number, total: number}>} Hit dice by die size, largest first. */
+	/** @return {Array<{faces: number, total: number}>} Largest dice first. */
 	static getHitDicePools (classMetas) {
 		const byFaces = {};
 		(classMetas || []).forEach(({cls, level}) => {
@@ -408,18 +376,17 @@ export class CharBuilderUtil {
 		return cls?.casterProgression || sc?.casterProgression || null;
 	}
 
-	/** E.g. "Elf (High Elf Lineage)" for the "Elf; High Elf Lineage" version of a species, or "Magic Initiate (Wizard)". */
+	/** E.g. "Elf; High Elf Lineage" to "Elf (High Elf Lineage)" */
 	static getEntityDisplayName (ent) {
 		if (!ent?.name) return "";
 		return ent.name.replace(/^(.+?); (.+)$/, "$1 ($2)");
 	}
 
-	/** @param [spellcastingAbility] The ability chosen, for a class without a fixed one (e.g. a Spellcaster Sidekick). */
+	/** `spellcastingAbility` is used by classes without a fixed ability, e.g. a Spellcaster Sidekick. */
 	static getSpellcastingAbility ({cls, sc, spellcastingAbility = null}) {
 		return cls?.spellcastingAbility || sc?.spellcastingAbility || spellcastingAbility || null;
 	}
 
-	/** Whether a class's spellcasting ability is chosen, rather than fixed (e.g. a Spellcaster Sidekick's, by its role). */
 	static isSpellcastingAbilityChosen ({cls, sc}) {
 		return !!this.getCasterProgression({cls, sc}) && !cls?.spellcastingAbility && !sc?.spellcastingAbility;
 	}
@@ -428,7 +395,7 @@ export class CharBuilderUtil {
 		return ent?.edition === "one";
 	}
 
-	/** Get the "caster level" contributed by a class to the multiclass spell slot table. */
+	/** Get the class's contribution to the multiclass spell slot table. */
 	static getCasterLevel ({cls, sc, level}) {
 		const prog = this.getCasterProgression({cls, sc});
 		const isModern = this._isModernEdition(cls);
@@ -436,7 +403,7 @@ export class CharBuilderUtil {
 			case "full": return level;
 			case "artificer": return Math.ceil(level / 2);
 			case "1/2": return isModern ? Math.ceil(level / 2) : Math.floor(level / 2);
-			// Both the 2014 and 2024 rules round third-caster levels down
+			// Both 2014 and 2024 round third-caster levels down
 			case "1/3": return Math.floor(level / 3);
 			default: return 0;
 		}
@@ -460,7 +427,6 @@ export class CharBuilderUtil {
 		return m ? Number(m[0]) : 0;
 	}
 
-	/** Find a column in a class' table groups by (stripped, lowercase) label. */
 	static _getClassTableColumnValue ({cls, level, fnMatchLabel}) {
 		for (const group of (cls?.classTableGroups || [])) {
 			if (!group.rows) continue;
@@ -482,7 +448,7 @@ export class CharBuilderUtil {
 	}
 
 	/**
-	 * @param classMetas Array of `{cls, sc, level}`.
+	 * @param classMetas `[{cls, sc, level}]`
 	 * @return {{slots: number[], pact: ?{count: number, level: number}}}
 	 */
 	static getSpellSlots (classMetas) {
@@ -519,7 +485,6 @@ export class CharBuilderUtil {
 		return out;
 	}
 
-	/** The highest level of spell a given class can learn/prepare at the given class level. */
 	static getMaxSpellLevel ({cls, sc, level}) {
 		const prog = this.getCasterProgression({cls, sc});
 		if (!prog) return 0;
@@ -538,9 +503,7 @@ export class CharBuilderUtil {
 		return slots.findLastIndex(it => it > 0) + 1;
 	}
 
-	/**
-	 * Evaluate a formula such as `"<$level$> / 2 + <$int_mod$>"`.
-	 */
+	/** Evaluate e.g. `"<$level$> / 2 + <$int_mod$>"`. */
 	static evaluatePreparedFormula (formula, {level, abilityMods}) {
 		if (!formula) return null;
 		const expr = formula
@@ -556,9 +519,7 @@ export class CharBuilderUtil {
 		}
 	}
 
-	/**
-	 * @return {?{ability: string, cntCantrips: number, cntKnown: ?number, cntPrepared: ?number, cntSpellbook: ?number, maxSpellLevel: number}}
-	 */
+	/** @return {?{ability: string, cntCantrips: number, cntKnown: ?number, cntPrepared: ?number, cntSpellbook: ?number, maxSpellLevel: number}} */
 	static getClassSpellcastingMeta ({cls, sc, level, abilityMods, spellcastingAbility = null}) {
 		const prog = this.getCasterProgression({cls, sc});
 		if (!prog) return null;
@@ -588,16 +549,12 @@ export class CharBuilderUtil {
 	static PREPARE_MODE_SPELLBOOK = "spellbook";
 	static PREPARE_MODE_LIST = "list";
 
-	/**
-	 * How a class prepares spells anew after a Long Rest: from its spellbook (a Wizard), or from its whole spell list
-	 * (e.g. a Cleric, whose chosen spells are its prepared spells); or `null` (e.g. a Sorcerer, which changes its
-	 * spells only on levelling up).
-	 */
+	/** Get how a class prepares spells after a Long Rest; `null` if spells only change on level up, e.g. for a Sorcerer. */
 	static getPrepareMode (src) {
 		if (!src) return null;
 		if (src.spellsKnownProgressionFixed) return this.PREPARE_MODE_SPELLBOOK;
 		if (src.preparedSpellsChange === "restLong") return this.PREPARE_MODE_LIST;
-		// (2014 classes don't say when prepared spells change; those which prepare from their list know no fixed number)
+		// 2014 classes do not specify when prepared spells change; those with no fixed number known prepare from their list
 		if (src.preparedSpellsChange == null && src.preparedSpells && !src.spellsKnownProgression) return this.PREPARE_MODE_LIST;
 		return null;
 	}
@@ -630,7 +587,6 @@ export class CharBuilderUtil {
 		"anyLanguage",
 	]);
 
-	/** Maps an "any..." key to the option pool it refers to. */
 	static _ANY_KEY_TO_POOL = {
 		"anyStandard": "languageStandard",
 		"anyExotic": "languageExotic",
@@ -650,9 +606,10 @@ export class CharBuilderUtil {
 	};
 
 	/**
-	 * Parse a single proficiency set (e.g. one entry of `skillProficiencies`) into fixed profs and choice slots.
-	 * @return {{fixed: string[], choices: Array<{count: number, from: ?string[], pools: string[]}>}}
-	 *   `from` is an explicit list of options; `pools` refers to named option pools (e.g. `"skill"`, `"toolArtisan"`).
+	 * @param profSet E.g. an entry of `skillProficiencies`.
+	 * @param type
+	 * @return {{fixed: string[], choices: Array<{count: number, from: ?string[], pools: string[]}>}} `pools` are option
+	 *   pools, e.g. `"skill"`, `"toolArtisan"`.
 	 */
 	static getProfSetMeta (profSet, type) {
 		const out = {fixed: [], choices: []};
@@ -684,7 +641,7 @@ export class CharBuilderUtil {
 		return out;
 	}
 
-	/** Extract a normalized (lowercase) proficiency name from strings like `"{@item shield|phb|shields}"`. */
+	/** Normalize e.g. `"{@item shield|phb|shields}"`. */
 	static getCleanProfName (prof) {
 		if (prof == null) return null;
 		if (typeof prof === "object") return this.getCleanProfName(prof.proficiency || prof.full || null);
@@ -717,7 +674,7 @@ export class CharBuilderUtil {
 		return [Parser.ITM_TYP_ABV__MELEE_WEAPON, Parser.ITM_TYP_ABV__RANGED_WEAPON].includes(this.getItemTypeAbv(item)) || !!item?.weapon;
 	}
 
-	/** E.g. "longsword" for a +1 Longsword. */
+	/** E.g. "longsword" for a +1 Longsword */
 	static getBaseItemName (item) {
 		return `${item.baseItem ? item.baseItem.split("|")[0] : item._baseName || item.name || ""}`.toLowerCase();
 	}
@@ -738,18 +695,17 @@ export class CharBuilderUtil {
 	}
 
 	/**
-	 * Determine the best AC available from the given inventory.
-	 * @param items Resolved item entities in the character's inventory.
-	 * @param abilityMods Ability modifiers.
-	 * @param [unarmoredDefenses] Array of `{name, base, abilities, isDex, isNoShield}`, which give `base` (default 10)
-	 *   + DEX (unless `isDex` is false) + the `abilities` while unarmored (e.g. `["con"]` for a Barbarian, or a base of
-	 *   17 without DEX for a Tortle). `isNoShield` marks options which a shield breaks (e.g. Monk).
-	 * @param [bonus] Flat bonus.
-	 * @param [bonusArmored] Bonus while wearing armor (e.g. the Defense fighting style).
-	 * @param [dexMaxMedium] The most DEX which counts in medium armor (e.g. 3 with Medium Armor Master).
-	 * @param [isNoArmor] If worn armor gives no benefit (e.g. a Tortle's shell).
-	 * @param [bonusSources] What the bonus is made of (e.g. magic items), as `{name, bonus}`, for a tooltip.
-	 * @param [acMin] The least the AC can be before the bonus, e.g. from Barkskin, as `{name, ac}`.
+	 * Get the best AC available.
+	 * @param items
+	 * @param abilityMods
+	 * @param [unarmoredDefenses] `[{name, base, abilities, isDex, isNoShield}]`, for `base` (default 10) + DEX (unless
+	 *   `isDex` is false) + `abilities`.
+	 * @param [bonus]
+	 * @param [bonusArmored] Bonus while wearing armor, e.g. from the Defense fighting style.
+	 * @param [dexMaxMedium] Maximum DEX modifier in medium armor.
+	 * @param [isNoArmor] If armor gives no benefit, e.g. for a Tortle.
+	 * @param [bonusSources] Breakdown of the bonus for display, as `[{name, bonus}]`.
+	 * @param [acMin] Minimum AC before bonuses (e.g. from Barkskin), as `{name, ac}`.
 	 * @return {{ac: number, armor: ?object, shield: ?object, isUnarmored: boolean, unarmoredDefenseAbilities?: string[], unarmoredDefenseName?: string, bonusArmored?: number, bonus: number, bonusSources: Array, acMinName: ?string}}
 	 */
 	static getArmorClass ({items, abilityMods, unarmoredDefenses = [], bonus = 0, bonusArmored = 0, dexMaxMedium = null, isNoArmor = false, bonusSources = [], acMin = null}) {
@@ -766,7 +722,7 @@ export class CharBuilderUtil {
 			{ac: 10 + dexMod + shieldAc, armor: null, shield, isUnarmored: true},
 			...armors.map(armor => ({ac: this._getArmorAc({armor, dexMod, dexMaxMedium}) + shieldAc + bonusArmored, armor, shield, isUnarmored: false, bonusArmored: bonusArmored || undefined})),
 			...unarmoredDefenses
-				// Equipping a shield turns off unarmored defenses which forbid one, rather than taking the shield off
+				// Shields disable unarmored defenses which forbid them
 				.filter(({isNoShield}) => !isNoShield || !shield)
 				.map(({name, base = 10, abilities = [], isDex = true}) => {
 					const fromAbils = abilities.map(ab => abilityMods[ab] || 0).sum();
@@ -786,7 +742,6 @@ export class CharBuilderUtil {
 		return {...best, ac: isMin ? acMin.ac : best.ac + bonus, bonus, bonusSources, acMinName: isMin ? acMin.name : null};
 	}
 
-	/** Find an entry by name (case-insensitive) within an entity, including the entries nested within it. */
 	static findEntryByName (ent, nameLower) {
 		if (ent == null || typeof ent !== "object") return null;
 		if (ent instanceof Array) {
@@ -800,7 +755,7 @@ export class CharBuilderUtil {
 		return this.findEntryByName(ent.entries, nameLower);
 	}
 
-	/** All the text within some entries, without tags, e.g. for matching rules text. */
+	/** Get text with tags stripped, e.g. for matching rules text. */
 	static getEntriesText (entries) {
 		const out = [];
 		const walk = ent => {
@@ -816,7 +771,6 @@ export class CharBuilderUtil {
 		return out.join(" ");
 	}
 
-	/** A short description of where an AC comes from, e.g. for a tooltip. */
 	static getArmorClassTitle (acMeta) {
 		return [
 			acMeta.armor ? `Armor: ${acMeta.armor.name}` : acMeta.unarmoredDefenseName ? `Unarmored: ${acMeta.unarmoredDefenseName}` : "Unarmored",
@@ -828,8 +782,8 @@ export class CharBuilderUtil {
 	}
 
 	/**
-	 * Whether a weapon is a Monk weapon: in 2014, shortswords and simple melee weapons which aren't two-handed or heavy;
-	 * in 2024, simple melee weapons and martial melee weapons with the Light property.
+	 * 2014: shortswords, and simple melee weapons which are not two-handed or heavy.
+	 * 2024: simple melee weapons, and light martial melee weapons.
 	 */
 	static isMonkWeapon (item, {edition}) {
 		if (this.getItemTypeAbv(item) !== Parser.ITM_TYP_ABV__MELEE_WEAPON) return false;
@@ -839,7 +793,6 @@ export class CharBuilderUtil {
 		return this.getBaseItemName(item) === "shortsword" || (category === "simple" && !props.includes("2H") && !props.includes("H"));
 	}
 
-	/** The die of a Monk's Martial Arts, by Monk level. */
 	static getMartialArtsDie ({level, edition}) {
 		const ix = level >= 17 ? 3 : level >= 11 ? 2 : level >= 5 ? 1 : 0;
 		return edition === "one" ? [6, 8, 10, 12][ix] : [4, 6, 8, 10][ix];
@@ -859,10 +812,7 @@ export class CharBuilderUtil {
 
 	static _RX_PROF_BY_PROPERTY = /^(?:(?<type1>melee|ranged) )?(?<category>simple|martial) (?:(?<type2>melee|ranged) )?weapons(?: that (?<verb>have|don't have) the (?<props>.+?) propert(?:y|ies))?$/;
 
-	/**
-	 * Proficiencies such as a 2024 Rogue's "Martial weapons that have the Finesse or Light property", or a 2024
-	 *  Bladesinger's "Melee Martial weapons that don't have the Two-Handed or Heavy property".
-	 */
+	/** E.g. "Martial weapons that have the Finesse or Light property" (2024 Rogue) */
 	static _isProficientByProperty ({item, props, weaponProfs}) {
 		const category = (item.weaponCategory || "").toLowerCase();
 		if (!category) return false;
@@ -893,28 +843,26 @@ export class CharBuilderUtil {
 		return m ? (Number(m[1]) || 1) * (Number(m[2]) + 1) / 2 : Number(dice) || 0;
 	}
 
-	/** The better of a weapon's own damage dice, and others which may be rolled instead (e.g. Martial Arts). */
 	static _getDiceBest (...dice) {
 		return dice.filter(Boolean).reduce((best, it) => best == null || this._getDiceAverage(it) > this._getDiceAverage(best) ? it : best, null);
 	}
 
 	/**
-	 * @param item Weapon item entity.
-	 * @param abilityMods Ability modifiers.
-	 * @param pb Proficiency bonus.
-	 * @param weaponProfs Set of normalized weapon proficiency names (e.g. `"simple"`, `"martial"`, `"longsword"`).
-	 * @param [monk] `{level, edition}` of the character's Monk class, if any, whose Martial Arts allows DEX (and its die)
-	 *   with Monk weapons.
-	 * @param [isMonkWeapon] If the weapon is a Monk weapon whatever its kind, e.g. a kensei weapon.
-	 * @param [isProficient] If the character is proficient whatever its kind, e.g. a kensei weapon.
-	 * @param [abilitiesExtra] Abilities which may be used in place of STR or DEX, e.g. CHA for a pact weapon.
-	 * @param [abilitiesExtraIfProficient] As above, only with weapons the character is proficient with (e.g. INT for a 2024
-	 *   Bladesinger's Bladesong).
-	 * @param [damageDice] Dice which may be rolled in place of the weapon's, e.g. from Shillelagh.
-	 * @param [bonusToHit] E.g. from Sacred Weapon.
-	 * @param [bonusToHitRanged] Bonus to hit with ranged weapons, e.g. from the Archery fighting style.
-	 * @param [bonusDamage] E.g. from Bracers of Archery.
-	 * @param [fnGetBonusDamage] Bonus damage which depends on how the weapon is used, e.g. from Rage.
+	 * @param opts
+	 * @param opts.item
+	 * @param opts.abilityMods
+	 * @param opts.pb
+	 * @param opts.weaponProfs Normalized names, e.g. `"simple"`, `"martial"`, `"longsword"`.
+	 * @param [opts.monk] `{level, edition}`, for Martial Arts.
+	 * @param [opts.isMonkWeapon] Override, e.g. for kensei weapons.
+	 * @param [opts.isProficient] Override, e.g. for kensei weapons.
+	 * @param [opts.abilitiesExtra] Alternatives to STR/DEX, e.g. CHA for a pact weapon.
+	 * @param [opts.abilitiesExtraIfProficient] As above, but requires proficiency, e.g. INT for 2024 Bladesong.
+	 * @param [opts.damageDice] Alternative damage dice, e.g. from Shillelagh.
+	 * @param [opts.bonusToHit]
+	 * @param [opts.bonusToHitRanged] E.g. from the Archery fighting style.
+	 * @param [opts.bonusDamage]
+	 * @param [opts.fnGetBonusDamage] Get bonus damage based on usage, e.g. for Rage.
 	 */
 	static getWeaponAttack (
 		{
@@ -950,21 +898,21 @@ export class CharBuilderUtil {
 			...abilitiesExtra,
 			...(isProficient ? abilitiesExtraIfProficient : []),
 		];
-		// (The first of those which are as good)
+		// Prefer the first ability, if tied
 		const ability = abilities.reduce((best, ab) => (abilityMods[ab] || 0) > (abilityMods[best] || 0) ? ab : best);
 		const abilityMod = abilityMods[ability] || 0;
 
 		const bonusWeapon = Number(item.bonusWeapon) || 0;
 		const toHit = abilityMod + (isProficient ? pb : 0) + bonusWeapon + (Number(item.bonusWeaponAttack) || 0) + bonusToHit + (isRanged ? bonusToHitRanged : 0);
 		const dmgBonusBase = abilityMod + bonusWeapon + (Number(item.bonusWeaponDamage) || 0) + bonusDamage;
-		// E.g. Rage, or the Dueling fighting style (which only applies when wielded in one hand)
+		// E.g. Rage, Dueling fighting style
 		const dmgBonus = dmgBonusBase + (fnGetBonusDamage?.({ability, isRanged, isVersatileLine: false}) || 0);
 		const dmgBonusVersatile = dmgBonusBase + (fnGetBonusDamage?.({ability, isRanged, isVersatileLine: true}) || 0);
 
 		const dieMonk = isMonkWeapon ? `1d${this.getMartialArtsDie(monk)}` : null;
 		const dmg1 = item.dmg1 ? this._getDiceBest(item.dmg1, dieMonk, damageDice) : null;
 		const dmg2Raw = item.dmg2 && props.includes("V") ? this._getDiceBest(item.dmg2, dieMonk, damageDice) : null;
-		// (Not when two hands are no better, e.g. with Shillelagh)
+		// Skip if two-handed use is no better, e.g. with Shillelagh
 		const dmg2 = dmg2Raw && (dmg2Raw !== dmg1 || dmgBonusVersatile !== dmgBonus) ? dmg2Raw : null;
 
 		return {
@@ -982,13 +930,15 @@ export class CharBuilderUtil {
 	}
 
 	/**
-	 * An unarmed strike: 1 + STR damage, or a Monk's Martial Arts die + STR or DEX.
-	 * @param [monk] `{level, edition}` of the character's Monk class, if any.
-	 * @param [damageDice] Dice in place of the 1, e.g. from the Unarmed Fighting style, or a species' claws.
-	 * @param [abilityExtra] An ability which may be used in place of STR, e.g. WIS with the Arms of the Astral Self.
-	 * @param [bonusToHit] E.g. from Wraps of Unarmed Power.
-	 * @param [bonusDamage] As above.
-	 * @param [bonusDamageStr] Bonus damage when using STR, e.g. from Rage.
+	 * @param opts
+	 * @param opts.abilityMods
+	 * @param opts.pb
+	 * @param [opts.monk] `{level, edition}`, for Martial Arts.
+	 * @param [opts.damageDice] E.g. from the Unarmed Fighting style.
+	 * @param [opts.abilityExtra] Alternative to STR, e.g. WIS for Arms of the Astral Self.
+	 * @param [opts.bonusToHit]
+	 * @param [opts.bonusDamage]
+	 * @param [opts.bonusDamageStr] Bonus damage when using STR, e.g. from Rage.
 	 */
 	static getUnarmedStrike ({abilityMods, pb, monk = null, damageDice = null, abilityExtra = null, bonusToHit = 0, bonusDamage = 0, bonusDamageStr = 0}) {
 		const ability = ["str", ...(monk ? ["dex"] : []), ...(abilityExtra ? [abilityExtra] : [])]
@@ -1013,7 +963,7 @@ export class CharBuilderUtil {
 
 	// region Misc.
 
-	/** @param alignment Packed alignment string, e.g. `"LG"`, `"N"`. */
+	/** @param alignment E.g. `"LG"`, `"N"` */
 	static getAlignmentDisplay (alignment) {
 		if (!alignment || alignment.length > 2) return "";
 		return Parser.alignmentListToFull(alignment.split("")).toTitleCase();
@@ -1022,11 +972,12 @@ export class CharBuilderUtil {
 	static _SPEED_TYPES_OTHER = ["burrow", "climb", "fly", "swim"];
 
 	/**
-	 * Speeds other than walking, e.g. a flying speed.
-	 * @param race The species.
-	 * @param speedWalk The walking speed, which e.g. "a swimming speed equal to your walking speed" uses.
-	 * @param [speedsExtra] Speeds from elsewhere (e.g. magic items), such as `{swim: 40}` or `{fly: "walk"}`.
-	 * @param [fnGetFinal] Applies e.g. conditions to a speed (other than those equal to the walking speed).
+	 * Get speeds other than walking.
+	 * @param race
+	 * @param opts
+	 * @param opts.speedWalk
+	 * @param [opts.speedsExtra] Speeds from e.g. magic items, as `[{swim: 40}, {fly: "walk"}]`.
+	 * @param [opts.fnGetFinal] Apply e.g. conditions to a speed.
 	 * @return {Array<{type: string, value: number}>}
 	 */
 	static getSpeedsOther (race, {speedWalk, speedsExtra = [], fnGetFinal = null}) {

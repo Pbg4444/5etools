@@ -1,6 +1,6 @@
 import {CharBuilderUtil} from "./charbuilder-util.js";
 
-/** The character sheet's d20 rolls, with whatever changes them (e.g. disadvantage from being poisoned). */
+/** d20 rolls, including any modifiers (e.g. disadvantage from being poisoned). */
 export class CharSheetRolls {
 	static getTagsCheck (ability) { return ["d20", "check", `check:${ability}`]; }
 	static getTagsSkill (skill, ability) { return [...this.getTagsCheck(ability), `skill:${skill}`]; }
@@ -9,7 +9,7 @@ export class CharSheetRolls {
 	static getTagsConcentration () { return [...this.getTagsSave("con"), "save:concentration"]; }
 	static getTagsDeathSave () { return ["d20", "save", "save:death"]; }
 
-	/** @param grp The spell's group, e.g. those of a class; see `CharSheetUi`. */
+	/** @param grp Spell group, as per `CharSheetUi`. */
 	static getTagsSpellAttack (grp) {
 		return ["d20", "attack", "attack:spell", `attack:${grp.ability}`, ...(grp.caster ? [`attack:spell:${grp.caster.cls.name.toLowerCase()}`] : [])];
 	}
@@ -26,12 +26,13 @@ export class CharSheetRolls {
 	}
 
 	/**
-	 * A bonus which can be clicked to roll it.
-	 * @param s The summary.
-	 * @param bonus
-	 * @param tags What the roll is; see `CharBuilderRollMods`.
-	 * @param name
-	 * @param [context] As for `Renderer`, e.g. `{type: "hit"}`.
+	 * Get a rollable bonus.
+	 * @param opts
+	 * @param opts.s Character summary.
+	 * @param opts.bonus
+	 * @param opts.tags As per `CharBuilderRollMods`.
+	 * @param opts.name
+	 * @param [opts.context] As per `Renderer`, e.g. `{type: "hit"}`.
 	 */
 	static getHtml ({s, bonus, tags, name, context = null}) {
 		const mods = s.rollMods.get(tags);
@@ -57,13 +58,13 @@ export class CharSheetRolls {
 	/* -------------------------------------------- */
 
 	/**
-	 * Roll a d20 whose result the sheet uses.
-	 * @param s The summary.
-	 * @param bonus
-	 * @param tags
-	 * @param name
-	 * @param [evt] The click; holding SHIFT/CTRL gives advantage/disadvantage, as with other rolls.
-	 * @param fnGetHtmlResult `({natural, total}) => string`, to show with the roll.
+	 * @param opts
+	 * @param opts.s Character summary.
+	 * @param opts.bonus
+	 * @param opts.tags
+	 * @param opts.name
+	 * @param [opts.evt] SHIFT/CTRL click for advantage/disadvantage.
+	 * @param opts.fnGetHtmlResult `({natural, total}) => string`
 	 * @return {Promise<?{natural: number, total: number}>}
 	 */
 	static async pRoll ({s, bonus, tags, name, evt = null, fnGetHtmlResult}) {

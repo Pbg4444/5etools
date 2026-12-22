@@ -2,6 +2,7 @@ import {CharBuilderTransfer} from "./charbuilder-transfer.js";
 import {CharBuilderIcon} from "./charbuilder-icon.js";
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
+import {CharBuilderProfUi} from "./charbuilder-prof-ui.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
 import {CharBuilderResources} from "./charbuilder-resources.js";
 import {CharBuilderAttacks} from "./charbuilder-attacks.js";
@@ -16,11 +17,7 @@ import {CharSheetRolls} from "./charsheet-rolls.js";
 import {NoteBox} from "../dmscreen/panels/dmscreen-panelapp-notebox.js";
 import {CHARBUILDER_STEP_CLASS, CHARBUILDER_STEP_SPELLS} from "./charbuilder-consts.js";
 
-/**
- * An editable, tabbed character sheet for a character made with the Character Builder.
- *
- * All changes are written straight to the character's state; the page saves them automatically.
- */
+/** An editable character sheet, which writes changes to the character's builder state. */
 export class CharSheetUi {
 	static TAB_SKILLS = "skills";
 	static TAB_ACTIONS = "actions";
@@ -32,12 +29,12 @@ export class CharSheetUi {
 	static TAB_NOTES = "notes";
 
 	static _TABS = [
-		// Shown on small screens only, where the side columns are hidden
+		// Side columns are hidden on small screens
 		{id: CharSheetUi.TAB_SKILLS, name: "Skills", icon: "fa-list-check", isMobileOnly: true},
 		{id: CharSheetUi.TAB_ACTIONS, name: "Actions", icon: "fa-swords"},
 		{id: CharSheetUi.TAB_SPELLS, name: "Spells", icon: "fa-book-sparkles"},
 		{id: CharSheetUi.TAB_INVENTORY, name: "Inventory", icon: "fa-sack"},
-		// Only shown if there is something for it; its name depends on what
+		// Named based on its content
 		{id: CharSheetUi.TAB_CREATURES, name: null, icon: "fa-paw"},
 		{id: CharSheetUi.TAB_FEATURES, name: "Features & Traits", icon: "fa-star"},
 		{id: CharSheetUi.TAB_BACKGROUND, name: "Biography", icon: "fa-feather"},
@@ -51,17 +48,16 @@ export class CharSheetUi {
 
 	/**
 	 * @param opts
-	 * @param opts.ui The `CharBuilderUi` holding the character.
-	 * @param opts.isEdit If the sheet should start in edit mode.
-	 * @param opts.fnOnEditModeChange Called with the new edit mode, when it changes.
-	 * @param opts.pFnOpenBuilder Called with a builder step ID, to open the character in the builder.
-	 * @param opts.pFnDelete Called to delete the character.
-	 * @param [opts.history] The character's `CharBuilderHistory`, for undo/redo buttons.
-	 * @param [opts.homeUrl] The page listing all characters, for a "Characters" button.
+	 * @param opts.ui
+	 * @param opts.fnOnEditModeChange
+	 * @param opts.pFnOpenBuilder Run with a step ID.
+	 * @param opts.pFnDelete
+	 * @param [opts.history]
+	 * @param [opts.homeUrl]
 	 */
-	constructor ({ui, isEdit = false, fnOnEditModeChange, pFnOpenBuilder, pFnDelete, history = null, homeUrl = null}) {
+	constructor ({ui, fnOnEditModeChange, pFnOpenBuilder, pFnDelete, history = null, homeUrl = null}) {
 		this._ui = ui;
-		this._isEdit = isEdit;
+		this._isEdit = false;
 		this._fnOnEditModeChange = fnOnEditModeChange;
 		this._pFnOpenBuilder = pFnOpenBuilder;
 		this._pFnDelete = pFnDelete;
@@ -86,7 +82,6 @@ export class CharSheetUi {
 
 	get isEdit () { return this._isEdit; }
 
-	/** Set the edit mode, e.g. when the sheet is opened; render the sheet afterwards. */
 	setIsEdit (isEdit) { this._isEdit = !!isEdit; }
 
 	get _state () { return this._ui.state; }
@@ -95,7 +90,7 @@ export class CharSheetUi {
 
 	// region State helpers
 
-	/** Change state without re-rendering the sheet (e.g. while the user is typing); the change is still saved. */
+	/** Set state without re-rendering, e.g. while the user is typing. */
 	_setSilent (prop, val) {
 		this._isSilent = true;
 		try {
@@ -114,7 +109,7 @@ export class CharSheetUi {
 
 	_setHpCurrent (current, hpMax) {
 		const clamped = Math.max(0, Math.min(hpMax, Math.round(current)));
-		// Track the maximum (e.g. when it changes on level up) while at full hit points
+		// Use `null` for full hit points, to track changes to the maximum
 		this._state.hpCurrent = clamped >= hpMax ? null : clamped;
 	}
 
@@ -126,7 +121,7 @@ export class CharSheetUi {
 
 	render (parent) {
 		this._wrpSheet = veT`<div class="ve-flex-col ve-w-100"></div>`;
-		// The page (not this) scrolls, so that the scrollbar is at the edge of the window
+		// Allow the page to scroll, rather than this element
 		this._wrpScroll = veT`<div class="ve-flex-col ve-w-100 ve-min-w-0 ve-overflow-x-hidden ve-charbuilder-grow ve-charsheet__wrp-scroll">${this._wrpSheet}</div>`;
 		veT(parent)`${this._wrpScroll}`;
 
@@ -135,14 +130,14 @@ export class CharSheetUi {
 			this._doRenderDebounced();
 		});
 
-		// Re-render once the user leaves a text field which was focused when the character changed
+		// Run any pending render on leaving a text input
 		this._wrpScroll.addEventListener("focusout", () => {
 			setTimeout(() => {
 				if (this._isRenderPending) this.doRender();
 			}, 0);
 		});
 
-		// Fit the rows' labels to the new width
+		// Update layout on resize
 		let widthLast = null;
 		const doLayoutDebounced = MiscUtil.debounce(() => this._doLayoutCollapsibleHeads(), 50);
 		new ResizeObserver(entries => {
@@ -170,10 +165,10 @@ export class CharSheetUi {
 
 	doRender () {
 		if (!this._wrpSheet) return;
-		// Not shown (e.g. the builder is); rendered once it is shown again
+		// Render when next shown
 		if (this._wrpScroll.closest(".ve-hidden")) return;
 
-		// Avoid destroying a field the user is typing in
+		// Avoid removing an input the user is typing in
 		if (this._isTextFieldFocused()) {
 			this._isRenderPending = true;
 			return;
@@ -196,7 +191,7 @@ export class CharSheetUi {
 
 		this._wrpSheet.vee.empty();
 
-		veT(this._wrpSheet)`<div class="ve-flex-col ve-charsheet ${this._isEdit ? "ve-charsheet--edit" : ""} ${s.isDeceased ? "ve-charsheet--deceased" : ""}">
+		veT(this._wrpSheet)`<div class="ve-flex-col ve-charsheet ${s.isDeceased ? "ve-charsheet--deceased" : ""}">
 			${this._render_getHeader(s)}
 			${this._isEdit ? this._render_getEditBanner(s) : null}
 			<div class="ve-charsheet__top">
@@ -226,10 +221,7 @@ export class CharSheetUi {
 		if (wrpTabsScrollNxt && tabsScrollLeft != null) wrpTabsScrollNxt.scrollLeft = tabsScrollLeft;
 	}
 
-	/**
-	 * Line up the rows of features, actions, and spells: titles share a column, then labels, then pips on the right.
-	 *  Every row shows the same number of labels, as many as fit in all of them (all are shown on hover).
-	 */
+	/** Align titles, labels, and pips across rows; show the maximum number of labels which fits every row. */
 	_doLayoutCollapsibleHeads () {
 		const wrp = this._wrpSheet?.querySelector(".ve-charsheet");
 		if (!wrp) return;
@@ -241,7 +233,7 @@ export class CharSheetUi {
 		const metas = heads.map(head => head.querySelector(".ve-charbuilder__collapsible-meta"));
 		metas.forEach(meta => [...meta.children].forEach(part => part.classList.remove("ve-charsheet__meta-part--hidden")));
 
-		// Titles get a shared width (up to a part of the row), as do the pips etc. on the right
+		// Limit titles to a portion of the row
 		const widthHead = Math.min(...heads.map(head => head.clientWidth));
 		const widthTitle = Math.max(...heads.map(head => head.querySelector(".ve-charbuilder__collapsible-title").scrollWidth));
 		const widthEnd = Math.max(...heads.map(head => head.querySelector(".ve-charbuilder__collapsible-end").scrollWidth));
@@ -314,7 +306,7 @@ export class CharSheetUi {
 				const menu = ContextUtil.getMenu([
 					new ContextUtil.Action("Open in Builder", () => this._pFnOpenBuilder(CHARBUILDER_STEP_CLASS)),
 					null,
-					...CharBuilderTransfer.getExportActions(() => this._ui, {prefix: "Export: "}),
+					...CharBuilderTransfer.getExportActions(() => this._ui),
 					null,
 					new ContextUtil.Action("Delete Character", () => this._pFnDelete()),
 				]);
@@ -337,7 +329,7 @@ export class CharSheetUi {
 					</div>
 					<div class="ve-small">Level ${s.totalLevel || 0} \u2014 ${this._getClassLineHtml(s)}</div>
 					${metaParts.length ? `<div class="ve-small ve-muted">${metaParts.join(" \u00B7 ")}</div>` : ""}
-					${xpMeta ? this._render_getXp(s, xpMeta) : ""}
+					${xpMeta ? this._render_getXp(xpMeta) : ""}
 				</div>
 			</div>
 			<div class="ve-flex-col ve-charsheet__header-actions ve-print__hidden">
@@ -352,7 +344,7 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	_render_getXp (s, xpMeta) {
+	_render_getXp (xpMeta) {
 		const ipt = this._getIptNumber({value: xpMeta.xp, min: 0, step: 100, clazz: "ve-charsheet__ipt-xp", title: "Experience points", fnChange: nxt => this._state.xp = nxt});
 
 		const btnAdd = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-print__hidden" title="Add experience points"><span class="fas fa-plus"></span></button>`
@@ -377,7 +369,6 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	/** Below the header (so that the header's buttons stay where they are): what can be edited, and the character's details. */
 	_render_getEditBanner (s) {
 		return veT`<div class="ve-flex-col ve-charsheet__edit-banner ve-print__hidden">
 			<div class="ve-flex-v-center ve-flex-wrap">
@@ -434,9 +425,7 @@ export class CharSheetUi {
 
 	// region Inputs
 
-	/**
-	 * A text input bound to a state prop. Changes are saved as the user types, without re-rendering the sheet.
-	 */
+	/** State-bound text input, which avoids re-rendering the sheet while the user is typing. */
 	_getIptText ({prop, placeholder = "", clazz = "", isTextarea = false, isRenderOnChange = false, rows = 4}) {
 		const ipt = isTextarea
 			? veT`<textarea class="ve-form-control ve-input-xs ve-charsheet__textarea ${clazz}" rows="${rows}" placeholder="${placeholder.qq()}"></textarea>`
@@ -447,9 +436,8 @@ export class CharSheetUi {
 		return ipt;
 	}
 
-	/** A number input, which calls `fnChange` with the new value when the user commits it. */
 	_getIptNumber ({value, fnChange, min = null, max = null, step = null, clazz = "", title = ""}) {
-		const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-center ve-charsheet__ipt-num ${clazz}" type="number" inputmode="numeric" ${min != null ? `min="${min}"` : ""} ${max != null ? `max="${max}"` : ""} ${step != null ? `step="${step}"` : ""} ${title ? `title="${title.qq()}"` : ""}>`;
+		const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-center ${clazz}" type="number" inputmode="numeric" ${min != null ? `min="${min}"` : ""} ${max != null ? `max="${max}"` : ""} ${step != null ? `step="${step}"` : ""} ${title ? `title="${title.qq()}"` : ""}>`;
 		ipt.value = `${value ?? 0}`;
 		ipt.vee.onn("change", () => {
 			let nxt = Math.round(Number(ipt.value));
@@ -466,13 +454,10 @@ export class CharSheetUi {
 		return ipt;
 	}
 
-	/** Pools larger than this (e.g. Lay on Hands, Ki Points) get a number to change, not pips. */
+	/** Use a number input for larger pools, e.g. Lay on Hands. */
 	static _USES_MAX_PIPS = 10;
 
-	/**
-	 * Pips for uses (e.g. spell slots, Rage): available ones first, spent ones on the right. A click on one spends it
-	 *  and those after it, or (if it is spent) regains it and those before it.
-	 */
+	/** Available pips are shown first. Clicking a pip spends it and any after it, or regains it and any before it. */
 	_render_getUsePips ({total, spent, fnSet, title}) {
 		if (total > this.constructor._USES_MAX_PIPS) {
 			const remaining = total - spent;
@@ -482,11 +467,11 @@ export class CharSheetUi {
 				.vee.onn("click", () => fnSet(Math.max(0, spent - 1)));
 			const ipt = this._getIptNumber({value: remaining, min: 0, max: total, clazz: "ve-charsheet__ipt-uses", title: `${title}: remaining`, fnChange: nxt => fnSet(total - nxt)});
 			return veT`<span class="ve-flex-v-center ve-no-shrink ve-charsheet__uses">${btnUse}${ipt}<span class="ve-small ve-muted ve-no-wrap ve-mr-1">/ ${total}</span>${btnRegain}</span>`
-				// (Not to open or close a collapsible the pips are in)
+				// Avoid toggling collapsibles
 				.vee.onn("click", evt => evt.stopPropagation());
 		}
 
-		// Available pips come first, so uses are spent from the right
+		// Spend from the right
 		const ixFirstSpent = total - spent;
 		const pips = [...new Array(total)].map((_, i) => {
 			const isSpent = i >= ixFirstSpent;
@@ -513,7 +498,6 @@ export class CharSheetUi {
 		this._ui.proxyAssignSimple("state", {usesSpent, usesRestsLeft});
 	}
 
-	/** Pips for a collapsible's uses (e.g. Rage's), on its right. */
 	_doAddResourcePipsToHead (ele, resources) {
 		if (!resources.length) return;
 		const eleEnd = ele.querySelector(".ve-charbuilder__collapsible-end");
@@ -531,7 +515,7 @@ export class CharSheetUi {
 		});
 		pips.title = `${res.name}${res.die ? ` (${res.die})` : ""}: ${CharBuilderResources.getRechargeText(res)}`;
 
-		// (Those which take longer than a Long Rest to come back)
+		// E.g. "7 days"
 		if (res.restsLeft) {
 			veT`<span class="ve-small ve-muted ve-no-wrap ve-mr-1">back in ${res.restsLeft} long rest${res.restsLeft === 1 ? "" : "s"}</span>`.vee.prependTo(pips);
 		} else if (res.cooldown && res.spent) {
@@ -546,14 +530,14 @@ export class CharSheetUi {
 
 	/* -------------------------------------------- */
 
-	// region Top: abilities, stats, hit points
+	// region Abilities, stats, hit points
 
 	_render_getAbilities (s) {
 		const eles = Parser.ABIL_ABVS.map(ab => {
 			const {score, scoreBase, check} = s.abilities[ab];
 			const nameFull = Parser.attAbvToFull(ab);
 
-			// (Magic items etc. may change a score: the character's own is edited)
+			// Scores may be modified by magic items; allow the base score to be edited
 			const eleScore = this._isEdit
 				? this._getIptNumber({
 					value: scoreBase,
@@ -606,7 +590,7 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	/** The hit points in use: the character's own, or those of a (2014) Wild Shape form. */
+	/** Get the character's own hit points, or those of a (2014) Wild Shape form. */
 	static _getHpInUse (s) {
 		const {form} = s.play;
 		if (!form?.hpMax) return s.hp;
@@ -631,7 +615,7 @@ export class CharSheetUi {
 		const {form} = s.play;
 		const hpInUse = this.constructor._getHpInUse(s);
 
-		// Temporary hit points are lost first, then a (2014) Wild Shape form's, then the character's own
+		// Damage applies to temporary hit points, then the form (2014), then the character
 		const tempNxt = Math.max(0, s.hp.temp - amount);
 		const remainingAll = amount - (s.hp.temp - tempNxt);
 		const lostByForm = hpInUse.isForm ? Math.min(hpInUse.current, remainingAll) : 0;
@@ -640,7 +624,7 @@ export class CharSheetUi {
 
 		const hp = s.hp;
 		const currentNxt = Math.max(0, hp.current - remaining);
-		// Damage taken while at 0 hit points is a failed death saving throw
+		// Damage at 0 hit points is a failed death saving throw
 		const isDamagedWhileDown = hp.current === 0 && remaining > 0;
 		const isDown = currentNxt === 0;
 
@@ -649,7 +633,7 @@ export class CharSheetUi {
 			...(remaining ? {hpCurrent: currentNxt} : {}),
 			...(isDamagedWhileDown ? {deathSaveFailures: Math.min(3, (this._state.deathSaveFailures || 0) + 1)} : {}),
 			...(hpInUse.isForm && !isFormLost ? {wildShape: {...form, hpCurrent: hpInUse.current - lostByForm}} : {}),
-			// (The 2024 version ends when the character is incapacitated)
+			// Incapacitation ends 2024 Wild Shape
 			...(form && (isFormLost || (!hpInUse.isForm && isDown)) ? {wildShape: null} : {}),
 			...this._effects.getPatchDamage({s, amount, isDown}),
 		});
@@ -716,7 +700,7 @@ export class CharSheetUi {
 			: veT`<div class="ve-charsheet__hp-val" title="Hit point maximum">${hp.max}</div>`;
 
 		const pct = hp.max ? Math.round((hp.current / hp.max) * 100) : 0;
-		// Temporary hit points: a "shield" over the green, going back from its end (or from the start, at 0 hit points)
+		// Show temporary hit points over the end of the bar
 		const pctTemp = hp.max && hp.temp ? Math.min(100, Math.max(2, Math.round((hp.temp / hp.max) * 100))) : 0;
 		const styleTemp = pct > 0
 			? `right: ${100 - pct}%; width: ${Math.min(pctTemp, pct)}%;`
@@ -757,7 +741,7 @@ export class CharSheetUi {
 
 	/* -------------------------------------------- */
 
-	// region Side: saves, senses, proficiencies, skills
+	// region Saves, proficiencies, skills
 
 	static _getProfIcon (level) {
 		if (level >= 2) return `<span class="fas fa-circle-dot ve-charbuilder__icn-prof" title="Expertise"></span>`;
@@ -789,28 +773,15 @@ export class CharSheetUi {
 	}
 
 	_render_getProficiencies (s) {
-		const p = s.proficiencies;
-		const parts = [
-			["Armor", p.armor.map(it => Renderer.get().render(`${it}`))],
-			["Weapons", p.weapons.map(it => Renderer.get().render(`${it}`))],
-			["Tools", [...[...p.tools].map(it => it.toTitleCase()), ...p.toolsText.map(it => Renderer.get().render(it))]],
-			["Languages", [...p.languages].map(it => it.toTitleCase())],
-		];
-
-		const defenses = [];
-		if (s.resist?.length) defenses.push(`<div class="ve-mb-1"><b>Resistances:</b> ${Parser.getFullImmRes(s.resist)}</div>`);
-		if (s.immune?.length) defenses.push(`<div class="ve-mb-1"><b>Immunities:</b> ${Parser.getFullImmRes(s.immune)}</div>`);
-		if (s.conditionImmune?.length) defenses.push(`<div class="ve-mb-1"><b>Condition Immunities:</b> ${Parser.getFullCondImm(s.conditionImmune)}</div>`);
-
 		const eleOther = this._isEdit
 			? veT`<div class="ve-flex-col ve-mt-1"><b class="ve-small">Other proficiencies &amp; languages</b>${this._getIptText({prop: "otherProficiencies", placeholder: "e.g. Draconic, vehicles (land)", isTextarea: true, rows: 2, isRenderOnChange: true})}</div>`
 			: (this._state.otherProficiencies?.trim() ? veT`<div class="ve-mb-1"><b>Other:</b> <span class="ve-charbuilder-sheet__prewrap">${this._state.otherProficiencies.qq()}</span></div>` : null);
 
 		return veT`<div class="ve-flex-col ve-charsheet__box">
 			<div class="ve-charsheet__box-title">Proficiencies &amp; Training</div>
-			${parts.map(([k, arr]) => `<div class="ve-mb-1"><b>${k}:</b> ${arr.length ? arr.join(", ") : `<span class="ve-muted">\u2014</span>`}</div>`).join("")}
+			${CharBuilderProfUi.getHtmlProficiencies(s)}
 			${eleOther}
-			${defenses.join("")}
+			${CharBuilderProfUi.getHtmlDefenses(s)}
 		</div>`;
 	}
 
@@ -850,7 +821,6 @@ export class CharSheetUi {
 
 		const getBonusIpt = ({prop, title}) => veT`<label class="ve-flex-v-center ve-small ve-muted ve-no-wrap ve-mt-1" title="${title.qq()}">\u00B1 ${this._getIptNumber({value: this._state[prop] || 0, clazz: "ve-charsheet__ipt-bonus ve-ml-1", fnChange: nxt => this._state[prop] = nxt})}</label>`;
 
-		// The browser's own dropdown
 		const selExhaustion = veT`<select class="ve-form-control ve-input-xs ve-charsheet__sel-exhaustion" title="Exhaustion level">
 			${[0, 1, 2, 3, 4, 5, 6].map(i => `<option value="${i}">${i ? `Level ${i}` : "None"}</option>`).join("")}
 		</select>`;
@@ -889,7 +859,6 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	/** Always shown (beside initiative), so that it can be used at once when the character drops to 0 hit points. */
 	_render_getDeathSaves (s) {
 		if (!s.hp.max) return null;
 
@@ -900,7 +869,10 @@ export class CharSheetUi {
 
 		const {deathSaveSuccesses: successes, deathSaveFailures: failures} = s.play;
 		const isSettled = successes >= 3 || failures >= 3;
-		const btnRoll = veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-print__hidden" title="${isSettled ? "No more death saving throws to make" : `Roll a death saving throw${s.hp.current ? "" : ", and mark its result"}. SHIFT to roll with advantage, CTRL to roll with disadvantage.`}"><span class="fas fa-dice-d20 ve-mr-1"></span>Roll</button>`
+		const titleRoll = isSettled
+			? "No more death saving throws to make"
+			: `Roll a death saving throw${s.hp.current ? "" : ", and mark its result"}. SHIFT to roll with advantage, CTRL to roll with disadvantage.`;
+		const btnRoll = veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-print__hidden" title="${titleRoll}"><span class="fas fa-dice-d20 ve-mr-1"></span>Roll</button>`
 			.vee.onn("click", evt => this._pRollDeathSave({s, evt}));
 		if (isSettled) btnRoll.vee.attr("disabled", true);
 
@@ -911,7 +883,7 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	/** Roll a death saving throw, and (at 0 hit points) mark its result. */
+	/** Roll a death saving throw, marking the result if at 0 hit points. */
 	async _pRollDeathSave ({s, evt}) {
 		const getOutcome = ({natural, total}) => {
 			if (natural === 20) return {text: "<b>natural 20</b>: you regain 1 hit point", patch: {hpCurrent: 1, deathSaveSuccesses: 0, deathSaveFailures: 0}};
@@ -946,7 +918,7 @@ export class CharSheetUi {
 		if (!nameCreatures && this._tab === this.constructor.TAB_CREATURES) this._tab = this.constructor.TAB_ACTIONS;
 
 		this.constructor._TABS.forEach(({id, name: nameTab, icon, isMobileOnly}) => {
-			// (With one more tab, the names are shortened so that all fit)
+			// Shorten names to fit the additional tab
 			const name = id === this.constructor.TAB_CREATURES ? nameCreatures : id === this.constructor.TAB_FEATURES && nameCreatures ? "Features" : nameTab;
 			if (!name) return;
 			veT`<button class="ve-btn ve-btn-default ve-btn-sm ve-charsheet__tab ${isMobileOnly ? "ve-charsheet__tab--mobile" : ""} ${this._tab === id ? "ve-active" : ""}" role="tab" aria-selected="${this._tab === id}">
@@ -966,12 +938,12 @@ export class CharSheetUi {
 			case this.constructor.TAB_INVENTORY: eleContent = this._render_tabInventory(s); break;
 			case this.constructor.TAB_CREATURES: eleContent = this._creatures.render(s); break;
 			case this.constructor.TAB_FEATURES: eleContent = this._render_tabFeatures(s); break;
-			case this.constructor.TAB_BACKGROUND: eleContent = this._render_tabBackground(s); break;
+			case this.constructor.TAB_BACKGROUND: eleContent = this._render_tabBackground(); break;
 			case this.constructor.TAB_NOTES: eleContent = this._render_tabNotes(); break;
 			default: eleContent = this._render_tabActions(s);
 		}
 
-		return veT`<div class="ve-flex-col ve-charsheet__wrp-tabs">
+		return veT`<div class="ve-flex-col">
 			${wrpNav}
 			<div class="ve-flex-col ve-charsheet__tab-content" role="tabpanel">${eleContent}</div>
 		</div>`;
@@ -1003,7 +975,6 @@ export class CharSheetUi {
 			});
 		});
 
-		// Everyone can make an unarmed strike
 		rowsWeapons.push(...[...s.naturalWeapons, s.unarmedStrike].map(atk => this.constructor._getAttackRowHtml({s, atk, name: atk.name, htmlName: atk.name.qq(), range: atk.range, notes: atk.notes})));
 
 		const spellAttacks = this._getSpellGroupsVisible(s).filter(grp => grp.ability).map(grp => `<div class="ve-flex-v-center ve-flex-wrap ve-charsheet__row">
@@ -1059,7 +1030,6 @@ export class CharSheetUi {
 		{type: CharBuilderResources.ACTION_TYPE_REACTION, name: "Reactions"},
 	];
 
-	/** Actions, Bonus Actions, and Reactions: those anyone can take, and those the character's features give. */
 	_render_getActions (s) {
 		const actions = CharBuilderResources.getFeatureActions({features: s.features, resources: s.resources});
 		const isOne = this._isRules2024();
@@ -1094,7 +1064,7 @@ export class CharSheetUi {
 			</div>`;
 		}).filter(Boolean);
 
-		// Other limited uses, which aren't actions (e.g. Arcane Recovery)
+		// Limited uses which are not actions, e.g. Arcane Recovery
 		const keysShown = new Set(actions.flatMap(act => act.resources.map(res => res.key)));
 		const resourcesOther = s.resources.filter(res => !keysShown.has(res.key));
 		const rowsOther = resourcesOther.map(res => {
@@ -1124,18 +1094,15 @@ export class CharSheetUi {
 
 	// region Spells
 
-	/**
-	 * Class spellcasting, then the spells the species, background, and feats grant; each with its ability, attack and
-	 * save DC (if any).
-	 */
+	/** Class spells, followed by granted spells (species, background, feats). */
 	static _getSpellGroups (s) {
-		// A class's own granted spells (e.g. Domain Spells) are listed with its other spells
+		// Include class-granted spells (e.g. Domain Spells) with the class
 		const grantedRemaining = [...s.grantedSpells];
 		const casterGroups = s.spellcasting.map(sc => {
 			const grantedMerged = grantedRemaining.filter(gs => gs.cls === sc.cls && (!gs.ability || gs.ability === sc.ability));
 			grantedMerged.forEach(gs => grantedRemaining.splice(grantedRemaining.indexOf(gs), 1));
 			const spellsChosen = new Set(sc.spells);
-			// (A Warlock's Mystic Arcanum: one spell each of level 6 and up, cast once per Long Rest)
+			// Mystic Arcanum
 			const isArcanum = sp => sc.cls.name === "Warlock" && sp.level > 5;
 			return {
 				key: `caster__${sc.cls.name}|${sc.cls.source}`.toLowerCase(),
@@ -1168,13 +1135,11 @@ export class CharSheetUi {
 		];
 	}
 
-	/** The spell groups not hidden (in edit mode) on the sheet. */
 	_getSpellGroupsVisible (s) {
 		const hidden = this._state.spellGroupsHidden || {};
 		return this.constructor._getSpellGroups(s).filter(grp => !hidden[grp.key]);
 	}
 
-	/** In edit mode: which spellcasting sources (e.g. a class, or a feat) are shown on the sheet. */
 	_render_getSpellGroupsVisibility (groupsAll) {
 		const hidden = this._state.spellGroupsHidden || {};
 		const rows = groupsAll.map(grp => {
@@ -1210,18 +1175,22 @@ export class CharSheetUi {
 			</div>`;
 		}
 
-		const casters = groups.filter(grp => grp.ability).map(grp => veT`<div class="ve-flex-col ve-flex-vh-center ve-charsheet__caster">
+		const getHtmlStat = (label, htmlVal) => `<div class="ve-flex-col ve-flex-v-center">
+			<div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${htmlVal}</div>
+			<div class="ve-charsheet__stat-lbl">${label}</div>
+		</div>`;
+		const casters = groups.filter(grp => grp.ability).map(grp => veT`<div class="ve-flex-col ve-flex-vh-center">
 			<div class="ve-bold">${grp.htmlTitle}</div>
 			<div class="ve-flex ve-flex-wrap ve-flex-h-center ve-charsheet__caster-stats">
-				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${CharBuilderUtil.getSignedNumber(s.abilities[grp.ability].mod)}</div><div class="ve-charsheet__stat-lbl">${grp.ability.toUpperCase()} Mod</div></div>
-				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${CharSheetRolls.getHtml({s, bonus: grp.attack, tags: CharSheetRolls.getTagsSpellAttack(grp), name: `${grp.name} Spell Attack`, context: {type: "hit"}})}</div><div class="ve-charsheet__stat-lbl">Spell Attack</div></div>
-				<div class="ve-flex-col ve-flex-v-center"><div class="ve-charsheet__stat-val ve-charsheet__stat-val--sm">${grp.dc}</div><div class="ve-charsheet__stat-lbl">Save DC</div></div>
+				${getHtmlStat(`${grp.ability.toUpperCase()} Mod`, CharBuilderUtil.getSignedNumber(s.abilities[grp.ability].mod))}
+				${getHtmlStat("Spell Attack", CharSheetRolls.getHtml({s, bonus: grp.attack, tags: CharSheetRolls.getTagsSpellAttack(grp), name: `${grp.name} Spell Attack`, context: {type: "hit"}}))}
+				${getHtmlStat("Save DC", grp.dc)}
 			</div>
 		</div>`);
 
 		const wrpSlots = this._render_getSpellSlots(s);
 
-		// Group all spells by level, across classes and other sources
+		// Group by level, across all sources
 		const isMulti = groups.length > 1;
 		const byLevel = {};
 		groups.forEach(grp => {
@@ -1300,13 +1269,9 @@ export class CharSheetUi {
 
 	// region Prepared spells
 
-	/** The builder's Spells step, on its own: to choose spells, or prepare them. */
 	_pDoOpenSpells () { return this._pFnOpenBuilder(CHARBUILDER_STEP_SPELLS, {isStepOnly: true}); }
 
-	/**
-	 * In the Spells header: for each class which prepares spells after a Long Rest, how many are prepared; and a button
-	 *  to change them (or for other classes, to change spells).
-	 */
+	/** Prepared spell counts, and a button to change spells. */
 	_render_getPrepareds (groups) {
 		const casters = groups.map(grp => grp.caster).filter(Boolean);
 		if (!casters.length) return null;
@@ -1329,7 +1294,6 @@ export class CharSheetUi {
 		return `<span>${isMulti ? `${caster.cls.name.qq()} ` : ""}Prepared: <span class="${clsCnt}">${cnt}${max != null ? `/${max}` : ""}</span></span>`;
 	}
 
-	/** Toggle whether a spell from a spellbook is prepared. */
 	_doTogglePrepared ({caster, sp}) {
 		const uid = this._ui.constructor.getUid(sp);
 		const uids = new Set(caster.uidsPrepared);
@@ -1365,12 +1329,12 @@ export class CharSheetUi {
 			ptTimeShort = (sp.time || []).map(it => `${it.number || 1} ${Parser.spTimeUnitToFull(it.unit)}${(it.number || 1) > 1 ? "s" : ""}`).join(" or ");
 			ptRange = sp.range ? Parser.spRangeToFull(sp.range) : "";
 		} catch (e) {
-			// Homebrew may have unusual data; show what we can
+			// Ignore errors, as homebrew may have unusual data
 		}
 
 		const metaParts = [
 			isMulti ? grp.name.qq() : null,
-			// ("Known" says nothing on the sheet, as every spell listed is known; nor "1/day" etc., shown by the pips)
+			// Skip "Known", as it applies to all spells, and e.g. "1/day", which is shown as pips
 			usage === "Known" || (useKey && usesMax) ? null : usage,
 			ptTimeShort,
 			ptRange,
@@ -1388,8 +1352,7 @@ export class CharSheetUi {
 			],
 		});
 
-		// A Wizard's spellbook spells: prepared or not (click to change)
-		// (Spells which a class feature grants, which have a usage, are always prepared)
+		// Spellbook spells can be prepared; granted spells (i.e. those with a `usage`) are always prepared
 		const caster = grp.caster;
 		const isPreparable = caster?.prepareMode === CharBuilderUtil.PREPARE_MODE_SPELLBOOK && !!caster.uidsPrepared && sp.level > 0 && usage == null;
 		const isPrepared = !isPreparable || caster.uidsPrepared.has(this._ui.constructor.getUid(sp));
@@ -1398,7 +1361,7 @@ export class CharSheetUi {
 		const btnCast = this._casting.getBtnCast({s, entry: {...entry, isUnprepared: !isPrepared}});
 		if (btnCast) eleEnd.append(btnCast);
 
-		// Spells cast a limited number of times, e.g. "1/day"
+		// E.g. "1/day"
 		if (useKey && usesMax) {
 			const spent = Math.max(0, Math.min(usesMax, Number(this._state.usesSpent?.[useKey]) || 0));
 			const pips = this._render_getUsePips({total: usesMax, spent, title: `${sp.name} (${usage})`, fnSet: nxt => this._setUsesSpent(useKey, nxt)});
@@ -1425,6 +1388,7 @@ export class CharSheetUi {
 	_render_tabInventory (s) {
 		const entries = s.inventory.entries;
 		const isAttunement = entries.some(entry => CharBuilderItemEffects.isAttunable(entry.item));
+		const {count: cntAttuned, max: maxAttuned} = s.attunement;
 		const getResource = entry => s.resources.find(res => res.itemKey === entry.key);
 
 		const rows = entries.map(entry => {
@@ -1474,7 +1438,7 @@ export class CharSheetUi {
 			const weightTotal = entry.weight ? entry.weight * qty : null;
 			const valueTotal = entry.valueCp ? entry.valueCp * qty : null;
 
-			// An item made on the sheet: its name, weight, and value (of one) are edited in place
+			// Custom items can be edited in-place
 			if (entry.isHomebrew) {
 				const fnSet = patch => this._setCustomItem(entry.customId, patch);
 				const iptName = veT`<input class="ve-form-control ve-input-xs ve-charsheet__ipt-item-name" type="text" placeholder="Item name" title="Name" data-custom-id="${`${entry.customId}`.qq()}">`;
@@ -1500,7 +1464,7 @@ export class CharSheetUi {
 				? Renderer.get().render(`{@item ${entry.item.name}|${entry.item.source}}`)
 				: (entry.kind === "special" ? Renderer.get().render(entry.name) : entry.name.qq());
 
-			// E.g. a Kensei's chosen weapons
+			// E.g. kensei weapons
 			const marks = CharBuilderAttacks.getWeaponMarksForItem(s.weaponMarks, entry.item).map(({id, name, title}) => {
 				const cb = veT`<input type="checkbox" class="ve-mr-1">`;
 				cb.checked = entry.marks.includes(id);
@@ -1542,7 +1506,7 @@ export class CharSheetUi {
 			.vee.onn("click", () => {
 				const id = CryptUtil.uid();
 				this._state.customItems = [...(this._state.customItems || []), {id, isHomebrew: true, name: "", weight: 0, value: 0, quantity: 1}];
-				// Name it straight away (once the sheet has re-rendered, which is debounced)
+				// Focus the name after the (debounced) re-render
 				setTimeout(() => this._wrpSheet?.querySelector(`.ve-charsheet__ipt-item-name[data-custom-id="${id}"]`)?.focus(), 100);
 			});
 
@@ -1554,8 +1518,16 @@ export class CharSheetUi {
 					${btnAdd}
 					${btnAddCustom}
 				</div>
-				${entries.length ? veT`<div class="ve-overflow-x-auto"><table class="ve-w-100 ve-charsheet__table ve-charsheet__table--inventory">
-					<thead><tr><th title="Equipped">Eq.</th>${isAttunement ? `<th title="Attuned: ${s.attunement.count} of ${s.attunement.max}">Att. <span class="${s.attunement.count > s.attunement.max ? "text-danger" : ""}">${s.attunement.count}/${s.attunement.max}</span></th>` : ""}<th class="ve-text-left">Item</th><th>Qty</th><th>Weight</th><th>Value</th><th class="ve-print__hidden"></th></tr></thead>
+				${entries.length ? veT`<div class="ve-overflow-x-auto"><table class="ve-w-100 ve-charsheet__table">
+					<thead><tr>
+						<th title="Equipped">Eq.</th>
+						${isAttunement ? `<th title="Attuned: ${cntAttuned} of ${maxAttuned}">Att. <span class="${cntAttuned > maxAttuned ? "text-danger" : ""}">${cntAttuned}/${maxAttuned}</span></th>` : ""}
+						<th class="ve-text-left">Item</th>
+						<th>Qty</th>
+						<th>Weight</th>
+						<th>Value</th>
+						<th class="ve-print__hidden"></th>
+					</tr></thead>
 					<tbody>${rows}</tbody>
 				</table></div>` : `<div class="ve-muted ve-italic ve-small">No equipment.</div>`}
 				${this._render_getEncumbrance(s)}
@@ -1563,7 +1535,6 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	/** The weight carried, and whether it slows the character. */
 	_render_getEncumbrance (s) {
 		const {weight, weightCoins, capacity, mode, status} = s.encumbrance;
 
@@ -1594,9 +1565,8 @@ export class CharSheetUi {
 		this._state.customItems = (this._state.customItems || []).map(it => it.id === id ? {...it, ...patch} : it);
 	}
 
-	/** A number which may have decimals (e.g. 0.5 lb.), with a unit after it. */
 	_getIptDecimal ({value, fnChange, title, suffix}) {
-		const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-center ve-charsheet__ipt-num ve-charsheet__ipt-decimal" type="number" inputmode="decimal" min="0" step="any" title="${title.qq()}">`;
+		const ipt = veT`<input class="ve-form-control ve-input-xs ve-text-center ve-charsheet__ipt-decimal" type="number" inputmode="decimal" min="0" step="any" title="${title.qq()}">`;
 		ipt.value = `${Math.round((value || 0) * 100) / 100}`;
 		ipt.vee.onn("change", () => {
 			let nxt = Number(ipt.value);
@@ -1659,10 +1629,9 @@ export class CharSheetUi {
 					fnGetEntries: () => f.entity.entries || [],
 				});
 
-				// Its uses, e.g. Rage's
 				this._doAddResourcePipsToHead(ele, CharBuilderResources.getResourcesForFeature(s.resources, f));
 
-				// (An added feat's ability score increase, spells, etc.)
+				// Choices for feats added on the character sheet
 				if (f.customId && f.isFeat && CharSheetFeatureChoices.hasChoices(this._ui, f.customId)) {
 					const isIncomplete = CharSheetFeatureChoices.isIncomplete(this._ui, f.customId);
 					if (this._isEdit || isIncomplete) {
@@ -1677,7 +1646,7 @@ export class CharSheetUi {
 
 				if (!this._isEdit) return ele;
 
-				const btnRemove = veT`<button class="ve-btn ve-btn-danger ve-btn-xxs ve-ml-2 ve-charsheet__btn-feature-remove" title="Remove this feature"><span class="fas fa-trash-can"></span></button>`
+				const btnRemove = veT`<button class="ve-btn ve-btn-danger ve-btn-xxs ve-ml-2" title="Remove this feature"><span class="fas fa-trash-can"></span></button>`
 					.vee.onn("click", evt => {
 						evt.stopPropagation();
 						this._doRemoveFeature(f);
@@ -1698,7 +1667,7 @@ export class CharSheetUi {
 	_doRemoveFeature (f) {
 		this._isRenderPending = true;
 		if (f.customId) {
-			// (Along with the spells chosen for it)
+			// Remove any spells chosen for the feat
 			const grantedSpells = {...(this._state.grantedSpells || {})};
 			delete grantedSpells[`feat__custom_${f.customId}`];
 			this._ui.proxyAssignSimple("state", {
@@ -1717,7 +1686,6 @@ export class CharSheetUi {
 		return id;
 	}
 
-	/** Offer the sheet's existing categories (Species, Background, Feat, each class…) plus a new one. */
 	async _pGetCustomFeatureCategory () {
 		const {CATEGORY_FEAT, CATEGORY_OTHER} = CharBuilderSummary;
 		const s = this._ui.summary.getSummary();
@@ -1752,7 +1720,7 @@ export class CharSheetUi {
 				.map(li => entities.find(it => it.name === li.name && it.source === li.values.sourceJson))
 				.filter(Boolean)
 				.map(ent => this._doAddCustomFeature(fnGetCustom(ent)));
-			// Its choices (e.g. of an ability to increase) are made straight away; those of several, one by one from their rows
+			// Prompt for choices if a single feat was added
 			if (ids.length === 1 && CharSheetFeatureChoices.hasChoices(this._ui, ids[0])) CharSheetFeatureChoices.show(this._ui, ids[0]);
 		};
 
@@ -1786,7 +1754,7 @@ export class CharSheetUi {
 
 	// region Notes
 
-	/** A plain text editor, as in the DM Screen's Note Box: CTRL-Q on an inline roll or a tag rolls or shows it. */
+	/** As per the DM Screen's Note Box; CTRL-Q on an inline roll or tag rolls/displays it. */
 	_render_tabNotes () {
 		const ipt = this._getIptText({
 			prop: "notes",
@@ -1799,7 +1767,7 @@ export class CharSheetUi {
 			if (!(EventUtil.isCtrlMetaKey(evt) && EventUtil.getKeyIgnoreCapsLock(evt) === "q")) return;
 			evt.preventDefault();
 
-			// An inline roll, e.g. [[1d20+2]], rolled as the character
+			// Inline roll, e.g. [[1d20+2]]
 			const pos = ipt.selectionStart;
 			const ixStart = ipt.value.lastIndexOf("[[", pos);
 			const ixEnd = ipt.value.indexOf("]]", Math.max(ixStart, pos - 1));
@@ -1810,7 +1778,7 @@ export class CharSheetUi {
 				return;
 			}
 
-			// A content tag, e.g. {@spell fireball}, as in the DM Screen
+			// Content tag, e.g. {@spell fireball}
 			await NoteBox.prototype._pDoHandleCtrlQ.call({_iptText: ipt});
 		});
 
@@ -1822,9 +1790,9 @@ export class CharSheetUi {
 
 	// endregion
 
-	// region Biography (the background itself is linked in the header, and its features listed with the others)
+	// region Biography
 
-	_render_tabBackground (s) {
+	_render_tabBackground () {
 		const physical = [
 			["age", "Age"],
 			["height", "Height"],
@@ -1905,10 +1873,10 @@ export class CharSheetUi {
 						if (!poolCur?.remaining) return;
 						const roll = RollerUtil.randomise(pool.faces);
 						const conMod = sCur.abilities.con.mod;
-						// (The 2024 rules give at least 1 hit point per die)
+						// 2024 regains a minimum of 1 hit point per die
 						const healed = Math.max(this._isRules2024() ? 1 : 0, roll + conMod);
 						const nxtCurrent = Math.min(sCur.hp.max, sCur.hp.current + healed);
-						// Regaining hit points at 0 resets death saving throws, as when healed
+						// Regaining hit points resets death saving throws
 						const isRevived = sCur.hp.current === 0 && nxtCurrent > 0;
 						this._ui.proxyAssignSimple("state", {
 							hitDiceSpent: {...(this._state.hitDiceSpent || {}), [pool.faces]: poolCur.spent + 1},
@@ -1933,12 +1901,11 @@ export class CharSheetUi {
 		const cbPact = sStart.slots.pact?.count ? veT`<input type="checkbox" class="ve-mr-2">` : null;
 		if (cbPact) cbPact.checked = true;
 
-		// Concentration may last through a rest (e.g. on Hex), unless the spell is over by then
+		// Concentration may last through a rest, e.g. for Hex
 		const {concentration} = sStart.play;
 		const cbConcentration = concentration ? veT`<input type="checkbox" class="ve-mr-2">` : null;
 		if (cbConcentration) cbConcentration.checked = this._isSpellLongerThanShortRest(concentration);
 
-		// Uses regained, e.g. Channel Divinity, or one of a 2024 Barbarian's Rages
 		const ptRegained = this.constructor._getRegainedText({s: sStart, isLong: false});
 
 		const btnFinish = veT`<button class="ve-btn ve-btn-primary">Finish Short Rest</button>`
@@ -1965,7 +1932,7 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	/** Whether a spell lasts longer than an hour, by itself or with a higher-level slot (as e.g. Hex does). */
+	/** Includes spells which last longer with a higher-level slot, e.g. Hex. */
 	_isSpellLongerThanShortRest ({uid, level}) {
 		const sp = this._ui.getSpellByUid(uid);
 		if (!sp) return false;
@@ -1973,7 +1940,7 @@ export class CharSheetUi {
 		return isLong || (level > sp.level && /\bconcentration\b[^.]*\bup to \d+ hours\b|\bduration\b[^.]*\bhours\b/i.test(CharBuilderUtil.getEntriesText(sp.entriesHigherLevel)));
 	}
 
-	/** (Effects such as Rage last no longer than a rest; others do, e.g. Mage Armor.) */
+	/** Keep only long-lasting effects, e.g. Mage Armor. */
 	_getPatchEffectsAfterShortRest ({isConcentrating}) {
 		const {effectsActive, concentration} = this._state;
 		const out = {effectsActive: CharBuilderEffects.getActiveAfterShortRest(effectsActive)};
@@ -1984,7 +1951,7 @@ export class CharSheetUi {
 		return out;
 	}
 
-	/** What a rest restores, e.g. "Channel Divinity (1), Breath Weapon". */
+	/** E.g. "Channel Divinity (1), Breath Weapon" */
 	static _getRegainedText ({s, isLong}) {
 		const {RECHARGE_SHORT, RECHARGE_SHORT_ONE, RECHARGE_DAWN, RECHARGE_RESTS, RECHARGE_NONE} = CharBuilderResources;
 		const parts = s.resources
@@ -2004,14 +1971,13 @@ export class CharSheetUi {
 		return parts.join(", ");
 	}
 
-	/** Whether the character's classes are all from the 2024 rules. */
 	_isRules2024 () {
 		const metas = this._ui.getClassMetas();
 		return !!metas.length && metas.every(({cls}) => cls.edition === "one");
 	}
 
 	async _pDoLongRest () {
-		// The 2024 rules restore all hit dice; the 2014 rules, half
+		// 2024 regains all hit dice; 2014, half
 		const isAllHitDice = this._isRules2024();
 
 		const sStart = this._ui.summary.getSummary();
@@ -2028,7 +1994,7 @@ export class CharSheetUi {
 
 		const s = this._ui.summary.getSummary();
 
-		// Regain all spent hit dice, or up to half of the character's total (minimum one), largest dice first
+		// Regain largest dice first
 		const totalDice = s.hp.hitDicePools.map(it => it.total).sum();
 		let toRegain = isAllHitDice ? totalDice : Math.max(1, Math.floor(totalDice / 2));
 		const hitDiceSpent = {};

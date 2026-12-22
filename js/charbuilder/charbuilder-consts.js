@@ -18,14 +18,13 @@ export const CHARBUILDER_STEPS = [
 	{id: CHARBUILDER_STEP_OVERVIEW, name: "Overview", icon: "fa-scroll"},
 ];
 
-/** Step IDs used in old links, mapped to their current IDs. */
+/** Legacy step IDs, for old links. */
 export const CHARBUILDER_STEP_ALIASES = {
 	sheet: CHARBUILDER_STEP_OVERVIEW,
-	// Proficiency and expertise choices are now made in the step of the class, species, background, or feat granting them
 	proficiencies: CHARBUILDER_STEP_CLASS,
 };
 
-/** Steps which, for a character opened in the builder, are only shown with "Force Edit" on. */
+/** Steps which are only shown for existing characters if "Force Edit" is enabled. */
 export const CHARBUILDER_STEPS_FORCE_EDIT_ONLY = [CHARBUILDER_STEP_SPECIES, CHARBUILDER_STEP_BACKGROUND, CHARBUILDER_STEP_EQUIPMENT];
 
 export const CHARBUILDER_STATUS_COMPLETE = "complete";

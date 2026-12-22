@@ -1,17 +1,8 @@
-/**
- * Undo/redo for a character, by snapshots of its saved state.
- *
- * Changes are recorded once they settle (so e.g. typing a name is one step), and UI-only state (such as the active
- * builder step) is neither recorded nor restored.
- */
+/** Undo/redo, by snapshotting saved state. UI-only state (e.g. the active step) is neither recorded nor restored. */
 export class CharBuilderHistory {
 	static _LIMIT = 200;
 	static _DEBOUNCE_MS = 500;
 
-	/**
-	 * @param fnGetState Returns the character's current saveable state.
-	 * @param fnSetState Applies a saveable state.
-	 */
 	constructor ({fnGetState, fnSetState}) {
 		this._fnGetState = fnGetState;
 		this._fnSetState = fnSetState;
@@ -23,7 +14,6 @@ export class CharBuilderHistory {
 
 		this._recordDebounced = MiscUtil.debounce(() => this.doRecord(), this.constructor._DEBOUNCE_MS);
 
-		/** Undo/redo buttons, e.g. in the builder's toolbar and on the sheet. */
 		this._btnMetas = [];
 	}
 
@@ -38,7 +28,6 @@ export class CharBuilderHistory {
 
 	_getCurrentSerialized () { return JSON.stringify(this.constructor._getComparable(this._fnGetState())); }
 
-	/** Forget all history, e.g. when a different character is loaded. */
 	reset () {
 		this._stackUndo = [];
 		this._stackRedo = [];
@@ -46,7 +35,7 @@ export class CharBuilderHistory {
 		this._doUpdateButtons();
 	}
 
-	/** Call on every change; the change is recorded once changes settle. */
+	/** Run on every change; a snapshot is recorded once changes settle. */
 	onChange () {
 		if (this._isApplying) return;
 		this._recordDebounced();
@@ -88,7 +77,7 @@ export class CharBuilderHistory {
 	}
 
 	_doApply (serialized) {
-		// Keep UI-only state as it is now
+		// Preserve current UI-only state
 		const state = JSON.parse(serialized);
 		const stateNow = this._fnGetState();
 		if (state.builder?.state && stateNow.builder?.state) {
@@ -102,7 +91,7 @@ export class CharBuilderHistory {
 		} finally {
 			this._isApplying = false;
 		}
-		// Loading may normalize the state slightly; compare future changes against what was actually loaded
+		// Loading may normalize the state; compare future changes against what was actually loaded
 		this._cur = this._getCurrentSerialized();
 		this._doUpdateButtons();
 	}
@@ -128,7 +117,7 @@ export class CharBuilderHistory {
 	}
 
 	_doUpdateButtons () {
-		// Forget buttons which were shown, but have since been removed (e.g. by re-rendering the sheet)
+		// Remove buttons which have since been detached, e.g. by re-rendering the sheet
 		this._btnMetas = this._btnMetas.filter(meta => {
 			if (!meta.btnUndo.isConnected) return !meta.isSeen;
 			meta.isSeen = true;
@@ -137,10 +126,7 @@ export class CharBuilderHistory {
 		this._btnMetas.forEach(meta => this._doUpdateButtonPair(meta));
 	}
 
-	/**
-	 * Handle Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z, except while typing (where the browser's own text undo applies).
-	 * @param [fnIsActive] Whether the shortcuts should currently apply.
-	 */
+	/** @param [fnIsActive] If the shortcuts should currently apply. */
 	bindKeyboardShortcuts ({fnIsActive = null} = {}) {
 		document.addEventListener("keydown", evt => {
 			if (!(evt.ctrlKey || evt.metaKey) || evt.altKey) return;

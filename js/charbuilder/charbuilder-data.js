@@ -2,14 +2,10 @@ import {VetoolsConfig} from "../utils-config/utils-config-config.js";
 import {UtilsEntityBackground} from "../utils/utils-entity-background.js";
 import {UtilsEntityRace} from "../utils/utils-entity-race.js";
 
-/**
- * Loads the site, prerelease, and homebrew data used by the Character Builder and Character Sheet pages.
- */
 export class CharBuilderData {
 	/** @return {Promise<{races, backgrounds, feats, classes, spells, items, languages, optionalfeatures}>} */
 	static async pLoadAll () {
-		// The site's own data needs no prerelease or homebrew content, so start loading it straight away. The loads
-		//  below then pick it up from the loader's cache.
+		// Start loading site data early, as it does not depend on prerelease/homebrew
 		this._pPreloadSite();
 
 		await Promise.all([
@@ -38,7 +34,7 @@ export class CharBuilderData {
 				.map(page => DataLoader.pCacheAndGetAllSite(page)),
 			DataUtil.class.loadJSON(),
 		])
-			// Any error is met again, and reported, by the full load
+			// Errors are handled by the main load
 			.catch(() => {});
 	}
 

@@ -91,7 +91,7 @@ export class PageGeneratorRedirectBase extends PageGeneratorBase {
 
 	_redirectHref;
 	_redirectMessage;
-	/** If the URL hash should be carried over to the redirect target, e.g. to preserve links to page state. */
+	/** If the URL hash should be maintained on redirect. */
 	_redirectIsPreserveHash = false;
 
 	_getData () {

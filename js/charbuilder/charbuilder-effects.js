@@ -3,11 +3,8 @@ import {CharBuilderResources} from "./charbuilder-resources.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 
 /**
- * Effects which can be switched on, and what they change: features (e.g. Rage), spells cast on the character (e.g.
- * Bless), situations (e.g. half cover), and magic items (e.g. Boots of Speed).
- *
- * Those which are on are kept in the builder's `effectsActive` state (effect ID → `true`, or e.g. `{level: 3}` for a
- * spell cast with a higher-level slot).
+ * Toggleable effects from features (e.g. Rage), spells (e.g. Bless), situations (e.g. half cover), and items.
+ * Active effects are stored in the `effectsActive` state, as `{[id]: true}` or `{[id]: {level: 3}}`.
  */
 export class CharBuilderEffects {
 	static KIND_FEATURE = "feature";
@@ -28,7 +25,7 @@ export class CharBuilderEffects {
 
 	// region Features
 
-	/** Each gets the character (see `_getContext`), and gives what it does, or `null` if it doesn't apply. */
+	/** `fnGet` returns the changes made by the effect, or `null` if the character does not have it. */
 	static _FEATURES = [
 		{
 			id: "rage",
@@ -39,7 +36,7 @@ export class CharBuilderEffects {
 				if (!meta) return null;
 				const damage = CharBuilderResources.getClassTableValue(meta.cls, /^Rage Damage$/i, meta.level) || 2;
 				const isOne = meta.cls.edition === "one";
-				// (A Totem Warrior's choices)
+				// Totem Warrior options
 				const isBear = ctx.features.some(f => f.name === "Bear" && /\bresistance to all damage except psychic\b/i.test(CharBuilderUtil.getEntriesText(f.entity.entries)));
 				const isElk = ctx.features.some(f => f.name === "Elk" && /\bwalking speed increases by 15 feet\b/i.test(CharBuilderUtil.getEntriesText(f.entity.entries)));
 				return {
@@ -67,7 +64,7 @@ export class CharBuilderEffects {
 				const meta = ctx.metas.find(({cls, sc}) => cls.name === "Wizard" && /^bladesing/i.test(sc?.name || ""));
 				if (!meta) return null;
 				const acBonus = Math.max(1, ctx.mods.int || 0);
-				// (The 2014 version allows light armor)
+				// 2014 allows light armor
 				const isOne = meta.sc.edition === "one";
 				const isArmorBlocking = ctx.armorTypes.some(it => isOne || it !== Parser.ITM_TYP_ABV__LIGHT_ARMOR);
 				return {
@@ -120,7 +117,11 @@ export class CharBuilderEffects {
 			fnGet: () => ({
 				speeds: {fly: "walk"},
 				resist: ["necrotic", "psychic", "radiant"],
-				notes: ["Flying speed equal to your speed, and you can hover", "Resistance to necrotic, psychic, and radiant damage", "Reaction: expend a use of Rage to keep a creature within 30 feet from dropping to 0 hit points"],
+				notes: [
+					"Flying speed equal to your speed, and you can hover",
+					"Resistance to necrotic, psychic, and radiant damage",
+					"Reaction: expend a use of Rage to keep a creature within 30 feet from dropping to 0 hit points",
+				],
 			}),
 		},
 		{
@@ -175,7 +176,11 @@ export class CharBuilderEffects {
 				return {
 					tempHp: {bonus: tempHp},
 					weaponDice: [{dice: "1d6", type: "necrotic", isMelee: true}],
-					notes: [`${tempHp} temporary hit points; ends once you lose them all`, "+1d6 necrotic damage with melee weapon attacks", "Roll the damage of your Halo of Spores twice, and add them"],
+					notes: [
+						`${tempHp} temporary hit points; ends once you lose them all`,
+						"+1d6 necrotic damage with melee weapon attacks",
+						"Roll the damage of your Halo of Spores twice, and add them",
+					],
 				};
 			},
 		},
@@ -234,7 +239,15 @@ export class CharBuilderEffects {
 			rx: /^empty body$/i,
 			resourceName: /^ki points$/i,
 			cost: 4,
-			fnGet: () => ({rolls: [this._adv("attack")], resist: this._getResistAllExcept("force"), notes: ["Invisible: advantage on attack rolls; attack rolls against you have disadvantage", "Resistance to all damage except force", "Costs 4 ki points; lasts 1 minute"]}),
+			fnGet: () => ({
+				rolls: [this._adv("attack")],
+				resist: this._getResistAllExcept("force"),
+				notes: [
+					"Invisible: advantage on attack rolls; attack rolls against you have disadvantage",
+					"Resistance to all damage except force",
+					"Costs 4 ki points; lasts 1 minute",
+				],
+			}),
 		},
 		{
 			id: "astralArms",
@@ -246,7 +259,11 @@ export class CharBuilderEffects {
 				unarmedAbility: "wis",
 				unarmedDamageType: "force",
 				unarmedReach: 10,
-				notes: ["Use Wisdom for the attack and damage rolls of unarmed strikes, and for Strength checks and saving throws", "Unarmed strikes reach 5 feet farther, and deal force damage", "Costs 1 ki point; lasts 10 minutes"],
+				notes: [
+					"Use Wisdom for the attack and damage rolls of unarmed strikes, and for Strength checks and saving throws",
+					"Unarmed strikes reach 5 feet farther, and deal force damage",
+					"Costs 1 ki point; lasts 10 minutes",
+				],
 			}),
 		},
 		{
@@ -274,13 +291,29 @@ export class CharBuilderEffects {
 			id: "celestialRevelation",
 			name: "Celestial Revelation",
 			rx: /^celestial revelation$/i,
-			fnGet: ctx => ({notes: [`Once per turn, +${ctx.pb} radiant or necrotic damage with an attack or spell`, "And what the form you choose gives, e.g. a flying speed (Heavenly Wings)", "Lasts 1 minute"]}),
+			fnGet: ctx => ({
+				notes: [
+					`Once per turn, +${ctx.pb} radiant or necrotic damage with an attack or spell`,
+					"And what the form you choose gives, e.g. a flying speed (Heavenly Wings)",
+					"Lasts 1 minute",
+				],
+			}),
 		},
 		{
 			id: "largeForm",
 			name: "Large Form",
 			rx: /^large form$/i,
-			fnGet: () => ({rolls: [this._adv("check:str")], speedBonus: 10, size: "L", notes: ["You become Large, if there is room", "Advantage on Strength checks", "+10 ft. speed", "Lasts 10 minutes"]}),
+			fnGet: () => ({
+				rolls: [this._adv("check:str")],
+				speedBonus: 10,
+				size: "L",
+				notes: [
+					"You become Large, if there is room",
+					"Advantage on Strength checks",
+					"+10 ft. speed",
+					"Lasts 10 minutes",
+				],
+			}),
 		},
 		{
 			id: "shifting",
@@ -315,57 +348,327 @@ export class CharBuilderEffects {
 
 	// region Spells and situations
 
-	/**
-	 * Spells which change the character they are cast on. `isLong` is for those which outlast a Short Rest; `isCaster` for
-	 * those which help their caster, though their range isn't "self".
-	 */
+	/** `isLong` spells persist through a Short Rest; `isCaster` spells benefit their caster, despite not being range "self". */
 	static _SPELLS = [
-		{name: "Aid", isLong: true, fnGet: ({level}) => ({hpMaxBonus: 5 * Math.max(1, (level || 2) - 1), notes: [`+${5 * Math.max(1, (level || 2) - 1)} to your hit point maximum and current hit points`]})},
-		{name: "Armor of Agathys", fnGet: ({level}) => ({tempHp: {bonus: 5 * (level || 1)}, notes: [`${5 * (level || 1)} temporary hit points; while you have them, a creature which hits you in melee takes ${5 * (level || 1)} cold damage`]})},
-		{name: "Bane", fnGet: () => ({isPenalty: true, rolls: [this._dice("-1d4", "attack", "save")], notes: ["\u22121d4 to attack rolls and saving throws"]})},
-		{name: "Barkskin", fnGet: ({isRules2024}) => ({acMin: isRules2024 ? 17 : 16, notes: [`Your AC is at least ${isRules2024 ? 17 : 16}`]})},
-		{name: "Beacon of Hope", fnGet: () => ({rolls: [this._adv("save:wis", "save:death")], notes: ["Advantage on Wisdom saving throws and death saving throws", "Healing restores the most hit points possible"]})},
-		{name: "Bless", fnGet: () => ({rolls: [this._dice("+1d4", "attack", "save")], notes: ["+1d4 to attack rolls and saving throws"]})},
-		{name: "Blur", fnGet: () => ({notes: ["Attack rolls against you have disadvantage"]})},
-		{name: "Crusader's Mantle", fnGet: () => ({weaponDice: [{dice: "1d4", type: "radiant"}], notes: ["+1d4 radiant damage with weapon attacks"]})},
-		{name: "Divine Favor", fnGet: () => ({weaponDice: [{dice: "1d4", type: "radiant", isWeaponOnly: true}], notes: ["+1d4 radiant damage with weapon attacks"]})},
-		{name: "Enlarge", spellName: "Enlarge/Reduce", fnGet: () => ({rolls: [this._adv("check:str", "save:str")], weaponDice: [{dice: "1d4"}], notes: ["Advantage on Strength checks and saving throws", "+1d4 damage with weapon attacks", "Your size increases by one"]})},
-		{name: "Reduce", spellName: "Enlarge/Reduce", fnGet: () => ({isPenalty: true, rolls: [this._dis("check:str", "save:str")], notes: ["Disadvantage on Strength checks and saving throws", "\u22121d4 damage with weapon attacks", "Your size decreases by one"]})},
-		{name: "Fly", fnGet: () => ({speeds: {fly: 60}, notes: ["Flying speed of 60 feet"]})},
-		{name: "Foresight", isLong: true, fnGet: () => ({rolls: [this._adv("d20")], notes: ["Advantage on attack rolls, ability checks, and saving throws", "Attack rolls against you have disadvantage"]})},
-		{name: "Freedom of Movement", fnGet: ({isRules2024}) => ({speeds: isRules2024 ? {swim: "walk"} : null, notes: ["Difficult terrain doesn't slow you", "Magic can't reduce your speed, or make you paralyzed or restrained"]})},
-		{name: "Greater Invisibility", fnGet: ({isRules2024}) => ({rolls: [this._adv("attack"), ...(isRules2024 ? [this._adv("initiative")] : [])], notes: ["Invisible: advantage on attack rolls; attack rolls against you have disadvantage"]})},
-		{name: "Guidance", fnGet: ({isRules2024}) => ({rolls: [this._dice("+1d4", "check")], notes: [isRules2024 ? "+1d4 to ability checks with the skill you chose" : "+1d4 to one ability check, which ends the spell"]})},
-		{name: "Haste", fnGet: () => ({acBonus: 2, speedMult: 2, rolls: [this._adv("save:dex")], notes: ["+2 to AC", "Doubled speed", "Advantage on Dexterity saving throws", "One more action, for one attack, Dash, Disengage, Hide, or to use an object"]})},
-		{name: "Heroism", fnGet: () => ({conditionImmune: ["frightened"], notes: ["Immune to being frightened", "Temporary hit points at the start of each of your turns (the caster's spellcasting modifier)"]})},
-		{name: "Hex", isCaster: true, fnGet: () => ({weaponDice: [{dice: "1d6", type: "necrotic", note: "against the target"}], notes: ["+1d6 necrotic damage to the target when you hit it with an attack roll"]})},
-		{name: "Holy Weapon", fnGet: () => ({weaponDice: [{dice: "2d8", type: "radiant", isWeaponOnly: true}], notes: ["+2d8 radiant damage with the weapon"]})},
-		{name: "Hunter's Mark", isCaster: true, fnGet: ({isRules2024}) => ({weaponDice: [{dice: "1d6", type: isRules2024 ? "force" : null, note: "against the target"}], notes: [`+1d6 ${isRules2024 ? "force " : ""}damage to the target when you hit it`]})},
-		{name: "Longstrider", fnGet: () => ({speedBonus: 10, notes: ["+10 ft. speed"]})},
-		{name: "Mage Armor", isLong: true, isCaster: true, fnGet: ({armorTypes}) => ({acBase: 13, blockedBy: armorTypes.length ? "armor" : null, notes: ["Your base AC is 13 + your Dexterity modifier while you wear no armor"]})},
-		{name: "Magic Weapon", fnGet: ({level, isRules2024}) => { const bonus = (level || 2) >= 6 ? 3 : (level || 2) >= (isRules2024 ? 3 : 4) ? 2 : 1; return {weaponToHit: bonus, weaponDamage: bonus, notes: [`+${bonus} to attack and damage rolls with the weapon`]}; }},
-		{name: "Protection from Evil and Good", fnGet: () => ({notes: ["Aberrations, celestials, elementals, fey, fiends, and undead have disadvantage on attack rolls against you, and can't charm, frighten, or possess you"]})},
-		{name: "Shield", fnGet: () => ({acBonus: 5, notes: ["+5 to AC until the start of your next turn", "No damage from magic missile"]})},
-		{name: "Shield of Faith", fnGet: () => ({acBonus: 2, notes: ["+2 to AC"]})},
-		{name: "Shillelagh", isCaster: true, fnGet: ({level, isRules2024, totalLevel, spellAbility}) => { const faces = isRules2024 && totalLevel >= 17 ? null : isRules2024 && totalLevel >= 11 ? 12 : isRules2024 && totalLevel >= 5 ? 10 : 8; const dice = faces ? `1d${faces}` : "2d6"; return {shillelagh: {dice, ability: spellAbility}, notes: [`A club or quarterstaff you hold deals ${dice} damage, and uses your spellcasting ability`]}; }},
-		{name: "Slow", fnGet: () => ({isPenalty: true, acBonus: -2, speedMult: 0.5, rolls: [this._bonus(-2, "save:dex")], notes: ["\u22122 to AC and Dexterity saving throws", "Halved speed", "No reactions; an action or a bonus action, not both"]})},
-		{name: "Spider Climb", fnGet: () => ({speeds: {climb: "walk"}, notes: ["Climbing speed equal to your walking speed, even along ceilings"]})},
-		{name: "Stoneskin", fnGet: () => ({resist: this._DAMAGE_PHYSICAL, notes: ["Resistance to bludgeoning, piercing, and slashing damage"]})},
-		{name: "Warding Bond", fnGet: () => ({acBonus: 1, resist: Parser.DMG_TYPES, rolls: [this._bonus(1, "save")], notes: ["+1 to AC and saving throws", "Resistance to all damage", "The caster takes the same damage as you"]})},
+		{
+			name: "Aid",
+			isLong: true,
+			fnGet: ({level}) => ({
+				hpMaxBonus: 5 * Math.max(1, (level || 2) - 1),
+				notes: [`+${5 * Math.max(1, (level || 2) - 1)} to your hit point maximum and current hit points`],
+			}),
+		},
+		{
+			name: "Armor of Agathys",
+			fnGet: ({level}) => ({
+				tempHp: {bonus: 5 * (level || 1)},
+				notes: [`${5 * (level || 1)} temporary hit points; while you have them, a creature which hits you in melee takes ${5 * (level || 1)} cold damage`],
+			}),
+		},
+		{
+			name: "Bane",
+			fnGet: () => ({
+				isPenalty: true,
+				rolls: [this._dice("-1d4", "attack", "save")],
+				notes: ["\u22121d4 to attack rolls and saving throws"],
+			}),
+		},
+		{
+			name: "Barkskin",
+			fnGet: ({isRules2024}) => ({
+				acMin: isRules2024 ? 17 : 16,
+				notes: [`Your AC is at least ${isRules2024 ? 17 : 16}`],
+			}),
+		},
+		{
+			name: "Beacon of Hope",
+			fnGet: () => ({
+				rolls: [this._adv("save:wis", "save:death")],
+				notes: [
+					"Advantage on Wisdom saving throws and death saving throws",
+					"Healing restores the most hit points possible",
+				],
+			}),
+		},
+		{
+			name: "Bless",
+			fnGet: () => ({
+				rolls: [this._dice("+1d4", "attack", "save")],
+				notes: ["+1d4 to attack rolls and saving throws"],
+			}),
+		},
+		{
+			name: "Blur",
+			fnGet: () => ({
+				notes: ["Attack rolls against you have disadvantage"],
+			}),
+		},
+		{
+			name: "Crusader's Mantle",
+			fnGet: () => ({
+				weaponDice: [{dice: "1d4", type: "radiant"}],
+				notes: ["+1d4 radiant damage with weapon attacks"],
+			}),
+		},
+		{
+			name: "Divine Favor",
+			fnGet: () => ({
+				weaponDice: [{dice: "1d4", type: "radiant", isWeaponOnly: true}],
+				notes: ["+1d4 radiant damage with weapon attacks"],
+			}),
+		},
+		{
+			name: "Enlarge",
+			spellName: "Enlarge/Reduce",
+			fnGet: () => ({
+				rolls: [this._adv("check:str", "save:str")],
+				weaponDice: [{dice: "1d4"}],
+				notes: [
+					"Advantage on Strength checks and saving throws",
+					"+1d4 damage with weapon attacks",
+					"Your size increases by one",
+				],
+			}),
+		},
+		{
+			name: "Reduce",
+			spellName: "Enlarge/Reduce",
+			fnGet: () => ({
+				isPenalty: true,
+				rolls: [this._dis("check:str", "save:str")],
+				notes: [
+					"Disadvantage on Strength checks and saving throws",
+					"\u22121d4 damage with weapon attacks",
+					"Your size decreases by one",
+				],
+			}),
+		},
+		{
+			name: "Fly",
+			fnGet: () => ({
+				speeds: {fly: 60},
+				notes: ["Flying speed of 60 feet"],
+			}),
+		},
+		{
+			name: "Foresight",
+			isLong: true,
+			fnGet: () => ({
+				rolls: [this._adv("d20")],
+				notes: [
+					"Advantage on attack rolls, ability checks, and saving throws",
+					"Attack rolls against you have disadvantage",
+				],
+			}),
+		},
+		{
+			name: "Freedom of Movement",
+			fnGet: ({isRules2024}) => ({
+				speeds: isRules2024 ? {swim: "walk"} : null,
+				notes: [
+					"Difficult terrain doesn't slow you",
+					"Magic can't reduce your speed, or make you paralyzed or restrained",
+				],
+			}),
+		},
+		{
+			name: "Greater Invisibility",
+			fnGet: ({isRules2024}) => ({
+				rolls: [this._adv("attack"), ...(isRules2024 ? [this._adv("initiative")] : [])],
+				notes: ["Invisible: advantage on attack rolls; attack rolls against you have disadvantage"],
+			}),
+		},
+		{
+			name: "Guidance",
+			fnGet: ({isRules2024}) => ({
+				rolls: [this._dice("+1d4", "check")],
+				notes: [isRules2024 ? "+1d4 to ability checks with the skill you chose" : "+1d4 to one ability check, which ends the spell"],
+			}),
+		},
+		{
+			name: "Haste",
+			fnGet: () => ({
+				acBonus: 2,
+				speedMult: 2,
+				rolls: [this._adv("save:dex")],
+				notes: [
+					"+2 to AC",
+					"Doubled speed",
+					"Advantage on Dexterity saving throws",
+					"One more action, for one attack, Dash, Disengage, Hide, or to use an object",
+				],
+			}),
+		},
+		{
+			name: "Heroism",
+			fnGet: () => ({
+				conditionImmune: ["frightened"],
+				notes: [
+					"Immune to being frightened",
+					"Temporary hit points at the start of each of your turns (the caster's spellcasting modifier)",
+				],
+			}),
+		},
+		{
+			name: "Hex",
+			isCaster: true,
+			fnGet: () => ({
+				weaponDice: [{dice: "1d6", type: "necrotic", note: "against the target"}],
+				notes: ["+1d6 necrotic damage to the target when you hit it with an attack roll"],
+			}),
+		},
+		{
+			name: "Holy Weapon",
+			fnGet: () => ({
+				weaponDice: [{dice: "2d8", type: "radiant", isWeaponOnly: true}],
+				notes: ["+2d8 radiant damage with the weapon"],
+			}),
+		},
+		{
+			name: "Hunter's Mark",
+			isCaster: true,
+			fnGet: ({isRules2024}) => ({
+				weaponDice: [{dice: "1d6", type: isRules2024 ? "force" : null, note: "against the target"}],
+				notes: [`+1d6 ${isRules2024 ? "force " : ""}damage to the target when you hit it`],
+			}),
+		},
+		{
+			name: "Longstrider",
+			fnGet: () => ({
+				speedBonus: 10,
+				notes: ["+10 ft. speed"],
+			}),
+		},
+		{
+			name: "Mage Armor",
+			isLong: true,
+			isCaster: true,
+			fnGet: ({armorTypes}) => ({
+				acBase: 13,
+				blockedBy: armorTypes.length ? "armor" : null,
+				notes: ["Your base AC is 13 + your Dexterity modifier while you wear no armor"],
+			}),
+		},
+		{
+			name: "Magic Weapon",
+			fnGet: ({level, isRules2024}) => {
+				const bonus = (level || 2) >= 6 ? 3 : (level || 2) >= (isRules2024 ? 3 : 4) ? 2 : 1;
+				return {
+					weaponToHit: bonus,
+					weaponDamage: bonus,
+					notes: [`+${bonus} to attack and damage rolls with the weapon`],
+				};
+			},
+		},
+		{
+			name: "Protection from Evil and Good",
+			fnGet: () => ({
+				notes: ["Aberrations, celestials, elementals, fey, fiends, and undead have disadvantage on attack rolls against you, and can't charm, frighten, or possess you"],
+			}),
+		},
+		{
+			name: "Shield",
+			fnGet: () => ({
+				acBonus: 5,
+				notes: ["+5 to AC until the start of your next turn", "No damage from magic missile"],
+			}),
+		},
+		{
+			name: "Shield of Faith",
+			fnGet: () => ({
+				acBonus: 2,
+				notes: ["+2 to AC"],
+			}),
+		},
+		{
+			name: "Shillelagh",
+			isCaster: true,
+			fnGet: ({level, isRules2024, totalLevel, spellAbility}) => {
+				const faces = isRules2024 && totalLevel >= 17 ? null : isRules2024 && totalLevel >= 11 ? 12 : isRules2024 && totalLevel >= 5 ? 10 : 8;
+				const dice = faces ? `1d${faces}` : "2d6";
+				return {
+					shillelagh: {dice, ability: spellAbility},
+					notes: [`A club or quarterstaff you hold deals ${dice} damage, and uses your spellcasting ability`],
+				};
+			},
+		},
+		{
+			name: "Slow",
+			fnGet: () => ({
+				isPenalty: true,
+				acBonus: -2,
+				speedMult: 0.5,
+				rolls: [this._bonus(-2, "save:dex")],
+				notes: [
+					"\u22122 to AC and Dexterity saving throws",
+					"Halved speed",
+					"No reactions; an action or a bonus action, not both",
+				],
+			}),
+		},
+		{
+			name: "Spider Climb",
+			fnGet: () => ({
+				speeds: {climb: "walk"},
+				notes: ["Climbing speed equal to your walking speed, even along ceilings"],
+			}),
+		},
+		{
+			name: "Stoneskin",
+			fnGet: () => ({
+				resist: this._DAMAGE_PHYSICAL,
+				notes: ["Resistance to bludgeoning, piercing, and slashing damage"],
+			}),
+		},
+		{
+			name: "Warding Bond",
+			fnGet: () => ({
+				acBonus: 1,
+				resist: Parser.DMG_TYPES,
+				rolls: [this._bonus(1, "save")],
+				notes: [
+					"+1 to AC and saving throws",
+					"Resistance to all damage",
+					"The caster takes the same damage as you",
+				],
+			}),
+		},
 	];
 
 	static _SITUATIONS = [
-		{name: "Dodging", fnGet: () => ({rolls: [this._adv("save:dex")], notes: ["Attack rolls against you have disadvantage", "Advantage on Dexterity saving throws"]})},
-		{name: "Half Cover", fnGet: () => ({acBonus: 2, rolls: [this._bonus(2, "save:dex")], notes: ["+2 to AC and Dexterity saving throws"]})},
-		{name: "Three-Quarters Cover", fnGet: () => ({acBonus: 5, rolls: [this._bonus(5, "save:dex")], notes: ["+5 to AC and Dexterity saving throws"]})},
+		{
+			name: "Dodging",
+			fnGet: () => ({
+				rolls: [this._adv("save:dex")],
+				notes: [
+					"Attack rolls against you have disadvantage",
+					"Advantage on Dexterity saving throws",
+				],
+			}),
+		},
+		{
+			name: "Half Cover",
+			fnGet: () => ({
+				acBonus: 2,
+				rolls: [this._bonus(2, "save:dex")],
+				notes: ["+2 to AC and Dexterity saving throws"],
+			}),
+		},
+		{
+			name: "Three-Quarters Cover",
+			fnGet: () => ({
+				acBonus: 5,
+				rolls: [this._bonus(5, "save:dex")],
+				notes: ["+5 to AC and Dexterity saving throws"],
+			}),
+		},
 	];
 
 	static _getGeneralId (kind, name) { return `${kind}__${name}`.toLowerCase(); }
 
 	/**
-	 * The IDs of the effects a spell has on its target, or none (e.g. "Enlarge/Reduce" has two).
 	 * @param sp
-	 * @param [isCasterOnly] Only those which its caster always has.
+	 * @param [isCasterOnly] Only get effects which always apply to the caster.
 	 */
 	static getIdsForSpell (sp, {isCasterOnly = false} = {}) {
 		return this._SPELLS
@@ -374,7 +677,6 @@ export class CharBuilderEffects {
 			.map(it => this._getGeneralId(this.KIND_SPELL, it.name));
 	}
 
-	/** Every spell and situation which can be switched on, for a menu. */
 	static getGeneralOptions () {
 		return [
 			...this._SPELLS.map(it => ({id: this._getGeneralId(this.KIND_SPELL, it.name), name: it.name, spellName: it.spellName || it.name, kind: this.KIND_SPELL})),
@@ -382,7 +684,6 @@ export class CharBuilderEffects {
 		];
 	}
 
-	/** The effects which are still on after a Short Rest, e.g. Mage Armor. */
 	static getActiveAfterShortRest (effectsActive) {
 		const idsLong = new Set(this._SPELLS.filter(it => it.isLong).map(it => this._getGeneralId(this.KIND_SPELL, it.name)));
 		return Object.fromEntries(Object.entries(effectsActive || {}).filter(([id]) => idsLong.has(id)));
@@ -411,21 +712,19 @@ export class CharBuilderEffects {
 	}
 
 	/**
-	 * The features and items which can be switched on, and any other effects which are.
 	 * @param opts
 	 * @param opts.metas Class metas.
-	 * @param opts.features The summary's features.
-	 * @param opts.race The species.
-	 * @param opts.mods Ability modifiers.
-	 * @param opts.pb Proficiency bonus.
-	 * @param opts.resources The summary's resources.
+	 * @param opts.features
+	 * @param opts.race
+	 * @param opts.mods
+	 * @param opts.pb
+	 * @param opts.resources
 	 * @param opts.itemsEquipped
-	 * @param opts.itemsActive Magic items which are worn (and attuned).
-	 * @param opts.effectsActive The `effectsActive` state.
+	 * @param opts.itemsActive Magic items which are equipped, and attuned if required.
+	 * @param opts.effectsActive
 	 * @param opts.isRules2024
-	 * @param opts.spellAbility The character's (first) spellcasting ability.
-	 * @return {Array<{id, name, kind, isActive, blockedBy: ?string, resourceKey: ?string, cost: number, notes: string[]}>} And what
-	 *  each does, e.g. `acBonus`, `rolls`. `blockedBy` is what stops it from doing anything, e.g. "heavy armor".
+	 * @param opts.spellAbility
+	 * @return {Array<{id, name, kind, isActive, blockedBy: ?string, resourceKey: ?string, cost: number, notes: string[]}>}
 	 */
 	static getEffects (opts) {
 		const {features, resources, itemsActive, effectsActive} = opts;
@@ -433,7 +732,7 @@ export class CharBuilderEffects {
 		const out = [];
 		const add = eff => out.push({isActive: !!effectsActive?.[eff.id], blockedBy: null, resourceKey: null, cost: 1, ...eff});
 
-		// (Which may be within another, e.g. Bladesong within Bladesinging)
+		// Include nested features, e.g. Bladesong in Bladesinging
 		const names = features.flatMap(f => CharBuilderResources.getFeatureEntries(f.entity, {name: f.name}).map(({name}) => name));
 		this._FEATURES.forEach(({id, name, rx, resourceName, cost, fnGet}) => {
 			if (!names.some(it => rx.test(it))) return;

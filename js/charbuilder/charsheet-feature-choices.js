@@ -3,7 +3,7 @@ import {CharBuilderGrantedSpellsUi} from "./charbuilder-granted-spells-ui.js";
 import {CharBuilderProfUi} from "./charbuilder-prof-ui.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 
-/** The choices of a feat added on the character sheet: an ability score increase, proficiencies, and spells. */
+/** Ability score increase, proficiency, and spell choices for feats added on the character sheet. */
 export class CharSheetFeatureChoices {
 	static _getMeta (ui, customId) {
 		const custom = (ui.state.featuresCustom || []).find(it => it.id === customId);
@@ -18,7 +18,6 @@ export class CharSheetFeatureChoices {
 		};
 	}
 
-	/** Whether a feat has anything to choose. */
 	static hasChoices (ui, customId) {
 		const meta = this._getMeta(ui, customId);
 		if (!meta) return false;
@@ -36,7 +35,6 @@ export class CharSheetFeatureChoices {
 		return resolved.isBlockChoice || !!resolved.abilityOptions || resolved.grants.some(grant => grant.choice);
 	}
 
-	/** Whether any of its choices is still to be made. */
 	static isIncomplete (ui, customId) {
 		const meta = this._getMeta(ui, customId);
 		if (!meta) return false;
@@ -65,7 +63,7 @@ export class CharSheetFeatureChoices {
 		const render = () => {
 			const {scrollTop} = wrp;
 			wrp.vee.empty();
-			// (The feat may have been removed since, e.g. with "Undo")
+			// The feat may have been removed, e.g. by undo
 			const metaCur = this._getMeta(ui, customId);
 			if (!metaCur) return doClose(false);
 			ui.withoutLocks(() => this._render({ui, customId, meta: metaCur, wrp, fnRerender: render}));
@@ -99,7 +97,7 @@ export class CharSheetFeatureChoices {
 
 	/* -------------------------------------------- */
 
-	/** E.g. "+1 Strength, +1 to one of Dexterity or Constitution". */
+	/** @return {string} E.g. "+1 Strength, +1 to one of Dexterity or Constitution" */
 	static _getSetText ({fixed, choices}) {
 		return [
 			...Object.entries(fixed).map(([ab, amount]) => `${UiUtil.intToBonus(amount)} ${Parser.attAbvToFull(ab)}`),
@@ -123,7 +121,7 @@ export class CharSheetFeatureChoices {
 		}
 
 		const sels = set.choices.map(({from, amount}, ix) => {
-			// (Two increases of a feat are to different abilities)
+			// Each increase must be to a different ability
 			const options = from.filter(ab => !picks.some((it, i) => i !== ix && it === ab));
 			const sel = veT`<select class="ve-form-control ve-input-xs ve-charsheet__sel-feat-ability"><option value="">(Choose)</option>${options.map(ab => `<option value="${ab}">${Parser.attAbvToFull(ab)}</option>`).join("")}</select>`;
 			sel.value = options.includes(picks[ix]) ? picks[ix] : "";

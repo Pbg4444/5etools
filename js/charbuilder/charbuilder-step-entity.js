@@ -1,4 +1,3 @@
-import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
 import {CharBuilderProfUi} from "./charbuilder-prof-ui.js";
 import {CHARBUILDER_STATUS_COMPLETE, CHARBUILDER_STATUS_INCOMPLETE} from "./charbuilder-consts.js";
@@ -10,12 +9,12 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 	_title;
 	_description;
 	_propIx;
-	/** The stat generator's saved form of `_propIx`. */
+	/** Prop used by the stat generator's save format, in place of `_propIx`. */
 	_propHash;
 	_page;
 	_propData;
 	_propModalFilter;
-	/** The proficiency group (see `CharBuilderSummary.PROF_GROUP_...`) whose choices are made in this step. */
+	/** @see CharBuilderSummary.PROF_GROUP_SPECIES */
 	_profGroup;
 
 	_wrpProfs = null;
@@ -31,7 +30,6 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 		return this._getEntities()[ix] || null;
 	}
 
-	/** Find the species/background saved in a stat generator state (e.g. the character as it was opened). */
 	_getEntityFromSaved (statgen) {
 		const hash = statgen?.[this._propHash];
 		if (hash) return this._getEntities().find(ent => UrlUtil.URL_TO_HASH_BUILDER[this._page](ent) === hash) || null;
@@ -41,21 +39,19 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 
 	/* -------------------------------------------- */
 
-	// region Versions (e.g. a 2024 elf's lineages, or a dragonborn's ancestries)
+	// region Versions
 
-	/** The versions of a species/background, if it is a base one. */
 	_getVersions (ent) {
 		if (!ent || ent._versionBase_name) return [];
 		return this._getEntities().filter(it => it._versionBase_name === ent.name && it._versionBase_source === ent.source);
 	}
 
-	/** The species/background a version is of, or else the given one. */
 	_getBase (ent) {
 		if (!ent?._versionBase_name) return ent;
 		return this._getEntities().find(it => it.name === ent._versionBase_name && it.source === ent._versionBase_source) || ent;
 	}
 
-	/** One of several versions has to be chosen; a single version is an optional variant (e.g. "Gifted Aetherborn"). */
+	/** If there is a single version, it is optional (e.g. "Gifted Aetherborn"). */
 	_isVersionNeeded (ent) { return this._getVersions(ent).length > 1; }
 
 	static _getVersionLabel (versions) {
@@ -115,21 +111,12 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 
 	onShow () { this._doRenderProfs(); }
 
-	/** Proficiency (and expertise) choices granted by the species/background, and by feats chosen for it. */
 	_doRenderProfs () {
 		if (!this._wrpProfs) return;
-		const wrpScroll = CharBuilderUtil.getScrollParent(this._wrpProfs);
-		const scrollTop = wrpScroll?.scrollTop;
-
-		this._wrpProfs.vee.empty();
-		const ele = CharBuilderProfUi.render({
+		CharBuilderProfUi.doRenderTo(this._wrpProfs, {
 			ui: this._parent,
 			fnFilter: this._isProfSourceHere.bind(this),
-			fnRerender: () => this._doRenderProfs(),
 		});
-		if (ele) ele.vee.appendTo(this._wrpProfs);
-
-		if (wrpScroll && scrollTop != null) wrpScroll.scrollTop = scrollTop;
 	}
 
 	render (wrp) {
@@ -175,14 +162,14 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 			});
 
 		this._wrpVersion = veT`<div class="ve-flex-col"></div>`;
-		// A version can still be chosen if the character was opened without one
+		// Allow a version to be chosen if the character was opened without one
 		this._parent.registerLock(this._wrpVersion, ({statgen}) => {
 			const entSaved = this._getEntityFromSaved(statgen);
 			return !!entSaved && !this._isVersionNeeded(entSaved);
 		});
 		const dispSummary = veT`<div class="ve-flex-col ve-mt-2"></div>`;
 		this._wrpProfs = veT`<div class="ve-flex-col ve-mt-2"></div>`;
-		const dispPreview = veT`<div class="ve-flex-col ve-mt-2 ve-charbuilder__preview"></div>`;
+		const dispPreview = veT`<div class="ve-flex-col ve-mt-2"></div>`;
 
 		const hkEntity = () => {
 			const ent = this._getEntity();
@@ -206,7 +193,7 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 		statGenUi.addHookBase(this._propIx, hkEntity);
 		hkEntity();
 
-		const wrpSel = veT`<div class="ve-flex-v-center ve-charbuilder__sel-filter-wrp ve-charbuilder__sel-filter-wrp--entity">${selEntity}${btnFilter}</div>`;
+		const wrpSel = veT`<div class="ve-flex-v-center ve-charbuilder__sel-filter-wrp">${selEntity}${btnFilter}</div>`;
 		this._parent.registerLock(wrpSel, ({statgen}) => statgen[this._propHash] != null || statgen[this._propIx] != null);
 
 		veT(wrp)`
@@ -236,7 +223,7 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 		rarelanguage: "any rare language",
 	};
 
-	/** Spell out the summaries' "any..." keys, e.g. "Anystandard" as "any standard language". */
+	/** E.g. "Anystandard" to "any standard language" */
 	static _getReadableProfSummary (str) {
 		return (str || "").replace(/\bAny([a-z]+)\b/gi, (m, k) => this._PROF_ANY_DISPLAY[k.toLowerCase()] || m);
 	}
@@ -245,9 +232,17 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 		const parts = [];
 
 		if (ent.ability?.length) parts.push(`<b>Ability Scores:</b> ${Renderer.getAbilityData(ent.ability).asText} <span class="ve-muted ve-small ve-italic">(applied in the Ability Scores step)</span>`);
-		if (ent.skillProficiencies?.length) parts.push(`<b>Skills:</b> ${this.constructor._getReadableProfSummary(Renderer.generic.getSkillSummary({skillProfs: ent.skillProficiencies, skillToolLanguageProfs: ent.skillToolLanguageProficiencies, isShort: true}).summary)}`);
-		if (ent.toolProficiencies?.length) parts.push(`<b>Tools:</b> ${this.constructor._getReadableProfSummary(Renderer.generic.getToolSummary({toolProfs: ent.toolProficiencies, skillToolLanguageProfs: ent.skillToolLanguageProficiencies, isShort: true}).summary)}`);
-		if (ent.languageProficiencies?.length) parts.push(`<b>Languages:</b> ${this.constructor._getReadableProfSummary(Renderer.generic.getLanguageSummary({languageProfs: ent.languageProficiencies, skillToolLanguageProfs: ent.skillToolLanguageProficiencies, isShort: true}).summary)}`);
+		const {skillProficiencies: skillProfs, toolProficiencies: toolProfs, languageProficiencies: languageProfs, skillToolLanguageProficiencies: skillToolLanguageProfs} = ent;
+		[
+			{name: "Skills", isShown: skillProfs?.length, fnGetSummary: opts => Renderer.generic.getSkillSummary({...opts, skillProfs})},
+			{name: "Tools", isShown: toolProfs?.length, fnGetSummary: opts => Renderer.generic.getToolSummary({...opts, toolProfs})},
+			{name: "Languages", isShown: languageProfs?.length, fnGetSummary: opts => Renderer.generic.getLanguageSummary({...opts, languageProfs})},
+		]
+			.filter(({isShown}) => isShown)
+			.forEach(({name, fnGetSummary}) => {
+				const {summary} = fnGetSummary({skillToolLanguageProfs, isShort: true});
+				parts.push(`<b>${name}:</b> ${this.constructor._getReadableProfSummary(summary)}`);
+			});
 		if (ent.feats?.length) parts.push(`<b>Feats:</b> <span class="ve-muted ve-small ve-italic">(chosen in the Ability Scores step)</span>`);
 
 		if (!parts.length) return null;

@@ -1,19 +1,16 @@
 import {CharBuilderPdf} from "./charbuilder-pdf.js";
 
-/**
- * A character's icon (portrait): an uploaded image (stored, shrunk, in the character) or an image URL.
- * Characters without one show their initial.
- */
+/** Character icons, as uploaded images (stored with the character) or image URLs. Defaults to the character's initial. */
 export class CharBuilderIcon {
 	static _SIZE_PX = 256;
 
 	static _MENU = null;
 
 	/**
-	 * @param icon The icon (an image URL, or a data URL), if any.
-	 * @param name The character's name, for the initial.
-	 * @param clazz CSS class(es) for the avatar element.
-	 * @param [pFnSetIcon] If set, the avatar can be clicked to change the icon; called with the new icon (or `null`).
+	 * @param icon Image URL or data URL.
+	 * @param name Character name.
+	 * @param clazz
+	 * @param [pFnSetIcon] If provided, clicking the avatar opens a menu to change the icon.
 	 */
 	static getAvatar ({icon, name, clazz, pFnSetIcon = null}) {
 		const initial = (`${name || ""}`.trim()[0] || "?").toUpperCase();
@@ -46,19 +43,18 @@ export class CharBuilderIcon {
 		return ele;
 	}
 
-	/** Show the menu to change a character's icon (upload, URL, or remove), e.g. from another menu. */
 	static async pShowMenu (evt, {icon, pFnSetIcon}) {
 		this._MENU ||= ContextUtil.getMenu([
-			new ContextUtil.Action(`<span class="fas fa-upload ve-mr-2 ve-charbuilder__ctx-icon"></span>Upload Image\u2026`, async (evt, {userData}) => {
+			new ContextUtil.Action(`<span class="fas fa-upload ve-mr-2"></span>Upload Image\u2026`, async (evt, {userData}) => {
 				const nxt = await this._pGetUploadedIcon();
 				if (nxt) await userData.pFnSetIcon(nxt);
 			}),
-			new ContextUtil.Action(`<span class="fas fa-link ve-mr-2 ve-charbuilder__ctx-icon"></span>Image from URL\u2026`, async (evt, {userData}) => {
+			new ContextUtil.Action(`<span class="fas fa-link ve-mr-2"></span>Image from URL\u2026`, async (evt, {userData}) => {
 				const nxt = await this._pGetUrlIcon(userData.icon);
 				if (nxt) await userData.pFnSetIcon(nxt);
 			}),
 			null,
-			new ContextUtil.Action(`<span class="fas fa-xmark ve-mr-2 ve-charbuilder__ctx-icon"></span>Remove Icon`, async (evt, {userData}) => {
+			new ContextUtil.Action(`<span class="fas fa-xmark ve-mr-2"></span>Remove Icon`, async (evt, {userData}) => {
 				await userData.pFnSetIcon(null);
 			}),
 		]);
@@ -75,7 +71,6 @@ export class CharBuilderIcon {
 		return url?.trim() || null;
 	}
 
-	/** Ask for an image file, and shrink it to a square icon, so that it can be saved with the character. */
 	static async _pGetUploadedIcon () {
 		const file = await CharBuilderPdf.pGetUserFile({accept: "image/*"});
 		if (!file) return null;

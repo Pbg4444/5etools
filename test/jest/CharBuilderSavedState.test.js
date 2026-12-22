@@ -12,7 +12,6 @@ describe("Character builder saved states", () => {
 			.toEqual({num: 12, str: "5", arr: [1], obj: {a: 1}, any: "x"});
 		expect(CharBuilderSavedState.getOfDefaultTypes({num: HOSTILE, str: {}, arr: HOSTILE, obj: [], any: null}, defaults))
 			.toEqual({num: 3, str: "", arr: [], obj: {}, any: null});
-		// Missing values stay missing, and empty ones empty
 		expect(CharBuilderSavedState.getOfDefaultTypes({num: null}, defaults)).toEqual({num: null});
 	});
 

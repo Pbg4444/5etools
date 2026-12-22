@@ -91,8 +91,7 @@ export class ModalFilterClasses extends ModalFilterBase {
 	}
 
 	/**
-	 * @param [opts.isForceShowSelectedClass] Show the selected class (and so its subclasses) even if the filters would
-	 *   hide it; its subclasses are still filtered.
+	 * @param [opts.isForceShowSelectedClass] If the selected class should ignore filters. Subclasses are still filtered.
 	 */
 	async pGetUserSelection ({filterExpression = null, selectedClass = null, selectedSubclass = null, isClassDisabled = false, isSubclassDisabled = false, isForceShowSelectedClass = false} = {}) {
 		// eslint-disable-next-line no-async-promise-executor
@@ -269,9 +268,8 @@ export class ModalFilterClasses extends ModalFilterBase {
 
 	// (Exposed for Plutonium use)
 	/**
-	 * @param [ixClassForced] The index of a class to show regardless of the filters. Its other subclasses are still
-	 *   filtered, except those from the class' own source and the one at `ixSubclassForced`.
-	 * @param [ixSubclassForced]
+	 * @param [ixClassForced] Index of a class which should ignore filters, as should any subclasses from the same source.
+	 * @param [ixSubclassForced] Index of a subclass of the above, which should ignore filters.
 	 */
 	static handleFilterChange ({pageFilter, list, allData, ixClassForced = null, ixSubclassForced = null}) {
 		const f = pageFilter.filterBox.getValues();

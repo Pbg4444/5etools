@@ -16,8 +16,7 @@
 		}
 	}
 
-	// Let wide content scroll within the page, rather than widening it. The container's auto margins otherwise size it
-	//  to its content within the (column) viewport wrapper.
+	// Scroll wide content, rather than widening the page
 	.container--main {
 		min-width: 0;
 		max-width: 100%;

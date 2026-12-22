@@ -9,7 +9,7 @@
 			gap: 8px;
 		}
 
-		// The whole card opens the character sheet: its name link is stretched over it
+		// The name's link is stretched to cover the card
 		&__card {
 			position: relative;
 			padding: 8px 10px;
@@ -53,13 +53,13 @@
 			}
 		}
 
-		// Above the stretched link, so that it opens its own menu
+		// Above the stretched link
 		&__btn-more {
 			position: relative;
 			z-index: 1;
 		}
 
-		// An unfinished character
+		// Incomplete character
 		&__wip {
 			padding: 0 6px;
 			border: 1px solid #d08a00;
@@ -190,7 +190,7 @@
 			color: vars.$rgb-name-red;
 			font-size: 1.6em;
 			font-weight: bold;
-			// (The same height as the name input, which replaces it when editing)
+			// Match the height of the name input
 			height: 27px;
 			line-height: 27px;
 		}
@@ -199,13 +199,13 @@
 			font-size: 1.2em !important;
 			font-weight: bold;
 			max-width: 360px;
-			// (The height of the name it replaces, so that the header doesn't change height)
+			// Match the height of the name
 			height: 27px !important;
 			padding-top: 0 !important;
 			padding-bottom: 0 !important;
 		}
 
-		// (As wide as "Done", so that the other buttons don't move when editing starts)
+		// Match the width of the "Done" button
 		&__btn-edit {
 			min-width: 6.6em;
 		}
@@ -221,7 +221,6 @@
 		&__edit-entity {
 			width: 200px;
 
-			// Checkboxes only need their own width
 			&:has(.ve-charsheet__cb-xp) {
 				width: auto;
 			}
@@ -243,8 +242,6 @@
 			align-items: stretch;
 		}
 
-		// The same gap between every box of the top row, as between the groups of boxes
-		// Narrow, fixed-width ability boxes; the stat and hit point boxes take the rest of the row
 		&__abilities {
 			display: grid;
 			grid-template-columns: repeat(6, 70px);
@@ -261,7 +258,6 @@
 			min-width: 0;
 		}
 
-		// Label at the top, value in the middle, and the score/second label at the bottom, alike in every box
 		&__ability,
 		& &__stat {
 			justify-content: space-between;
@@ -277,14 +273,13 @@
 			white-space: nowrap;
 		}
 
-		// Speeds other than walking, e.g. "Fly 50"
+		// Other speeds, e.g. "Fly 50"
 		&__stat-sub {
 			font-size: 0.72em;
 			color: vars.$rgb-font--muted;
 			text-align: center;
 		}
 
-		// The abbreviations (STR, DEX, ...), larger than the other labels
 		&__ability-lbl {
 			max-width: 100%;
 			overflow: hidden;
@@ -307,14 +302,14 @@
 			border-radius: 10px;
 			background-color: vars.$rgb-bg;
 
-			// By a magic item, or a Wild Shape form
+			// Modified by e.g. a magic item
 			&--changed {
 				border-color: vars.$rgb-active-blue;
 				color: vars.$rgb-active-blue;
 			}
 		}
 
-		// region What changes a roll, e.g. disadvantage from being poisoned
+		// region Roll modifiers
 		&__roll-mod {
 			display: inline-flex;
 			align-items: center;
@@ -334,7 +329,7 @@
 			}
 		}
 
-		// (In the corner of its box, so that the number stays centred)
+		// Position in the corner, to keep the number centered
 		&__ability &__roll-mod,
 		&__stat--init &__roll-mod {
 			position: absolute;
@@ -356,7 +351,6 @@
 			max-width: 100%;
 		}
 
-		// Proficiency bonus, speed, and inspiration: only as wide as their labels; the hit points take the rest of the row
 		&__top-stats {
 			display: flex;
 			gap: 8px;
@@ -382,7 +376,7 @@
 				font-size: 1.2em;
 			}
 
-			// (E.g. a speed, by exhaustion)
+			// E.g. speed, by exhaustion
 			&--reduced {
 				color: #c62828;
 			}
@@ -397,7 +391,6 @@
 			gap: 8px;
 		}
 
-		// Heal, amount, and Damage share the box's height, from its top to the bottom of the hit point bar
 		&__hp-controls {
 			width: 80px;
 			gap: 3px;
@@ -441,7 +434,6 @@
 			font-weight: bold;
 		}
 
-		// (At the bottom of the box, level with the Damage button)
 		&__hp-bar {
 			position: relative;
 			height: 6px;
@@ -451,7 +443,7 @@
 			overflow: hidden;
 		}
 
-		// Temporary hit points, over the green from its end (placed by the sheet)
+		// Overlay for temporary hit points
 		&__hp-bar-temp {
 			position: absolute;
 			top: 0;
@@ -509,7 +501,7 @@
 			gap: 4px;
 		}
 
-		// region Rows of features, actions, and spells: title, labels, then pips on the right
+		// region Feature, action, and spell rows
 		.ve-charbuilder__collapsible-title {
 			flex: 0 1 auto;
 			min-width: var(--ve-charsheet-head-title-w, 0);
@@ -562,7 +554,6 @@
 			margin: 0 4px;
 		}
 
-		// (At the left of the area whose right the pips are on)
 		&__btn-cast {
 			margin-right: auto;
 		}
@@ -571,7 +562,6 @@
 			gap: 4px;
 		}
 
-		// (A creature's)
 		&__stat-block {
 			max-width: 560px;
 			overflow-x: auto;
@@ -659,7 +649,6 @@
 			padding: 0 2px !important;
 		}
 
-		// Only as wide as its pips; the conditions take the rest of the row
 		&__death-saves {
 			flex: 0 0 auto;
 		}
@@ -702,7 +691,6 @@
 				background-color: #c62828;
 			}
 
-			// Spell slots: available ones are full green circles, spent ones empty red rings
 			&--slot-available {
 				border-color: #2e7d32;
 				background-color: #2e7d32;
@@ -712,7 +700,7 @@
 				border-color: #c62828;
 			}
 
-			// A spell from a Wizard's spellbook: filled when prepared
+			// Prepared spellbook spells
 			&--prepared {
 				border-color: #337ab7;
 			}
@@ -722,12 +710,12 @@
 			}
 		}
 
-		// A spellbook spell which isn't prepared
+		// Unprepared spellbook spells
 		&__spell--unprepared .ve-charbuilder__collapsible-head > :not(.ve-charsheet__pip) {
 			opacity: 0.55;
 		}
 
-		// (In the Spells header, which is in small caps: these are in normal type)
+		// Avoid inheriting small caps
 		&__prepareds {
 			gap: 4px 12px;
 			font-variant: normal;
@@ -765,7 +753,7 @@
 			}
 		}
 
-		// The browser's own dropdown, over a small button
+		// Invisible native select, over a button
 		&__sel-add {
 			position: relative;
 			overflow: hidden;
@@ -780,7 +768,6 @@
 			}
 		}
 
-		// A small cross, centred beside the name
 		&__chip-remove {
 			display: flex;
 			align-items: center;
@@ -962,7 +949,7 @@
 	}
 	// endregion
 
-	// region Medium screens: two columns, then one
+	// region Medium screens
 	@media screen and (width <= 1200px) {
 		.ve-charsheet__body {
 			grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
@@ -1025,7 +1012,6 @@
 				flex-basis: 100%;
 			}
 
-			// (Sharing the full width, on their own row)
 			&__top-stats &__stat {
 				flex: 1 1 0;
 			}

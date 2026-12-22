@@ -1,7 +1,7 @@
 import {CHARBUILDER_STATUS_NONE} from "./charbuilder-consts.js";
 
 export class CharBuilderStepBase {
-	/** If the step should be rendered once and kept, rather than re-rendered each time it is shown. */
+	/** If the step should be rendered once, rather than each time it is shown. */
 	isPersistent = false;
 	isRendered = false;
 
@@ -26,14 +26,12 @@ export class CharBuilderStepBase {
 	}
 
 	/**
-	 * A list of options to tick, e.g. Fighting Styles.
 	 * @param title
-	 * @param count The number of options to choose.
-	 * @param options Array of `{uid, html, source, isDisabled?, title?, htmlPost?}`; `htmlPost` follows the name (e.g. a
-	 *   mark for an option the character already has).
-	 * @param picks The UIDs chosen.
-	 * @param fnIsLocked `(uid) => boolean`; whether a pick was made before the character was opened.
-	 * @param fnSetPicks Called with the new UIDs.
+	 * @param count
+	 * @param options `[{uid, html, source, isDisabled?, title?, htmlPost?}]`
+	 * @param picks Picked UIDs.
+	 * @param fnIsLocked `(uid) => boolean`
+	 * @param fnSetPicks
 	 * @param [btnFilter]
 	 */
 	static getChoiceList ({title, count, options, picks, fnIsLocked, fnSetPicks, btnFilter = null}) {
@@ -45,7 +43,7 @@ export class CharBuilderStepBase {
 
 			const cb = veT`<input type="checkbox" class="ve-mr-2 ve-no-shrink">`;
 			cb.checked = isChecked;
-			// With one option to choose, ticking another swaps it in (unless the current one is locked)
+			// Replace the current pick if only one is allowed
 			const isSwap = count === 1 && !isChecked && picks.length === 1 && !fnIsLocked(picks[0]);
 			cb.disabled = isLocked || (!isChecked && ((isFull && !isSwap) || opt.isDisabled));
 
@@ -63,7 +61,7 @@ export class CharBuilderStepBase {
 				${opt.source ? `<span class="ve-small ve-ml-2 ve-no-shrink ${Parser.sourceJsonToSourceClassname(opt.source)}" title="${Parser.sourceJsonToFull(opt.source).qq()}">${Parser.sourceJsonToAbv(opt.source)}</span>` : ""}
 			</label>`;
 			if (isLocked) this.doApplyLock(row, true);
-			// Names are links to the option's page; open them in a new tab, rather than leaving the builder
+			// Avoid navigating away from the builder
 			row.querySelectorAll("a[href]").forEach(a => {
 				a.target = "_blank";
 				a.rel = "noopener noreferrer";
@@ -73,12 +71,12 @@ export class CharBuilderStepBase {
 
 		const clsCount = picks.length >= count ? "ve-charbuilder__icn-complete" : "ve-charbuilder__icn-incomplete";
 
-		return veT`<div class="ve-flex-col ve-mb-2 ve-charbuilder__choice">
+		return veT`<div class="ve-flex-col ve-mb-2">
 			<div class="ve-flex-v-center ve-mb-1 ve-charbuilder__choice-head">
 				<div class="ve-bold ve-mr-auto">${title} <span class="ve-small ${clsCount}">(${picks.length}/${count})</span></div>
 				${btnFilter}
 			</div>
-			<div class="ve-flex-col ve-charbuilder__choice-list">
+			<div class="ve-flex-col">
 				${rows.length ? rows : `<div class="ve-muted ve-italic ve-small ve-p-1">No options available.</div>`}
 			</div>
 		</div>`;
@@ -106,19 +104,18 @@ export class CharBuilderStepBase {
 	}
 
 	/**
-	 * Render a collapsible block for an entity (feature, trait, feat).
 	 * @param opts
-	 * @param opts.title Display title (HTML).
-	 * @param [opts.fnGetEntries] Function returning the entity/entries to render on expansion.
-	 * @param [opts.fnGetBody] Instead, function returning an element to show on expansion.
+	 * @param opts.title Title HTML.
+	 * @param [opts.fnGetEntries] Get the entity/entries to render when expanded.
+	 * @param [opts.fnGetBody] Get the element to show when expanded; takes precedence over `fnGetEntries`.
 	 * @param [opts.isOpen]
-	 * @param [opts.fnOnToggle] Called with whether it is open, when the user opens or closes it.
-	 * @param [opts.htmlMeta] A label shown on the right.
-	 * @param [opts.metaParts] Instead, labels (HTML) shown between the title and an (initially empty) area on the right
-	 *  (`.ve-charbuilder__collapsible-end`, e.g. for pips); some may be hidden to fit (see the character sheet).
+	 * @param [opts.fnOnToggle] Run with the new `isOpen` when toggled by the user.
+	 * @param [opts.htmlMeta] Label HTML, shown on the right.
+	 * @param [opts.metaParts] Labels' HTML, shown between the title and `.ve-charbuilder__collapsible-end`; takes precedence
+	 *   over `htmlMeta`.
 	 */
 	static getCollapsible ({title, fnGetEntries, fnGetBody = null, htmlMeta = "", metaParts = null, isOpen = false, fnOnToggle = null}) {
-		const wrpBody = veT`<div class="ve-charbuilder__collapsible-body ve-px-2 ve-pb-1"></div>`.vee.hide();
+		const wrpBody = veT`<div class="ve-px-2 ve-pb-1"></div>`.vee.hide();
 		let isRendered = false;
 		let isExpanded = false;
 
@@ -149,7 +146,7 @@ export class CharBuilderStepBase {
 		};
 
 		head.vee.onn("click", evt => {
-			// Allow links within the title to be clicked
+			// Allow links in the title to be clicked
 			if (evt.target.closest("a")) return;
 			doToggle();
 			fnOnToggle?.(isExpanded);
@@ -161,22 +158,20 @@ export class CharBuilderStepBase {
 	}
 
 	/**
-	 * Build a 5etools searchable dropdown over a list of values.
 	 * @param values
-	 * @param [value] The currently-selected value.
+	 * @param [value]
 	 * @param [fnDisplay]
 	 * @param [isAllowNull]
 	 * @param [nullDisplay]
-	 * @param fnChange Called with the newly-selected value (or `null`).
+	 * @param fnChange
 	 * @param [clazz]
 	 * @param [isDisabled]
-	 * @param [filter] Filter options, which restrict the dropdown to the values matching a modal filter's filter box,
-	 * and add a "Filter" button which opens the full filter/search modal.
+	 * @param [filter] Limit values to those matching a modal filter's filter box, and add a "Filter" button.
 	 * @param filter.modalFilter
-	 * @param [filter.title] Name of the thing being chosen, for the button's tooltip.
+	 * @param [filter.title]
 	 * @param [filter.fnIsVisible] `(filterValues, value) => boolean`; defaults to the page filter's `toDisplay`.
-	 * @param [filter.filterExpression] Filter expression applied when the modal is opened.
-	 * @param [filter.pFnSelect] Custom handler for the "Filter" button, replacing the default.
+	 * @param [filter.filterExpression] Filter expression to apply when opening the modal.
+	 * @param [filter.pFnSelect] Custom handler for the "Filter" button.
 	 */
 	static getSelSearchable ({values, value = null, fnDisplay, isAllowNull = true, nullDisplay = "\u2014", fnChange, clazz = "", isDisabled = false, isLocked = false, filter = null}) {
 		this.doInitSelCloseOnSelect();
@@ -222,7 +217,7 @@ export class CharBuilderStepBase {
 			});
 		if (isDisabled) btnFilter.vee.attr("disabled", true);
 
-		// Restrict the dropdown to the values matching the filter box; keep the current value visible regardless
+		// Always keep the current value visible
 		const titleBtn = `Filter for ${title ? `a ${title}` : "an option"}`;
 		const doApplyFilter = () => {
 			const f = filterBox.getValues();
@@ -243,7 +238,7 @@ export class CharBuilderStepBase {
 		if (filterBox) {
 			const evtName = `${FILTER_BOX_EVNT_VALCHANGE}.charbuilderSel${this._selFilterId++}`;
 			const hkFilter = () => {
-				// Stop listening once this dropdown has been removed from the page
+				// Clean up when the dropdown is removed from the page
 				if (wrpOuter && !wrpOuter.isConnected) return filterBox.off(evtName);
 				doApplyFilter();
 			};
@@ -251,7 +246,7 @@ export class CharBuilderStepBase {
 			doApplyFilter();
 		}
 
-		// The dropdown is filtered, but its "Filter" button lives elsewhere (e.g. shared by a class and subclass)
+		// The "Filter" button is displayed elsewhere, e.g. shared by a class and subclass
 		if (isHideButton) {
 			wrpOuter = wrp;
 			return wrp;
@@ -263,7 +258,6 @@ export class CharBuilderStepBase {
 
 	static LOCK_TITLE = "Chosen before. Use \"Force Edit\" (in the top bar) to change it.";
 
-	/** Mark an element as locked (a choice made before the character was opened in the builder), or unlock it. */
 	static doApplyLock (ele, isLocked) {
 		if (!ele) return ele;
 		ele.inert = !!isLocked;
@@ -273,7 +267,6 @@ export class CharBuilderStepBase {
 		return ele;
 	}
 
-	/** A standalone "Filter" button, e.g. one shared by a class and a subclass dropdown. */
 	static getBtnFilter ({title, pFnSelect, isDisabled = false}) {
 		const btn = veT`<button class="ve-btn ve-btn-default ve-btn-xs ve-charbuilder__btn-sel-filter" title="${title.qq()}"><span class="glyphicon glyphicon-filter"></span> Filter</button>`
 			.vee.onn("click", () => pFnSelect());
@@ -281,15 +274,13 @@ export class CharBuilderStepBase {
 		return btn;
 	}
 
-	/** Filter options for a class dropdown, where the "Filter" button can also pick a subclass. */
 	static getClassFilter ({ui, classes, cls = null, sc = null, fnSelect}) {
 		const modalFilter = ui.modalFilterClasses;
 		return {
 			modalFilter,
 			title: "class",
 			pFnSelect: async () => {
-				// With a class chosen, show only it and its subclasses (to change the class, use the class dropdown); the
-				//  class is shown even if the filters would hide it
+				// If a class is selected, only show it and its subclasses, regardless of filters
 				const res = cls
 					? await modalFilter.pGetUserSelection({selectedClass: cls, selectedSubclass: sc, isForceShowSelectedClass: true})
 					: await modalFilter.pGetUserSelection();
@@ -304,7 +295,6 @@ export class CharBuilderStepBase {
 		};
 	}
 
-	/** Filter options for a subclass dropdown. */
 	static getSubclassFilter ({ui, cls, subclasses, sc = null, fnSelect}) {
 		const modalFilter = ui.modalFilterClasses;
 		return {
@@ -320,12 +310,11 @@ export class CharBuilderStepBase {
 		};
 	}
 
-	/** Filter options for an optional feature (e.g. fighting style, invocation) dropdown. */
 	static getOptFeatureFilter ({ui, featureTypes, title}) {
 		const modalFilter = ui.modalFilterOptionalFeatures;
 		return {
 			modalFilter,
-			// The dropdown is already limited to the relevant feature types; ignore the (shared) "Feature Type" filter
+			// Ignore the "Feature Type" filter, as the values are already limited to relevant types
 			fnIsVisible: (f, v) => modalFilter.pageFilter.toDisplay({...f, _filtersActive: {...f._filtersActive, "Feature Type": false}}, v),
 			title: title.toLowerCase(),
 			filterExpression: featureTypes?.length ? `feature type=${featureTypes.join(";")}` : null,
@@ -337,9 +326,8 @@ export class CharBuilderStepBase {
 	static _isInitSelCloseOnSelect = false;
 
 	/**
-	 * Searchable dropdowns show their options while focused *or hovered*. After picking an option, a lingering hover
-	 * (a mouse which has not moved, or a "sticky" hover on touch screens) could keep the options open. Force them
-	 * closed until the dropdown is next focused.
+	 * Searchable dropdowns show options on focus or hover. Avoid the options being kept open by a lingering hover after
+	 * selecting a value.
 	 */
 	static doInitSelCloseOnSelect () {
 		if (this._isInitSelCloseOnSelect) return;

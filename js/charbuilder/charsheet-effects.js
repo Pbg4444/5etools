@@ -1,12 +1,8 @@
 import {CharBuilderEffects} from "./charbuilder-effects.js";
 import {CharBuilderRollMods} from "./charbuilder-roll-mods.js";
 
-/**
- * Switches effects (e.g. Rage, Bless) and conditions on and off on the character sheet, along with what goes with that:
- * a feature's uses, temporary hit points, and concentration.
- */
+/** Toggles effects and conditions, and applies any associated uses, temporary hit points, and concentration. */
 export class CharSheetEffects {
-	/** @param ui The `CharBuilderUi` holding the character. */
 	constructor ({ui}) { this._ui = ui; }
 
 	get _state () { return this._ui.state; }
@@ -15,7 +11,7 @@ export class CharSheetEffects {
 
 	// region Concentration
 
-	/** Changes to the state which end the character's concentration, and whatever effects of the spell they have. */
+	/** Get state changes which end concentration, along with the spell's effects. */
 	getPatchEndConcentration () {
 		const {concentration} = this._state;
 		if (!concentration) return {};
@@ -27,10 +23,11 @@ export class CharSheetEffects {
 	doEndConcentration () { this._ui.proxyAssignSimple("state", this.getPatchEndConcentration()); }
 
 	/**
-	 * Damage either ends concentration (at 0 hit points), or needs a saving throw to keep it.
-	 * @param s The summary.
-	 * @param amount The damage taken, including that which temporary hit points absorbed.
-	 * @param isDown If the character is now at 0 hit points.
+	 * Damage ends concentration at 0 hit points, or otherwise requires a saving throw.
+	 * @param opts
+	 * @param opts.s Character summary.
+	 * @param opts.amount Damage taken, including that absorbed by temporary hit points.
+	 * @param opts.isDown If the character is at 0 hit points.
 	 */
 	getPatchDamage ({s, amount, isDown}) {
 		if (!s.play.concentration || amount <= 0) return {};
@@ -60,25 +57,23 @@ export class CharSheetEffects {
 
 	// region Effects
 
-	/** Switch on the effects of a spell, or a situation. */
-	doStartGeneral (id, {level = null} = {}) {
-		this._ui.proxyAssignSimple("state", {effectsActive: {...(this._state.effectsActive || {}), [id]: level ? {level} : true}});
+	doStartGeneral (id) {
+		this._ui.proxyAssignSimple("state", {effectsActive: {...(this._state.effectsActive || {}), [id]: true}});
 		this._doApplyHitPoints([id]);
 	}
 
-	/** After spells' effects were switched on: the hit points they give, e.g. from Armor of Agathys. */
 	doApplySpellHitPoints (ids) { this._doApplyHitPoints(ids); }
 
 	_doApplyHitPoints (ids) {
 		const s = this._ui.summary.getSummary();
 		const effs = s.effects.filter(eff => ids.includes(eff.id) && !eff.blockedBy);
 
-		// (Temporary hit points don't add up: the greater of them is kept)
+		// Temporary hit points do not stack
 		const temp = Math.max(0, ...effs.filter(eff => eff.tempHp).map(({tempHp}) => tempHp.bonus + (tempHp.dice ? Renderer.dice.parseRandomise2(tempHp.dice) : 0)));
 		const patch = {};
 		if (temp > (Number(this._state.hpTemp) || 0)) patch.hpTemp = temp;
 
-		// (E.g. Aid, which also raises the current hit points)
+		// E.g. Aid also increases current hit points
 		const hpMaxBonus = effs.map(eff => eff.hpMaxBonus || 0).sum();
 		if (hpMaxBonus && this._state.hpCurrent != null) patch.hpCurrent = this._state.hpCurrent + hpMaxBonus;
 
@@ -88,9 +83,8 @@ export class CharSheetEffects {
 	doEnd (id) { this._ui.setStateObjKey("effectsActive", id, undefined); }
 
 	/**
-	 * Switch a feature's or an item's effect on or off.
 	 * @param eff
-	 * @param [res] The resource which starting it uses.
+	 * @param [res] The resource used by the effect.
 	 */
 	doToggle (eff, res) {
 		if (eff.isActive) return this.doEnd(eff.id);
@@ -116,7 +110,6 @@ export class CharSheetEffects {
 
 	// region Conditions box
 
-	/** A menu (the browser's own) of conditions, situations, and spells which can be had. */
 	getSelAdd ({s, spellNamesKnown}) {
 		const options = CharBuilderEffects.getGeneralOptions().filter(({id}) => !this._state.effectsActive?.[id]);
 		const spells = options.filter(it => it.kind === CharBuilderEffects.KIND_SPELL);
@@ -148,7 +141,6 @@ export class CharSheetEffects {
 		return veT`<span class="ve-flex-v-center ve-charsheet__chip ${clazz}" ${title ? `title="${title.qq()}"` : ""}>${html}${btnRemove}</span>`;
 	}
 
-	/** The conditions, spells, and situations which now affect the character. */
 	getChips ({s}) {
 		return [
 			...s.play.conditions.map(cond => this.constructor._getChip({
@@ -172,9 +164,9 @@ export class CharSheetEffects {
 	/* -------------------------------------------- */
 
 	/**
-	 * The features and items which can be switched on, e.g. Rage, and what they do while on.
-	 * @param s The summary.
-	 * @param fnGetPips `(resource) => HTMLElement`
+	 * @param opts
+	 * @param opts.s Character summary.
+	 * @param opts.fnGetPips `(resource) => HTMLElement`
 	 */
 	getBox ({s, fnGetPips}) {
 		const effs = s.effects.filter(eff => eff.kind === CharBuilderEffects.KIND_FEATURE || eff.kind === CharBuilderEffects.KIND_ITEM);
@@ -183,9 +175,17 @@ export class CharSheetEffects {
 		const rows = effs.map(eff => {
 			const res = eff.resourceKey ? s.resources.find(it => it.key === eff.resourceKey) : null;
 			const titleCost = res ? ` (uses ${eff.cost} of your ${res.max - res.spent} remaining${res.name === eff.name ? "" : ` ${res.name}`})` : "";
-			const btn = veT`<button class="ve-btn ve-btn-xs ${eff.isActive ? "ve-btn-danger" : "ve-btn-default"} ve-charsheet__btn-effect" title="${(eff.isActive ? `End ${eff.name}` : `Start ${eff.name}${titleCost}`).qq()}">${eff.isActive ? `<span class="fas fa-stop ve-mr-1"></span>End` : `<span class="fas fa-play ve-mr-1"></span>Start`}</button>`
+			const {clazz, icon, text, title} = eff.isActive
+				? {clazz: "ve-btn-danger", icon: "fa-stop", text: "End", title: `End ${eff.name}`}
+				: {clazz: "ve-btn-default", icon: "fa-play", text: "Start", title: `Start ${eff.name}${titleCost}`};
+			const btn = veT`<button class="ve-btn ve-btn-xs ${clazz} ve-charsheet__btn-effect" title="${title.qq()}"><span class="fas ${icon} ve-mr-1"></span>${text}</button>`
 				.vee.onn("click", () => this.doToggle(eff, res));
+
 			const notes = eff.notes.map(it => Renderer.get().render(it));
+			let htmlNotes = `<div class="ve-small ve-muted">${notes[0] || ""}${notes.length > 1 ? "\u2026" : ""}</div>`;
+			if (eff.blockedBy) htmlNotes = `<div class="ve-small ve-charsheet__effect-on">Gives no benefit with ${eff.blockedBy} equipped.</div>`;
+			else if (eff.isActive) htmlNotes = `<ul class="ve-small ve-mb-0 ve-mt-1 ve-pl-3">${notes.map(it => `<li>${it}</li>`).join("")}</ul>`;
+
 			return veT`<div class="ve-flex-col ve-charsheet__row ${eff.isActive ? "ve-charsheet__effect--active" : ""}">
 				<div class="ve-flex-v-center ve-flex-wrap">
 					<span class="ve-bold ve-mr-2">${eff.name.qq()}</span>
@@ -193,7 +193,7 @@ export class CharSheetEffects {
 					${res ? fnGetPips(res) : ""}
 					<span class="ve-ml-auto">${btn}</span>
 				</div>
-				${eff.blockedBy ? `<div class="ve-small ve-charsheet__effect-on">Gives no benefit with ${eff.blockedBy} equipped.</div>` : eff.isActive ? `<ul class="ve-small ve-mb-0 ve-mt-1 ve-pl-3">${notes.map(it => `<li>${it}</li>`).join("")}</ul>` : `<div class="ve-small ve-muted">${notes[0] || ""}${notes.length > 1 ? "…" : ""}</div>`}
+				${htmlNotes}
 			</div>`;
 		});
 
