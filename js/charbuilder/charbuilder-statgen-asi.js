@@ -1,11 +1,12 @@
-import {StatGenUtilAdditionalFeats} from "./statgen-util-additionalfeats.js";
-import {MAX_CUSTOM_FEATS} from "./statgen-ui-consts.js";
 import {VetoolsConfig} from "../utils-config/utils-config-config.js";
 import {SITE_STYLE__CLASSIC} from "../consts.js";
 
-export class StatGenUiCompAsi extends BaseComponent {
+/** Ability score increases, and feats from class levels, species, backgrounds, and any added by the user. */
+export class CharBuilderStatGenAsi {
+	static _MAX_CUSTOM_FEATS = 20;
+	static _FEAT_KEYS_NON_STATIC = new Set(["any", "anyFromCategory"]);
+
 	constructor ({parent}) {
-		super();
 		this._parent = parent;
 
 		this._metasAsi = {ability: [], race: [], background: [], custom: []};
@@ -13,9 +14,7 @@ export class StatGenUiCompAsi extends BaseComponent {
 		this._doPulseThrottled = MiscUtil.throttle(this._doPulse_.bind(this), 50);
 	}
 
-	/**
-	 * Add this to UI interactions rather than state hooks, as there is a copy of this component per tab.
-	 */
+	/** Recalculate totals after a change made by the user. */
 	_doPulse_ () { this._parent.state.common_pulseAsi = !this._parent.state.common_pulseAsi; }
 
 	_render_renderAsiFeatSection (propCnt, namespace, wrpRows) {
@@ -24,7 +23,7 @@ export class StatGenUiCompAsi extends BaseComponent {
 
 			for (; ix < this._parent.state[propCnt]; ++ix) {
 				const ix_ = ix;
-				const {propMode, propIxFeat, propIxAsiPointOne, propIxAsiPointTwo, propIxFeatAbility, propFeatAbilityChooseFrom} = this._parent.getPropsAsi(ix_, namespace);
+				const {propMode, propIxFeat, propIxAsiPointOne, propIxAsiPointTwo, propIxFeatAbility, propFeatAbilityChooseFrom, propSaveLoadFeatHash} = this._parent.getPropsAsi(ix_, namespace);
 
 				if (!this._metasAsi[namespace][ix_]) {
 					this._parent.state[propMode] = this._parent.state[propMode] || (namespace === "ability" ? "asi" : "feat");
@@ -47,7 +46,7 @@ export class StatGenUiCompAsi extends BaseComponent {
 						const colsAsi = Parser.ABIL_ABVS.map((it, ixAsi) => {
 							const updateDisplay = () => ipt.vee.val(Number(this._parent.state[propIxAsiPointOne] === ixAsi) + Number(this._parent.state[propIxAsiPointTwo] === ixAsi));
 
-							const ipt = veT`<input class="ve-form-control form-control--minimal ve-text-right ve-input-xs ve-statgen-shared__ipt" type="number" style="width: 42px;">`
+							const ipt = veT`<input class="ve-form-control form-control--minimal ve-text-right ve-input-xs ve-charbuilder-statgen__ipt" type="number" style="width: 42px;">`
 								.vee.disableSpellcheck()
 								.vee.onn("keydown", evt => { if (evt.key === "Escape") ipt.vee.blur(); })
 								.vee.onn("change", () => {
@@ -102,9 +101,9 @@ export class StatGenUiCompAsi extends BaseComponent {
 							hkSelected();
 
 							return veT`<div class="ve-flex-col ve-h-100 ve-mr-2">
-								<div class="ve-statgen-asi__cell ve-text-center ve-pb-1" title="${Parser.attAbvToFull(it)}">${it.toUpperCase()}</div>
-								<div class="ve-flex-vh-center ve-statgen-asi__cell ve-relative">
-									<div class="ve-absolute ve-no-events ve-statgen-asi__disp-plus">+</div>
+								<div class="ve-charbuilder-statgen__asi-cell ve-text-center ve-pb-1" title="${Parser.attAbvToFull(it)}">${it.toUpperCase()}</div>
+								<div class="ve-flex-vh-center ve-charbuilder-statgen__asi-cell ve-relative">
+									<div class="ve-absolute ve-no-events ve-charbuilder-statgen__asi-plus">+</div>
 									${ipt}
 								</div>
 							</div>`;
@@ -153,16 +152,19 @@ export class StatGenUiCompAsi extends BaseComponent {
 					};
 				}
 
-				this._metasAsi[namespace][ix_].row.vee.show().vee.addClass("ve-statgen-asi__row");
-				this._parent._registerLock(this._metasAsi[namespace][ix_].row, {kind: "asi", namespace, ix: ix_});
+				this._metasAsi[namespace][ix_].row.vee.show().vee.addClass("ve-charbuilder-statgen__asi-row");
+				this._parent.registerLock(
+					this._metasAsi[namespace][ix_].row,
+					({statgen}) => [propIxAsiPointOne, propIxFeat, propSaveLoadFeatHash].some(prop => statgen[prop] != null),
+				);
 			}
 
 			// Remove border styling from the last visible row
-			if (this._metasAsi[namespace][ix - 1]) this._metasAsi[namespace][ix - 1].row.vee.removeClass("ve-statgen-asi__row");
+			if (this._metasAsi[namespace][ix - 1]) this._metasAsi[namespace][ix - 1].row.vee.removeClass("ve-charbuilder-statgen__asi-row");
 
 			for (; ix < this._metasAsi[namespace].length; ++ix) {
 				if (!this._metasAsi[namespace][ix]) continue;
-				this._metasAsi[namespace][ix].row.vee.hide().vee.removeClass("ve-statgen-asi__row");
+				this._metasAsi[namespace][ix].row.vee.hide().vee.removeClass("ve-charbuilder-statgen__asi-row");
 			}
 		};
 		this._parent.addHookBase(propCnt, hk);
@@ -173,11 +175,11 @@ export class StatGenUiCompAsi extends BaseComponent {
 		const fnsCleanupEnt = [];
 		const fnsCleanupGroup = [];
 
-		const {propIxSel, propPrefix} = this._parent.getPropsAdditionalFeats_(namespace);
+		const {propIxSel, prefix} = this._parent.getPropsAdditionalFeats(namespace);
 
 		const resetGroupState = () => {
 			const nxtState = Object.keys(this._parent.state)
-				.filter(k => k.startsWith(propPrefix) && k !== propIxSel)
+				.filter(k => k.startsWith(prefix) && k !== propIxSel)
 				.mergeMap(k => ({[k]: null}));
 			this._parent.proxyAssignSimple("state", nxtState);
 		};
@@ -193,8 +195,10 @@ export class StatGenUiCompAsi extends BaseComponent {
 
 			const ent = this._parent[namespace]; // e.g. `this._parent.race`
 
-			if ((ent?.feats?.length || 0) > 1) {
-				const {sel: selGroup, unhook: unhookIxGroup} = StatGenUtilAdditionalFeats.getSelIxSetMeta({comp: this._parent, prop: propIxSel, available: ent.feats});
+			if (ent?.feats?.length > 1) {
+				if (this._parent.state[propIxSel] >= ent.feats.length) this._parent.state[propIxSel] = null;
+
+				const {sel: selGroup, unhook: unhookIxGroup} = this._getSelFeatSetMeta({namespace, propIxSel, featSets: ent.feats});
 				fnsCleanupEnt.push(unhookIxGroup);
 				veT`<div class="ve-flex-col ve-mb-2">
 					<div class="ve-flex-v-center ve-mb-2">
@@ -218,61 +222,20 @@ export class StatGenUiCompAsi extends BaseComponent {
 
 				const featSet = ent?.feats?.[this._parent.state[propIxSel]];
 
-				const uidsStatic = StatGenUtilAdditionalFeats.getUidsStatic(featSet);
-
-				const rows = [];
-
-				uidsStatic.map((uid, ix) => {
-					const {propIxFeatAbility, propFeatAbilityChooseFrom} = this._parent.getPropsAdditionalFeatsFeatSet_(namespace, "static", ix);
-					const {name, source} = DataUtil.proxy.unpackUid("feat", uid, "feat", {isLower: true});
-					const feat = this._parent.feats.find(it => it.name.toLowerCase() === name && it.source.toLowerCase() === source);
-					const {stgFeat, hkIxFeat, cleanup} = this._render_getMetaFeat({featStatic: feat, propIxFeatAbility, propFeatAbilityChooseFrom});
+				const rows = this._getFeatSetMetas({namespace, featSet}).map(({name, ...meta}) => {
+					const {stgFeat, hkIxFeat, cleanup} = this._render_getMetaFeat(meta);
 					fnsCleanupGroup.push(cleanup);
 					hkIxFeat();
 
-					const row = veT`<div class="ve-flex-v-end ve-py-3 ve-px-1 ve-statgen-asi__row">
-						<div class="ve-btn-group"><div class="ve-w-100p ve-text-center">Feat</div></div>
+					return veT`<div class="ve-flex-v-end ve-py-3 ve-px-1 ve-charbuilder-statgen__asi-row">
+						<div class="ve-btn-group"><div class="ve-w-100p ve-text-center">${name}</div></div>
 						<div class="ve-vr-4"></div>
 						${stgFeat}
 					</div>`.vee.appendTo(wrpRowsInner);
-					rows.push(row);
-				});
-
-				[...new Array(featSet?.any || 0)].map((_, ix) => {
-					const {propIxFeat, propIxFeatAbility, propFeatAbilityChooseFrom} = this._parent.getPropsAdditionalFeatsFeatSet_(namespace, "choose", ix);
-					const {stgFeat, hkIxFeat, cleanup} = this._render_getMetaFeat({propIxFeat, propIxFeatAbility, propFeatAbilityChooseFrom});
-					fnsCleanupGroup.push(cleanup);
-					hkIxFeat();
-
-					const row = veT`<div class="ve-flex-v-end ve-py-3 ve-px-1 ve-statgen-asi__row">
-						<div class="ve-btn-group"><div class="ve-w-100p ve-text-center">Feat</div></div>
-						<div class="ve-vr-4"></div>
-						${stgFeat}
-					</div>`.vee.appendTo(wrpRowsInner);
-					rows.push(row);
-				});
-
-				[...new Array(featSet?.anyFromCategory?.count || 0)].map((_, ix) => {
-					const {propIxFeat, propIxFeatAbility, propFeatAbilityChooseFrom} = this._parent.getPropsAdditionalFeatsFeatSet_(namespace, "chooseCategory", ix);
-					const {stgFeat, hkIxFeat, cleanup} = this._render_getMetaFeat({
-						propIxFeat,
-						propIxFeatAbility,
-						propFeatAbilityChooseFrom,
-						filterExpression: `category=${featSet.anyFromCategory.category.join(";")}`,
-					});
-					fnsCleanupGroup.push(cleanup);
-					hkIxFeat();
-
-					const row = veT`<div class="ve-flex-v-end ve-py-3 ve-px-1 ve-statgen-asi__row">
-						<div class="ve-btn-group"><div class="ve-w-100p ve-text-center">${Parser.featCategoryToFull(featSet.anyFromCategory.category)} Feat</div></div>
-						<div class="ve-vr-4"></div>
-						${stgFeat}
-					</div>`.vee.appendTo(wrpRowsInner);
-					rows.push(row);
 				});
 
 				// Remove border styling from the last row
-				if (rows.at(-1)) rows.at(-1).vee.removeClass("ve-statgen-asi__row");
+				rows.at(-1)?.vee.removeClass("ve-charbuilder-statgen__asi-row");
 
 				this._doPulseThrottled();
 			};
@@ -283,12 +246,70 @@ export class StatGenUiCompAsi extends BaseComponent {
 		};
 		this._parent.addHookBase(propEntity, hkEnt);
 		hkEnt();
-		this._parent._registerLock(wrpRows, {kind: "additionalFeats", namespace});
+		this._parent.registerLock(
+			wrpRows,
+			({statgen}) => Object.entries(statgen).some(([k, v]) => k.startsWith(prefix) && k.endsWith("_ixFeat") && v != null),
+		);
 	}
 
 	/**
-	 * @param {?string} featStatic Static feat UID.
-	 * @param {?string} propIxFeat Dynamic feat UID property.
+	 * Get the feats granted by a set, each with the state it uses. Feats which are not loaded, e.g. as the user has
+	 *   blocklisted them, are skipped.
+	 */
+	_getFeatSetMetas ({namespace, featSet}) {
+		if (!featSet) return [];
+		const {any, anyFromCategory} = featSet;
+
+		const uidsStatic = Object.entries(featSet)
+			.filter(([k, v]) => !this.constructor._FEAT_KEYS_NON_STATIC.has(k) && v)
+			.map(([k]) => k)
+			.sort(SortUtil.ascSortLower);
+
+		return [
+			...uidsStatic.map((uid, ix) => ({type: "static", ix, featStatic: this._parent.getFeatByUid(uid), name: "Feat"})).filter(it => it.featStatic),
+			...[...new Array(any || 0)].map((_, ix) => ({type: "choose", ix, name: "Feat"})),
+			...[...new Array(this.constructor._getCountFromCategory(anyFromCategory))].map((_, ix) => ({
+				type: "chooseCategory",
+				ix,
+				name: `${this.constructor._getCategoryName(anyFromCategory)} Feat`,
+				filterExpression: `category=${anyFromCategory.category.join(";")}`,
+			})),
+		]
+			.map(({type, ix, ...meta}) => {
+				const {propIxFeat, ...props} = this._parent.getPropsAdditionalFeatsFeatSet(namespace, type, ix);
+				return {...meta, ...props, ...(meta.featStatic ? {} : {propIxFeat})};
+			});
+	}
+
+	static _getCountFromCategory (anyFromCategory) { return anyFromCategory ? anyFromCategory.count || 1 : 0; }
+	static _getCategoryName (anyFromCategory) { return anyFromCategory.category.map(it => Parser.featCategoryToFull(it)).joinConjunct(", ", " or "); }
+
+	_getSelFeatSetMeta ({namespace, propIxSel, featSets}) {
+		return ComponentUiUtil.getSelEnum(
+			this._parent,
+			propIxSel,
+			{
+				values: featSets.map((_, i) => i),
+				fnDisplay: ix => {
+					const {any, anyFromCategory} = featSets[ix];
+					const getPtCount = count => count > 1 ? ` ${Parser.numberToText(count)}` : "";
+
+					return [
+						any ? `Choose any${getPtCount(any)}` : null,
+						anyFromCategory ? `Choose any ${this.constructor._getCategoryName(anyFromCategory)}${getPtCount(anyFromCategory.count)}` : null,
+						...this._getFeatSetMetas({namespace, featSet: featSets[ix]}).filter(it => it.featStatic).map(it => it.featStatic.name),
+					]
+						.filter(Boolean)
+						.join("; ");
+				},
+				asMeta: true,
+			},
+		);
+	}
+
+	/**
+	 * @param {?object} featStatic Static feat.
+	 * @param {?string} propIxFeat Dynamic feat index property.
 	 * @param {string} propIxFeatAbility Feat chosen ability score set property.
 	 * @param {string} propFeatAbilityChooseFrom Feat chosen-from ability score property.
 	 * @param {?string} filterExpression Filter expression applied when choosing a feat.
@@ -354,7 +375,7 @@ export class StatGenUiCompAsi extends BaseComponent {
 				.vee.toggleClass("ve-muted", !feat);
 			dispFeat.vee.html(feat ? Renderer.get().render(`{@feat ${VetoolsConfig.get("styleSwitcher", "style") === SITE_STYLE__CLASSIC ? feat.name.toLowerCase() : feat.name}|${feat.source}}`) : `(Choose a feat)`);
 
-			this._parent.state[propIxFeatAbility] = 0;
+			if (!isRetainState || this._parent.state[propIxFeatAbility] == null) this._parent.state[propIxFeatAbility] = 0;
 
 			stgSelectAbilitySet.vee.hide();
 			if (feat) {
@@ -380,13 +401,7 @@ export class StatGenUiCompAsi extends BaseComponent {
 				const hkAbilitySet = () => {
 					fnsCleanupFeatAbility.splice(0, fnsCleanupFeatAbility.length).forEach(fn => fn({isRetainState}));
 
-					if (!feat.ability) {
-						stgFeatNoChoice.vee.empty().vee.hide();
-						stgFeatChooseAsiFrom.vee.empty().vee.hide();
-						return;
-					}
-
-					const abilitySet = feat.ability[this._parent.state[propIxFeatAbility]];
+					const abilitySet = this._getAbilitySet({feat, propIxFeatAbility});
 					if (!abilitySet) {
 						stgFeatNoChoice.vee.empty().vee.hide();
 						stgFeatChooseAsiFrom.vee.empty().vee.hide();
@@ -424,8 +439,8 @@ export class StatGenUiCompAsi extends BaseComponent {
 							meta.cb.vee.onn("change", () => this._doPulseThrottled());
 
 							veT`<label class="ve-flex-col ve-no-select">
-								<div class="ve-flex-vh-center ve-statgen-asi__cell-feat" title="${Parser.attAbvToFull(meta.value)}">${meta.value.toUpperCase()}</div>
-								<div class="ve-flex-vh-center ve-statgen-asi__cell-feat">${meta.cb}</div>
+								<div class="ve-flex-vh-center ve-charbuilder-statgen__asi-cell-feat" title="${Parser.attAbvToFull(meta.value)}">${meta.value.toUpperCase()}</div>
+								<div class="ve-flex-vh-center ve-charbuilder-statgen__asi-cell-feat">${meta.cb}</div>
 							</label>`.vee.appendTo(stgFeatChooseAsiFrom);
 						});
 					} else if (abilitySet.choose && abilitySet.choose.weighted) {
@@ -486,7 +501,7 @@ export class StatGenUiCompAsi extends BaseComponent {
 
 			const hkIxEntity = () => {
 				const entity = this._parent[propEntity];
-				stg.vee.toggle(!this._parent.isLevelUp && !!entity?.feats);
+				stg.vee.toggle(!!entity?.feats);
 			};
 			this._parent.addHookBase(propIxEntity, hkIxEntity);
 			hkIxEntity();
@@ -498,7 +513,7 @@ export class StatGenUiCompAsi extends BaseComponent {
 
 		const stgBackground = getStgEntity({title: "Background", wrpRows: wrpRowsBackground, propEntity: "background", propIxEntity: "common_ixBackground"});
 
-		const {ipt: iptCountFeatsCustom, wrp: wrpCountFeatsCustom} = ComponentUiUtil.getIptInt(this._parent, "common_cntFeatsCustom", 0, {min: 0, max: MAX_CUSTOM_FEATS, asMeta: true, decorationLeft: "spacer", decorationRight: "ticker"});
+		const {ipt: iptCountFeatsCustom, wrp: wrpCountFeatsCustom} = ComponentUiUtil.getIptInt(this._parent, "common_cntFeatsCustom", 0, {min: 0, max: this.constructor._MAX_CUSTOM_FEATS, asMeta: true, decorationLeft: "spacer", decorationRight: "ticker"});
 		iptCountFeatsCustom.vee.removeClass("ve-text-right").vee.addClass("ve-text-center");
 		wrpCountFeatsCustom.vee.addClass("ve-w-100p");
 
@@ -521,19 +536,14 @@ export class StatGenUiCompAsi extends BaseComponent {
 	}
 
 	_render_getStageCntAsi () {
-		if (!this._parent.isCharacterMode) {
-			const {ipt: iptCountAsi, wrp: wrpCountAsi} = ComponentUiUtil.getIptInt(this._parent, "common_cntAsi", 0, {min: 0, max: 20, asMeta: true, decorationLeft: "spacer", decorationRight: "ticker"});
-			iptCountAsi.vee.removeClass("ve-text-right").vee.addClass("ve-text-center");
-			wrpCountAsi.vee.addClass("ve-w-100p");
-			return veT`<label class="ve-w-100 ve-flex-v-center ve-mb-2"><div class="ve-mr-2 ve-no-shrink">Number of Ability Score Increases to apply:</div>${wrpCountAsi}</label>`;
-		}
-
 		const out = veT`<div class="ve-w-100 ve-flex-v-center ve-mb-2 ve-italic ve-muted">No ability score increases available.</div>`;
 		const hkCntAsis = () => out.vee.toggle(this._parent.state.common_cntAsi === 0);
 		this._parent.addHookBase("common_cntAsi", hkCntAsis);
 		hkCntAsis();
 		return out;
 	}
+
+	_getAbilitySet ({feat, propIxFeatAbility}) { return feat.ability?.[this._parent.state[propIxFeatAbility]] || feat.ability?.[0]; }
 
 	_getFormData_getForNamespace_basic (outs, outIsFormCompletes, outFeats, propCnt, namespace) {
 		for (let i = 0; i < this._parent.state[propCnt]; ++i) {
@@ -563,7 +573,6 @@ export class StatGenUiCompAsi extends BaseComponent {
 					propIxFeat,
 					propIxFeatAbility,
 					propFeatAbilityChooseFrom,
-					featsAdditionType: "choose",
 				});
 				outs.push(out);
 				outIsFormCompletes.push(isFormComplete);
@@ -575,7 +584,7 @@ export class StatGenUiCompAsi extends BaseComponent {
 		const ent = this._parent[namespace]; // e.g. `this._parent.race`
 		if (!ent?.feats?.length) return;
 
-		const {propIxSel} = this._parent.getPropsAdditionalFeats_(namespace);
+		const {propIxSel} = this._parent.getPropsAdditionalFeats(namespace);
 
 		const featSet = ent.feats[this._parent.state[propIxSel]];
 		if (!featSet) {
@@ -583,62 +592,14 @@ export class StatGenUiCompAsi extends BaseComponent {
 			return;
 		}
 
-		const uidsStatic = StatGenUtilAdditionalFeats.getUidsStatic(featSet);
-
-		uidsStatic.map((uid, ix) => {
-			const {propIxFeatAbility, propFeatAbilityChooseFrom} = this._parent.getPropsAdditionalFeatsFeatSet_(namespace, "static", ix);
-			const {name, source} = DataUtil.proxy.unpackUid("feat", uid, "feat", {isLower: true});
-			const feat = this._parent.feats.find(it => it.name.toLowerCase() === name && it.source.toLowerCase() === source);
-
-			if (!feat) throw new Error(`Failed to find feat with UID "${uid}"! Does it exist, and if so, is it blocklisted?`); // Should never occur
-
-			const {isFormComplete, out} = this._getFormData_doAddFeatMeta({
-				namespace,
-				outFeats,
-				featStatic: feat,
-				propIxFeatAbility,
-				propFeatAbilityChooseFrom,
-				featsAdditionType: "static",
-			});
-
-			outs.push(out);
-			outIsFormCompletes.push(isFormComplete);
-		});
-
-		[...new Array(featSet.any || 0)].map((_, ix) => {
-			const {propIxFeat, propIxFeatAbility, propFeatAbilityChooseFrom} = this._parent.getPropsAdditionalFeatsFeatSet_(namespace, "choose", ix);
-
-			const {isFormComplete, out} = this._getFormData_doAddFeatMeta({
-				namespace,
-				outFeats,
-				propIxFeat,
-				propIxFeatAbility,
-				propFeatAbilityChooseFrom,
-				featsAdditionType: "choose",
-			});
-
-			outs.push(out);
-			outIsFormCompletes.push(isFormComplete);
-		});
-
-		[...new Array(featSet?.anyFromCategory?.count || 0)].map((_, ix) => {
-			const {propIxFeat, propIxFeatAbility, propFeatAbilityChooseFrom} = this._parent.getPropsAdditionalFeatsFeatSet_(namespace, "chooseCategory", ix);
-
-			const {isFormComplete, out} = this._getFormData_doAddFeatMeta({
-				namespace,
-				outFeats,
-				propIxFeat,
-				propIxFeatAbility,
-				propFeatAbilityChooseFrom,
-				featsAdditionType: "chooseCategory",
-			});
-
+		this._getFeatSetMetas({namespace, featSet}).forEach(meta => {
+			const {isFormComplete, out} = this._getFormData_doAddFeatMeta({...meta, namespace, outFeats});
 			outs.push(out);
 			outIsFormCompletes.push(isFormComplete);
 		});
 	}
 
-	_getFormData_doAddFeatMeta ({namespace, outFeats, propIxFeat = null, featStatic = null, propIxFeatAbility, propFeatAbilityChooseFrom, featsAdditionType}) {
+	_getFormData_doAddFeatMeta ({namespace, outFeats, propIxFeat = null, featStatic = null, propIxFeatAbility, propFeatAbilityChooseFrom}) {
 		if (featStatic && propIxFeat) throw new Error(`Cannot combine static feat and feat property!`);
 		if (featStatic == null && propIxFeat == null) throw new Error(`Either a static feat or a feat property must be specified!`);
 
@@ -646,30 +607,26 @@ export class StatGenUiCompAsi extends BaseComponent {
 
 		const feat = featStatic || this._parent.feats[this._parent.state[propIxFeat]];
 
-		const featMeta = feat
-			? {ix: this._parent.state[propIxFeat], uid: `${feat.name}|${feat.source}`, featsAdditionType}
-			: {ix: -1, uid: null, featsAdditionType};
+		const featMeta = {uid: feat ? `${feat.name}|${feat.source}` : null};
 		outFeats[namespace].push(featMeta);
 
-		if (!~featMeta.ix) return {isFormComplete: false, out};
+		if (!feat) return {isFormComplete: false, out};
 		if (!feat.ability) return {isFormComplete: true, out};
 
-		const abilitySet = feat.ability[this._parent.state[propIxFeatAbility] || 0];
+		const abilitySet = this._getAbilitySet({feat, propIxFeatAbility});
 
 		// Add static values
 		Parser.ABIL_ABVS.forEach(ab => { if (abilitySet[ab]) out[ab] = abilitySet[ab]; });
 
 		if (!abilitySet.choose) return {isFormComplete: true, out};
 
-		let isFormComplete = true;
-
 		// Track any bonuses chosen, so we can use `"inherit"` when handling a feats "additionalSpells" elsewhere
 		featMeta.abilityChosen = {};
 
+		let isFormComplete = true;
 		if (abilitySet.choose.from) {
-			if (isFormComplete) isFormComplete = !!this._parent.state[ComponentUiUtil.getMetaWrpMultipleChoice_getPropIsAcceptable(propFeatAbilityChooseFrom)];
-
 			const ixs = ComponentUiUtil.getMetaWrpMultipleChoice_getSelectedIxs(this._parent, propFeatAbilityChooseFrom);
+			isFormComplete = ixs.length === (abilitySet.choose.count || 1);
 			ixs.map(it => abilitySet.choose.from[it]).forEach(ab => {
 				const amount = abilitySet.choose.amount || 1;
 				out[ab] = (out[ab] || 0) + amount;
@@ -680,6 +637,10 @@ export class StatGenUiCompAsi extends BaseComponent {
 		return {isFormComplete, out};
 	}
 
+	/**
+	 * @return {{isFormComplete: boolean, data: Object<string, number>, feats: Object<string, Array<?{uid: ?string, abilityChosen?: Object<string, number>}>>}}
+	 *   Whether all choices have been made; total ability bonuses; and feats by origin.
+	 */
 	getFormData () {
 		const outs = [];
 		const isFormCompletes = [];
@@ -691,11 +652,10 @@ export class StatGenUiCompAsi extends BaseComponent {
 		this._getFormData_getForNamespace_additional(outs, isFormCompletes, feats, "background");
 
 		const data = {};
-		outs.filter(Boolean).forEach(abilBonuses => Object.entries(abilBonuses).forEach(([ab, bonus]) => data[ab] = (data[ab] || 0) + bonus));
+		outs.forEach(bonuses => Object.entries(bonuses).forEach(([ab, bonus]) => data[ab] = (data[ab] || 0) + bonus));
 
 		return {
 			isFormComplete: isFormCompletes.every(Boolean),
-			dataPerAsi: outs,
 			data,
 			feats,
 		};

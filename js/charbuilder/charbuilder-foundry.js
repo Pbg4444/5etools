@@ -1104,14 +1104,14 @@ export class CharBuilderFoundry {
 		const raceDoc = itemsByType("race")[0] || (typeof sys.details?.race === "string" && sys.details.race && !items.some(it => it._id === sys.details.race) ? {name: sys.details.race} : null);
 		if (raceDoc) {
 			const race = this._findByName(ui.races, raceDoc, {isModern, fnGetNames: this._getRaceNames.bind(this)});
-			if (race) ui.statGenUi.ixRace = ui.races.indexOf(race);
+			if (race) ui.statGenUi.state.common_ixRace = ui.races.indexOf(race);
 			else warnings.push(`Species "${raceDoc.name}" was not found.`);
 		}
 
 		const bgDoc = itemsByType("background")[0] || (typeof sys.details?.background === "string" && sys.details.background && !items.some(it => it._id === sys.details.background) ? {name: sys.details.background} : null);
 		if (bgDoc) {
 			const bg = this._findByName(ui.backgrounds, bgDoc, {isModern});
-			if (bg) ui.statGenUi.ixBackground = ui.backgrounds.indexOf(bg);
+			if (bg) ui.statGenUi.state.common_ixBackground = ui.backgrounds.indexOf(bg);
 			else warnings.push(`Background "${bgDoc.name}" was not found.`);
 		}
 		// endregion

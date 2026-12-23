@@ -6,6 +6,7 @@ import {CharBuilderTransfer} from "./charbuilder/charbuilder-transfer.js";
 import {CharBuilderHistory} from "./charbuilder/charbuilder-history.js";
 import {CharBuilderIcon} from "./charbuilder/charbuilder-icon.js";
 import {CharBuilderData} from "./charbuilder/charbuilder-data.js";
+import {CharBuilderStatGenUi} from "./charbuilder/charbuilder-statgen-ui.js";
 import {CharBuilderStore} from "./charbuilder/charbuilder-store.js";
 import {CharBuilderUtil} from "./charbuilder/charbuilder-util.js";
 import {CharSheetUi} from "./charbuilder/charsheet-ui.js";
@@ -352,8 +353,7 @@ class CharBuilderPage {
 		const stateEncoded = rest.join(HASH_PART_SEP);
 
 		// Ability score modes, as linked to by e.g. the "Point Buy" rule
-		const ixStatgenTab = this._ui.statGenUi.MODES.indexOf(mode);
-		const isStatgenMode = !!~ixStatgenTab;
+		const isStatgenMode = CharBuilderStatGenUi.MODES.includes(mode);
 		const isStep = CHARBUILDER_STEPS.some(it => it.id === mode);
 
 		// Shared link; load as a new character
@@ -376,7 +376,7 @@ class CharBuilderPage {
 		if (isStatgenMode) {
 			this._doShowWizard(CHARBUILDER_STEP_ABILITIES);
 			// Avoid changing the scores of a character which already uses a mode
-			if (!this._ui.state.statgenIxTab) this._ui.statGenUi.ixActiveTab = ixStatgenTab;
+			if (!this._ui.state.statgenIxTab) this._ui.statGenUi.mode = mode;
 			return;
 		}
 		this._doShowWizard(mode);

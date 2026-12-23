@@ -66,6 +66,47 @@ describe("Character builder saved states", () => {
 		expect(CharBuilderSavedState.getBuilderState({wildShape}, DEFAULTS_BUILDER).wildShape).toEqual(wildShape);
 	});
 
+	it("Should check ability score generation state", () => {
+		const defaults = {
+			common_ixRace: null,
+			common_cntAsi: 0,
+			common_cntFeatsCustom: 0,
+			common_backgroundChoiceMetasWeighted: [],
+			rolled_rolls: [],
+			pb_rules: [{id: "a", entity: {score: 8, cost: 0}}],
+		};
+
+		expect(CharBuilderSavedState.getStatGenState({
+			common_ixRace: HOSTILE,
+			common_cntAsi: 1e9,
+			common_cntFeatsCustom: HOSTILE,
+			common_backgroundChoiceMetasWeighted: [null, {ability: "str", amount: "2", ix: 0}, {ability: HOSTILE, amount: 1}],
+			common_asi_custom_0_ixFeat: HOSTILE,
+			common_asi_custom_0_featAbilityChooseFrom__length: 1e9,
+			rolled_rolls: [null, {total: HOSTILE}, {total: 12, txt: "[6]+[6]"}],
+			pb_rules: [null, {id: "b"}],
+		}, defaults)).toEqual({
+			common_ixRace: null,
+			common_cntAsi: 20,
+			common_cntFeatsCustom: 0,
+			common_backgroundChoiceMetasWeighted: [{ability: "str", amount: 2, ix: 0}],
+			common_asi_custom_0_ixFeat: null,
+			common_asi_custom_0_featAbilityChooseFrom__length: 20,
+			rolled_rolls: [{total: 0, txt: ""}, {total: 12, txt: "[6]+[6]"}],
+			pb_rules: defaults.pb_rules,
+		});
+
+		const valid = {
+			...defaults,
+			common_ixRace: 3,
+			common_cntAsi: 2,
+			common_asi_ability_0_mode: "feat",
+			common_asi_ability_0_ixFeat: 12,
+			common_asi_ability_0_featAbilityChooseFrom__isActive_1: true,
+		};
+		expect(CharBuilderSavedState.getStatGenState(valid, defaults)).toEqual(valid);
+	});
+
 	it("Should make the user's own text safe to render", () => {
 		expect(CharBuilderUtil.getEntriesFromText(" One & {@b two}\n\nThree ")).toEqual(["One &amp; {@b two}", "Three"]);
 		expect(CharBuilderUtil.getEntriesFromText("Manuscript: <i>old</i>")).toEqual(["Manuscript: &lt;i>old&lt;/i>"]);

@@ -1,10 +1,11 @@
-export class StatGenUiRenderableCollectionPbRules extends RenderableCollectionGenericRows {
+/** Rows of the point buy cost table. */
+export class CharBuilderStatGenPbRules extends RenderableCollectionGenericRows {
 	constructor (statGenUi, wrp) {
 		super(statGenUi, "pb_rules", wrp);
 	}
 
 	_getWrpRow () {
-		return veT`<div class="ve-flex ve-py-1 stripe-even ve-statgen-pb__row-cost"></div>`;
+		return veT`<div class="ve-flex ve-py-1 stripe-even ve-charbuilder-statgen__row-cost"></div>`;
 	}
 
 	_populateRow ({comp, wrpRow, entity}) {
@@ -31,13 +32,13 @@ export class StatGenUiRenderableCollectionPbRules extends RenderableCollectionGe
 			});
 
 		veT(wrpRow)`
-			<div class="ve-statgen-pb__col-cost ve-flex-vh-center">${comp._state.score}</div>
-			<div class="ve-statgen-pb__col-cost ve-flex-vh-center">${Parser.getAbilityModifier(comp._state.score)}</div>
-			<div class="ve-statgen-pb__col-cost ve-flex-vh-center ve-px-3">
+			<div class="ve-charbuilder-statgen__col-cost ve-flex-vh-center">${comp._state.score}</div>
+			<div class="ve-charbuilder-statgen__col-cost ve-flex-vh-center">${Parser.getAbilityModifier(comp._state.score)}</div>
+			<div class="ve-charbuilder-statgen__col-cost ve-flex-vh-center ve-px-3">
 				${dispCost}
 				${iptCost}
 			</div>
-			<div class="ve-statgen-pb__col-cost-delete">${btnDelete}</div>
+			<div class="ve-charbuilder-statgen__col-cost-delete">${btnDelete}</div>
 		`;
 
 		const hkRules = () => {

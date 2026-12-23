@@ -11,6 +11,8 @@ export class CharBuilderSavedState {
 		return Number.isFinite(num) ? num : fallback;
 	}
 
+	static _getNumberOrNull (val) { return val == null ? null : this._getNumber(val, null); }
+
 	static _getNumbers (obj) { return Object.fromEntries(Object.entries(this._isObject(obj) ? obj : {}).map(([k, v]) => [k, this._getNumber(v)])); }
 
 	static _getObjects (arr) { return arr.filter(it => this._isObject(it)); }
@@ -50,10 +52,41 @@ export class CharBuilderSavedState {
 		return out;
 	}
 
+	static _MAX_ASIS = 20;
+
+	/** Unlike the builder's own state, includes any other properties, as these are added per feat. */
+	static getStatGenState (state, defaults) {
+		const out = this.getOfDefaultTypes(state, defaults);
+
+		// Indices and scores, or `null` if not chosen
+		Object.keys(out)
+			.filter(k => defaults[k] === null || /_(?:ixFeat|ixFeatAbility|ixSel|asiPointOne|asiPointTwo)$/.test(k))
+			.forEach(k => out[k] = this._getNumberOrNull(out[k]));
+		Object.keys(out)
+			.filter(k => /^common_cnt(?:Asi|FeatsCustom)$|__length$/.test(k))
+			.forEach(k => out[k] = Math.max(0, Math.min(this._MAX_ASIS, Math.round(this._getNumber(out[k])))));
+
+		out.rolled_rolls = this._getObjects(out.rolled_rolls).map(({total, txt}) => ({total: this._getNumber(total), txt: `${txt || ""}`}));
+
+		out.pb_rules = this._getObjects(out.pb_rules)
+			.filter(({entity}) => this._isObject(entity))
+			.map(({id, entity}) => ({id: `${id}`, entity: {score: this._getNumber(entity.score), cost: this._getNumber(entity.cost)}}));
+		if (!out.pb_rules.length) out.pb_rules = defaults.pb_rules;
+
+		Object.keys(out)
+			.filter(k => /^common_(?:race|background)ChoiceMetas(?:From|Weighted)$/.test(k))
+			.forEach(k => {
+				out[k] = this._getObjects(out[k])
+					.filter(({ability}) => Parser.ABIL_ABVS.includes(ability))
+					.map(it => ({...it, amount: this._getNumber(it.amount)}));
+			});
+
+		return out;
+	}
+
 	/** @see CharBuilderCreatures.getForm */
 	static _getForm (form) {
 		if (!this._isObject(form) || typeof form.uid !== "string") return null;
-		const getNumberOrNull = val => val == null ? null : this._getNumber(val);
 		return {
 			uid: form.uid,
 			name: `${form.name || form.uid.split("|")[0]}`,
@@ -67,8 +100,8 @@ export class CharBuilderSavedState {
 				range: `${atk.range || "5 ft."}`,
 				notes: this._getStrings(atk.notes instanceof Array ? atk.notes : []),
 			})),
-			hpMax: getNumberOrNull(form.hpMax),
-			hpCurrent: getNumberOrNull(form.hpCurrent),
+			hpMax: this._getNumberOrNull(form.hpMax),
+			hpCurrent: this._getNumberOrNull(form.hpCurrent),
 		};
 	}
 }

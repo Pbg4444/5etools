@@ -1,4 +1,3 @@
-import {StatGenUi} from "../statgen/statgen-ui.js";
 import {ModalFilterClasses} from "../filter-classes-raw.js";
 import {CharBuilderUtil} from "./charbuilder-util.js";
 import {CharBuilderStepBase} from "./charbuilder-step-base.js";
@@ -24,13 +23,11 @@ import {CharBuilderStepSpells} from "./charbuilder-step-spells.js";
 import {CharBuilderStepEquipment} from "./charbuilder-step-equipment.js";
 import {CharBuilderStepDetails} from "./charbuilder-step-details.js";
 import {CharBuilderStepOverview} from "./charbuilder-step-overview.js";
+import {CharBuilderStatGenUi} from "./charbuilder-statgen-ui.js";
 import {CharBuilderSummary} from "./charbuilder-summary.js";
 import {CharBuilderSavedState} from "./charbuilder-saved-state.js";
 
 export class CharBuilderUi extends BaseComponent {
-	// The "Select..." mode
-	static _IX_STATGEN_TAB_DEFAULT = 0;
-
 	/**
 	 * @param opts
 	 * @param opts.races
@@ -61,37 +58,13 @@ export class CharBuilderUi extends BaseComponent {
 		this._modalFilterClasses = new ModalFilterClasses({namespace: "charbuilder.classes", allData: this._classes});
 		this._modalFilterOptionalFeatures = new ModalFilterOptionalFeatures({namespace: "charbuilder.optionalfeatures", isRadio: true, allData: this._optionalfeatures});
 
-		this._statGenUi = new StatGenUi({
-			races: this._races,
-			backgrounds: this._backgrounds,
-			feats: this._feats,
-			isCharacterMode: true,
-			isFvttMode: true,
-			modalFilterRaces: this._modalFilterRaces,
-			modalFilterBackgrounds: this._modalFilterBackgrounds,
-			modalFilterFeats: this._modalFilterFeats,
-		});
+		this._statGenUi = new CharBuilderStatGenUi({parent: this});
 
 		this._summary = new CharBuilderSummary({parent: this});
 
 		this._lockBaseline = null;
 		this._isForceEdit = false;
 		this._isLocksSuspended = false;
-		this._statGenUi.setFnIsLocked(({kind, namespace, ix}) => this.isLocked(({builder, statgen}) => {
-			switch (kind) {
-				case "base": return !!builder.statgenIxTab;
-				case "asi": {
-					const props = this._statGenUi.getPropsAsi(ix, namespace);
-					return [props.propIxAsiPointOne, props.propIxFeat, props.propSaveLoadFeatHash].some(prop => statgen[prop] != null);
-				}
-				case "additionalFeats": {
-					const {propPrefix} = this._statGenUi.getPropsAdditionalFeats_(namespace);
-					return Object.entries(statgen).some(([k, v]) => k.startsWith(propPrefix) && k.endsWith("_ixFeat") && v != null);
-				}
-				default: return false;
-			}
-		}));
-
 		this._steps = {
 			[CHARBUILDER_STEP_CLASS]: new CharBuilderStepClass({parent: this}),
 			[CHARBUILDER_STEP_SPECIES]: new CharBuilderStepSpecies({parent: this}),
@@ -275,12 +248,9 @@ export class CharBuilderUi extends BaseComponent {
 	}
 
 	getAbilityScores () {
-		const totals = this._statGenUi.getTotals();
-		const scores = totals.totals[totals.mode] || {};
+		const scores = this._statGenUi.getScores();
 		return this._summary.getAbilityScoresWithFeats(Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: Number(scores[ab]) || 0})));
 	}
-
-	static _IX_STATGEN_TAB_MANUAL = 4;
 
 	/** Set final ability scores, using the "manual" mode, and accounting for bonuses added by the stat generator. */
 	setAbilityScoreTotals (totals) {
@@ -289,8 +259,7 @@ export class CharBuilderUi extends BaseComponent {
 		const totalsCur = this.getAbilityScores();
 		const totalsNxt = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: totals[ab] ?? totalsCur[ab] ?? 10}));
 
-		this._state.statgenIxTab = this.constructor._IX_STATGEN_TAB_MANUAL;
-		this._statGenUi.ixActiveTab = this.constructor._IX_STATGEN_TAB_MANUAL;
+		this._statGenUi.mode = "manual";
 
 		this._statGenUi.proxyAssignSimple("state", getManualState(totalsNxt));
 		const withBonuses = this.getAbilityScores();
@@ -353,7 +322,6 @@ export class CharBuilderUi extends BaseComponent {
 
 	_doRefreshLocks () {
 		(this._lockTargets || new Map()).forEach((fn, ele) => CharBuilderStepBase.doApplyLock(ele, this.isLocked(fn)));
-		this._statGenUi.doRefreshLocks();
 	}
 
 	get isLockable () { return !!this._lockBaseline; }
@@ -394,7 +362,9 @@ export class CharBuilderUi extends BaseComponent {
 
 	async pInit () {
 		CharBuilderStepBase.doInitSelCloseOnSelect();
-		await this._statGenUi.pInit();
+		await this._modalFilterRaces.pPopulateHiddenWrapper();
+		await this._modalFilterBackgrounds.pPopulateHiddenWrapper();
+		await this._modalFilterFeats.pPopulateHiddenWrapper();
 		// Populate the item filter on first use, for performance
 		await this._modalFilterClasses.pPopulateHiddenWrapper();
 		await this._modalFilterOptionalFeatures.pPopulateHiddenWrapper();
@@ -404,20 +374,10 @@ export class CharBuilderUi extends BaseComponent {
 			const cnt = this.getClassMetas()
 				.map(meta => CharBuilderUtil.getAsiCount(meta))
 				.sum();
-			if (this._statGenUi.state.common_cntAsi !== cnt) this._statGenUi.common_cntAsi = cnt;
+			this._statGenUi.state.common_cntAsi = cnt;
 		};
 		this._addHookBase("classes", hkCntAsi);
 		hkCntAsi();
-
-		// Save the stat generator's active mode with the character
-		this._statGenUi.addHookActiveTag(() => {
-			if (this._state.statgenIxTab !== this._statGenUi.ixActiveTab) this._state.statgenIxTab = this._statGenUi.ixActiveTab;
-		});
-		const hkStatgenTab = () => {
-			if (this._statGenUi.ixActiveTab !== this._state.statgenIxTab) this._statGenUi.ixActiveTab = this._state.statgenIxTab;
-		};
-		this._addHookBase("statgenIxTab", hkStatgenTab);
-		hkStatgenTab();
 	}
 
 	render (parent) {
@@ -670,7 +630,7 @@ export class CharBuilderUi extends BaseComponent {
 
 	setStateFrom (saved) {
 		const {builder, statgen} = MiscUtil.copyFast(saved);
-		this._statGenUi.setStateFrom({state: CharBuilderSavedState.getOfDefaultTypes(statgen?.state, this._statGenUi._getDefaultState())}, true);
+		this._statGenUi.setStateFrom({state: CharBuilderSavedState.getStatGenState(statgen?.state, this._statGenUi._getDefaultState())}, true);
 		super.setStateFrom({state: CharBuilderSavedState.getBuilderState(builder?.state, this._getDefaultState())}, true);
 	}
 
@@ -707,7 +667,8 @@ export class CharBuilderUi extends BaseComponent {
 	_getDefaultState () {
 		return {
 			ixStep: 0,
-			statgenIxTab: CharBuilderUi._IX_STATGEN_TAB_DEFAULT,
+			/** @see CharBuilderStatGenUi.MODES */
+			statgenIxTab: 0,
 
 			// region Class
 			classes: [],

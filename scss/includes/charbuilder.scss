@@ -15,23 +15,8 @@
 		min-height: 0;
 	}
 
-	// Hide the stat generator's species/background pickers, as these have their own steps
-	.ve-charbuilder__wrp-statgen .ve-statgen__sel-entity-lbl,
-	.ve-charbuilder__wrp-statgen .ve-statgen__sel-entity-row {
-		display: none !important;
-	}
-
-	// Reset the stat generator's tab panel
-	.ve-charbuilder__wrp-statgen.ve-statgen .ve-ui-tab-side__wrp-tab {
-		height: auto !important;
-		overflow: visible !important;
-		border-color: transparent;
-		background: transparent;
-	}
-
 	// Locked choices; see "Force Edit"
-	.ve-charbuilder--locked,
-	.ve-statgen--locked {
+	.ve-charbuilder--locked {
 		opacity: 0.6;
 		filter: grayscale(0.5);
 	}
@@ -383,6 +368,107 @@
 			resize: vertical;
 		}
 	}
+
+	// region Ability scores
+	.ve-charbuilder__wrp-statgen .ve-charbuilder-statgen {
+		&__btn-reset {
+			right: -3px;
+			width: vars.$h-ipt-xs;
+			height: vars.$h-ipt-xs;
+		}
+
+		&__ipt {
+			width: 42px;
+			height: 24px;
+
+			&[readonly] {
+				background-color: vars.$rgb-border-grey--muted;
+			}
+
+			&--sel {
+				width: 64px;
+				text-align-last: center;
+			}
+		}
+
+		&__btn-tashas {
+			line-height: 14px;
+			width: 16px;
+			height: 16px;
+
+			.glyphicon {
+				left: -0.6px;
+			}
+		}
+
+		&__header {
+			height: vars.$h-ipt-xs;
+
+			&--group {
+				border-bottom: 1px solid vars.$rgb-border-grey--trans;
+			}
+
+			&--choose-from {
+				min-width: 40px;
+			}
+		}
+
+		&__cell {
+			height: 24px;
+			min-width: 36px;
+		}
+
+		&__wrp-rolls {
+			border: 1px solid vars.$rgb-border-grey--trans;
+			border-radius: 3px;
+		}
+
+		&__disp-roll {
+			min-width: 24px;
+		}
+
+		// region Point buy
+		&__ipt-budget {
+			width: 70px;
+
+			&--error {
+				border-color: #f00;
+			}
+		}
+
+		&__col-cost {
+			width: 90px;
+		}
+
+		&__col-cost-delete {
+			width: 26px;
+		}
+
+		&__row-cost {
+			min-height: 27px;
+		}
+		// endregion
+
+		// region Ability score increases and feats
+		&__asi-row {
+			border-bottom: 1px solid vars.$rgb-border-grey--trans;
+		}
+
+		&__asi-cell {
+			width: 52px;
+		}
+
+		&__asi-plus {
+			left: -1px;
+		}
+
+		&__asi-cell-feat {
+			width: 40px;
+			min-height: 20px;
+		}
+		// endregion
+	}
+	// endregion
 
 	// region Character sheet
 	// region Character icon

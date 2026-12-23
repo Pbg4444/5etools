@@ -1,7 +1,7 @@
 import {PAGE_GENERATORS_LISTPAGE} from "./generate-pages-page-generator-config-list.js";
 import {PAGE_GENERATORS_REDIRECT} from "./generate-pages-page-generator-config-redirect.js";
 import {PAGE_GENERATORS_ADVENTURE_BOOK} from "./generate-pages-page-generator-config-advbook.js";
-import {PageGeneratorGeneric, PageGeneratorRedirectBase} from "./generate-pages-page-generator.js";
+import {PageGeneratorGeneric} from "./generate-pages-page-generator.js";
 import {PAGE_GENERATORS_TABLEPAGE} from "./generate-pages-page-generator-config-tablepage.js";
 import {PAGE_GENERATORS_MANAGER} from "./generate-pages-page-generator-config-manager.js";
 import {PAGE_GENERATORS_SEO_INDEX} from "./generate-pages-page-generator-config-seo.js";
@@ -389,17 +389,6 @@ class _PageGeneratorCharbuilder extends PageGeneratorGeneric {
 	];
 }
 
-class _PageGeneratorStatgen extends PageGeneratorRedirectBase {
-	_page = UrlUtil.PG_STATGEN;
-
-	_pageTitle = "Statgen";
-	_pageDescription = "The Stat Generator is now part of the Character Builder.";
-
-	_redirectHref = UrlUtil.PG_CHARBUILDER;
-	_redirectMessage = "the Character Builder";
-	_redirectIsPreserveHash = true;
-}
-
 export const PAGE_GENERATORS = 	[
 	...PAGE_GENERATORS_LISTPAGE,
 	...PAGE_GENERATORS_REDIRECT,
@@ -425,6 +414,5 @@ export const PAGE_GENERATORS = 	[
 	new _PageGeneratorPrivacyPolicy(),
 	new _PageGeneratorRenderdemo(),
 	new _PageGeneratorSearch(),
-	new _PageGeneratorStatgen(),
 	new _PageGeneratorCharbuilder(),
 ];
