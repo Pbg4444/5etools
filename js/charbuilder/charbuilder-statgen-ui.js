@@ -1,6 +1,7 @@
 import {CharBuilderStatGenAsi} from "./charbuilder-statgen-asi.js";
 import {CharBuilderStatGenBackground, CharBuilderStatGenSpecies} from "./charbuilder-statgen-entity.js";
 import {CharBuilderStatGenPbRules} from "./charbuilder-statgen-pb-rules.js";
+import {CharBuilderUtil} from "./charbuilder-util.js";
 import {VetoolsConfig} from "../utils-config/utils-config-config.js";
 import {SITE_STYLE__ONE} from "../consts.js";
 
@@ -34,6 +35,9 @@ export class CharBuilderStatGenUi extends BaseComponent {
 		this._renderBackground = new CharBuilderStatGenBackground({parent: this});
 
 		this._isSettingStateFromOverwrite = false;
+
+		// Saved entities which are not loaded, e.g. homebrew; see `getSaveableState`
+		this._unresolvedHashes = {};
 	}
 
 	/* -------------------------------------------- */
@@ -87,9 +91,6 @@ export class CharBuilderStatGenUi extends BaseComponent {
 			propIxFeat: `${prefix}ixFeat`,
 			propIxFeatAbility: `${prefix}ixFeatAbility`,
 			propFeatAbilityChooseFrom: `${prefix}featAbilityChooseFrom`,
-
-			// Used in saved characters only
-			propSaveLoadFeatHash: `_${prefix}hash`,
 		};
 	}
 
@@ -108,6 +109,43 @@ export class CharBuilderStatGenUi extends BaseComponent {
 			propIxFeatAbility: `${prefix}ixFeatAbility`,
 			propFeatAbilityChooseFrom: `${prefix}featAbilityChooseFrom`,
 		};
+	}
+
+	static _RX_PROP_IX_FEAT = /^common_(?:asi|additionalFeats)_.+_ixFeat$/;
+	static _RX_PROP_FEAT_HASH = /^_common_(?:asi|additionalFeats)_.+_hash$/;
+
+	/** Get the property used in saved characters, which refer to feats by hash. */
+	static getPropFeatHash (propIxFeat) { return `_${propIxFeat.replace(/ixFeat$/, "hash")}`; }
+
+	static _getPropIxFromHash (propHash) {
+		switch (propHash) {
+			case "_pb_raceHash": return "common_ixRace";
+			case "_pb_backgroundHash": return "common_ixBackground";
+			default: return propHash.replace(/^_(.+)hash$/, "$1ixFeat");
+		}
+	}
+
+	/** Get the name of a chosen species/background which is not loaded, e.g. homebrew. */
+	getEntityNameNotLoaded (propHash) {
+		const hash = this._unresolvedHashes[propHash];
+		return hash ? CharBuilderUtil.getNameFromHash(hash) : null;
+	}
+
+	/** Get the names of chosen entities which are not loaded, e.g. homebrew. */
+	getNamesNotLoaded () {
+		return Object.entries(this._unresolvedHashes)
+			.filter(([propHash]) => (this._state[this.constructor._getPropIxFromHash(propHash)] ?? -1) === -1)
+			.map(([, hash]) => CharBuilderUtil.getNameFromHash(hash));
+	}
+
+	/** Get the hash of a chosen feat which is not loaded, e.g. homebrew. */
+	getUnresolvedFeatHash (propIxFeat) {
+		if (this._state[propIxFeat] != null) return null;
+		return this._unresolvedHashes[this.constructor.getPropFeatHash(propIxFeat)] || null;
+	}
+
+	doClearUnresolvedFeats (prefix) {
+		Object.keys(this._unresolvedHashes).filter(k => k.startsWith(`_${prefix}`)).forEach(k => delete this._unresolvedHashes[k]);
 	}
 
 	/* -------------------------------------------- */
@@ -258,6 +296,7 @@ export class CharBuilderStatGenUi extends BaseComponent {
 	}
 
 	doResetAll () {
+		this._unresolvedHashes = {};
 		this._proxyAssignSimple("state", this._getDefaultState(), true);
 	}
 
@@ -957,7 +996,7 @@ export class CharBuilderStatGenUi extends BaseComponent {
 			if (!ent) {
 				delete out.state[propIxEntity];
 				// Maintain saved entities which are not loaded, e.g. homebrew
-				if (this._unresolvedHashes?.[propHash]) out.state[propHash] = this._unresolvedHashes[propHash];
+				if (this._unresolvedHashes[propHash]) out.state[propHash] = this._unresolvedHashes[propHash];
 				return;
 			}
 
@@ -979,18 +1018,17 @@ export class CharBuilderStatGenUi extends BaseComponent {
 			propHash: "_pb_backgroundHash",
 		});
 
-		for (let i = 0; i < (out.state.common_cntFeatsCustom || 0); ++i) {
-			const {propIxFeat, propSaveLoadFeatHash} = this.getPropsAsi(i, "custom");
-
-			const feat = out.state[propIxFeat] == null || !~this._state[propIxFeat] ? null : this.feats[out.state[propIxFeat]];
-			if (!feat) {
-				if (this._unresolvedHashes?.[propSaveLoadFeatHash]) out.state[propSaveLoadFeatHash] = this._unresolvedHashes[propSaveLoadFeatHash];
-				continue;
-			}
-
-			out.state[propSaveLoadFeatHash] = UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_FEATS](feat);
-			delete out.state[propIxFeat];
-		}
+		// Indices change with e.g. homebrew
+		Object.keys(out.state)
+			.filter(propIxFeat => this.constructor._RX_PROP_IX_FEAT.test(propIxFeat))
+			.forEach(propIxFeat => {
+				const feat = this.feats[out.state[propIxFeat]];
+				delete out.state[propIxFeat];
+				if (feat) out.state[this.constructor.getPropFeatHash(propIxFeat)] = UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_FEATS](feat);
+			});
+		Object.keys(this._unresolvedHashes)
+			.filter(propHash => this.constructor._RX_PROP_FEAT_HASH.test(propHash))
+			.forEach(propHash => out.state[propHash] ??= this._unresolvedHashes[propHash]);
 
 		return out;
 	}
@@ -1002,7 +1040,15 @@ export class CharBuilderStatGenUi extends BaseComponent {
 
 		saved.state.common_isAllowTashasRules = VetoolsConfig.get("styleSwitcher", "style") !== SITE_STYLE__ONE;
 
-		// Saved entities which are not loaded; see `getSaveableState`
+		// Trim the ASI/feat state to the max count of ASIs/feats
+		const counts = {ability: saved.state.common_cntAsi || 0, custom: saved.state.common_cntFeatsCustom || 0};
+		Object.keys(saved.state)
+			.filter(k => {
+				const m = /^_?common_asi_([a-z]+)_(\d+)_/.exec(k);
+				return m && Number(m[2]) >= (counts[m[1]] || 0);
+			})
+			.forEach(k => delete saved.state[k]);
+
 		this._unresolvedHashes = {};
 
 		const handleEntityHash = ({propHash, page, entities, propIxEntity}) => {
@@ -1030,18 +1076,14 @@ export class CharBuilderStatGenUi extends BaseComponent {
 			propIxEntity: "common_ixBackground",
 		});
 
-		for (let i = 0; i < (saved.state.common_cntFeatsCustom || 0); ++i) {
-			const {propIxFeat, propSaveLoadFeatHash} = this.getPropsAsi(i, "custom");
-
-			if (!saved.state?.[propSaveLoadFeatHash]) continue;
-
-			const ixEntity = this.feats.findIndex(ent => {
-				const hash = UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_FEATS](ent);
-				return hash === saved.state[propSaveLoadFeatHash];
+		const featHashes = new Map(this.feats.map((feat, ix) => [UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_FEATS](feat), ix]));
+		Object.keys(saved.state)
+			.filter(propHash => this.constructor._RX_PROP_FEAT_HASH.test(propHash))
+			.forEach(propHash => {
+				const ixFeat = featHashes.get(saved.state[propHash]);
+				if (ixFeat != null) saved.state[this.constructor._getPropIxFromHash(propHash)] = ixFeat;
+				else this._unresolvedHashes[propHash] = saved.state[propHash];
 			});
-			if (~ixEntity) saved.state[propIxFeat] = ixEntity;
-			else this._unresolvedHashes[propSaveLoadFeatHash] = saved.state[propSaveLoadFeatHash];
-		}
 
 		const validKeys = new Set(Object.keys(this._getDefaultState()));
 		const validKeyPrefixes = [
@@ -1050,18 +1092,6 @@ export class CharBuilderStatGenUi extends BaseComponent {
 		];
 
 		Object.keys(saved.state).filter(k => !validKeys.has(k) && !validKeyPrefixes.some(it => k.startsWith(it))).forEach(k => delete saved.state[k]);
-
-		// region Trim the ASI/feat state to the max count of ASIs/feats
-		for (let i = saved.state.common_cntAsi || 0; i < 1000; ++i) {
-			const {propMode, prefix} = this.getPropsAsi(i, "ability");
-			if (saved.state[propMode]) Object.keys(saved.state).filter(k => k.startsWith(prefix)).forEach(k => delete saved.state[k]);
-		}
-
-		for (let i = saved.state.common_cntFeatsCustom || 0; i < 1000; ++i) {
-			const {propMode, prefix} = this.getPropsAsi(i, "custom");
-			if (saved.state[propMode]) Object.keys(saved.state).filter(k => k.startsWith(prefix)).forEach(k => delete saved.state[k]);
-		}
-		// endregion
 
 		this._isSettingStateFromOverwrite = isOverwrite;
 		try {

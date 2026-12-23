@@ -131,7 +131,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 				return `${lvl}: ${val ?? average}`;
 			});
 		const htmlLevels = ptsLevels.length && mode !== CharBuilderUtil.HP_MODE_AVERAGE
-			? `<div class="ve-small ve-muted ve-mt-1" title="Hit points from the hit die (before your Constitution modifier) for each new ${cls.name} level">Hit die (d${faces}) by level: ${ptsLevels.join(" \u00B7 ")}</div>`
+			? `<div class="ve-small ve-muted ve-mt-1" title="Hit points from the hit die (before your Constitution modifier) for each new ${cls.name.qq()} level">Hit die (d${faces}) by level: ${ptsLevels.join(" \u00B7 ")}</div>`
 			: `<div class="ve-small ve-muted ve-mt-1">Hit die: d${faces}; the average is ${average}, plus your Constitution modifier, for each new level.</div>`;
 
 		return veT`<div class="ve-flex-col ve-mt-2 ve-pt-2 ve-charbuilder__class-hp">
@@ -231,7 +231,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 		const meta = metaRaw && cls ? this._parent.getClassMetas().find(it => it.id === metaRaw.id) : null;
 
 		if (metaRaw?.classHash && !cls) {
-			veT`<div class="ve-small text-danger ve-mb-1"><span class="fas fa-triangle-exclamation ve-mr-1"></span>This character's class &quot;${decodeURIComponent(metaRaw.classHash).qq()}&quot; isn't loaded (e.g. its homebrew or prerelease content isn't). Load it, or choose another class.</div>`.vee.appendTo(wrpRows);
+			veT`${CharBuilderStepBase.getHtmlNotLoaded({kind: "class", name: CharBuilderUtil.getNameFromHash(metaRaw.classHash)})}`.vee.appendTo(wrpRows);
 		}
 
 		// Prevent multiclassing into another edition of the same class
@@ -431,7 +431,7 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 
 	_getClassInfoHtml ({cls, ix}) {
 		const parts = [];
-		if (cls.hd) parts.push(`<b>Hit Die:</b> d${cls.hd.faces}`);
+		if (cls.hd) parts.push(`<b>Hit Die:</b> d${CharBuilderUtil.getHitDieFaces(cls)}`);
 		if (cls.proficiency?.length && ix === 0) parts.push(`<b>Saving Throws:</b> ${cls.proficiency.map(ab => Parser.attAbvToFull(ab)).join(", ")}`);
 		if (cls.spellcastingAbility) parts.push(`<b>Spellcasting:</b> ${Parser.attAbvToFull(cls.spellcastingAbility)}${cls.casterProgression ? ` (${Parser.spCasterProgressionToFull(cls.casterProgression)})` : ""}`);
 
@@ -439,12 +439,13 @@ export class CharBuilderStepClass extends CharBuilderStepBase {
 			const reqs = cls.multiclassing?.requirements;
 			if (reqs) {
 				const scores = this._parent.getAbilityScores();
-				const isOr = !!reqs.or;
-				const reqEntries = Object.entries(isOr ? reqs.or[0] : reqs).filter(([ab]) => Parser.ABIL_ABVS.includes(ab));
-				const isMet = isOr
-					? reqEntries.some(([ab, val]) => (scores[ab] || 0) >= val)
-					: reqEntries.every(([ab, val]) => (scores[ab] || 0) >= val);
-				const txtReqs = reqEntries.map(([ab, val]) => `${Parser.attAbvToFull(ab)} ${val}`).join(isOr ? " or " : ", ");
+				const getAbilityEntries = obj => Object.entries(obj || {}).filter(([ab]) => Parser.ABIL_ABVS.includes(ab));
+				const isEntryMet = ([ab, val]) => (scores[ab] || 0) >= val;
+				const getText = (entries, joiner) => entries.map(([ab, val]) => `${Parser.attAbvToFull(ab)} ${val}`).join(joiner);
+				const reqEntries = getAbilityEntries(reqs);
+				const reqEntriesOrs = (reqs.or || []).map(getAbilityEntries).filter(it => it.length);
+				const isMet = reqEntries.every(isEntryMet) && reqEntriesOrs.every(entries => entries.some(isEntryMet));
+				const txtReqs = [...reqEntriesOrs.map(entries => getText(entries, " or ")), getText(reqEntries, ", ")].filter(Boolean).join("; ");
 				parts.push(`<b>Multiclass Prerequisites:</b> <span class="${isMet ? "text-success" : "text-danger"}" title="${isMet ? "Prerequisites met" : "Your current ability scores do not meet these prerequisites"}">${txtReqs}</span>`);
 			}
 		}

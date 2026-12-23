@@ -1,9 +1,14 @@
+import {PageFilterClassesRaw} from "../filter-classes-raw.js";
 import {VetoolsConfig} from "../utils-config/utils-config-config.js";
+import {CharBuilderDataRepair} from "./charbuilder-data-repair.js";
 import {UtilsEntityBackground} from "../utils/utils-entity-background.js";
 import {UtilsEntityRace} from "../utils/utils-entity-race.js";
 
 export class CharBuilderData {
-	/** @return {Promise<{races, backgrounds, feats, classes, spells, items, languages, optionalfeatures}>} */
+	/** Homebrew which could not be loaded, for display. */
+	static _problems = [];
+
+	/** @return {Promise<{races, backgrounds, feats, classes, spells, items, languages, optionalfeatures, problems: string[]}>} */
 	static async pLoadAll () {
 		// Start loading site data early, as it does not depend on prerelease/homebrew
 		this._pPreloadSite();
@@ -17,15 +22,15 @@ export class CharBuilderData {
 		const [races, backgrounds, feats, classes, spells, items, languages, optionalfeatures] = await Promise.all([
 			this._pLoadRaces(),
 			this._pLoadBackgrounds(),
-			this._pLoadSimple(UrlUtil.PG_FEATS, "feat"),
+			this._pLoadSimple(UrlUtil.PG_FEATS, "feat", {fnCheck: ent => PageFilterFeats.mutateForFilters(ent)}),
 			this._pLoadClasses(),
 			this._pLoadSpells(),
 			this._pLoadItems(),
 			this._pLoadSimple(UrlUtil.PG_LANGUAGES, "language"),
-			this._pLoadSimple(UrlUtil.PG_OPT_FEATURES, "optionalfeature"),
+			this._pLoadSimple(UrlUtil.PG_OPT_FEATURES, "optionalfeature", {name: "class option", fnCheck: ent => PageFilterOptionalFeatures.mutateForFilters(ent)}),
 		]);
 
-		return {races, backgrounds, feats, classes, spells, items, languages, optionalfeatures};
+		return {races, backgrounds, feats, classes, spells, items, languages, optionalfeatures, problems: this._problems};
 	}
 
 	static _pPreloadSite () {
@@ -45,46 +50,102 @@ export class CharBuilderData {
 		});
 	}
 
-	static async _pLoadAllForPage (page) {
+	/** Load homebrew (or prerelease) data, continuing without it on failure, as a single broken file should not prevent the site's own content from loading. */
+	static async _pLoadOptional ({pFnLoad, name}) {
+		try {
+			return await pFnLoad();
+		} catch (e) {
+			setTimeout(() => { throw e; });
+			this._problems.push(`all ${name}`);
+			return null;
+		}
+	}
+
+	/** Repair homebrew, and skip any which is too broken to use. */
+	static _getUsable (arr, {prop, name = prop, fnCheck = null}) {
+		return (arr || []).filter(ent => {
+			if (!ent) return false;
+			if (SourceUtil.isSiteSource(ent.source)) return true;
+			try {
+				CharBuilderDataRepair.mutRepair(ent, prop);
+				if (!ent.name || !ent.source) throw new Error(`Homebrew ${name} has no name or source!`);
+				fnCheck?.(ent);
+				return true;
+			} catch (e) {
+				setTimeout(() => { throw e; });
+				this._problems.push(`${ent.name || "(unnamed)"} (${name})`);
+				return false;
+			}
+		});
+	}
+
+	/**
+	 * @param page
+	 * @param prop
+	 * @param [opts]
+	 * @param [opts.name] For display.
+	 * @param [opts.fnCheck] Throws if the entity cannot be used.
+	 */
+	static async _pLoadAllForPage (page, prop, {name = prop, fnCheck = null} = {}) {
 		return [
 			...((await DataLoader.pCacheAndGetAllSite(page)) || []),
-			...((await DataLoader.pCacheAndGetAllPrerelease(page)) || []),
-			...((await DataLoader.pCacheAndGetAllBrew(page)) || []),
+			...this._getUsable(await this._pLoadOptional({pFnLoad: () => DataLoader.pCacheAndGetAllPrerelease(page), name: `prerelease ${name} data`}), {prop, name, fnCheck}),
+			...this._getUsable(await this._pLoadOptional({pFnLoad: () => DataLoader.pCacheAndGetAllBrew(page), name: `homebrew ${name} data`}), {prop, name, fnCheck}),
 		];
 	}
 
-	static async _pLoadSimple (page, prop) {
-		return this._getFilteredNonExcluded(await this._pLoadAllForPage(page), prop, page);
+	static async _pLoadSimple (page, prop, opts) {
+		return this._getFilteredNonExcluded(await this._pLoadAllForPage(page, prop, opts), prop, page);
 	}
 
 	static async _pLoadRaces () {
-		const cpyRaces = MiscUtil.copyFast(this._getFilteredNonExcluded(await this._pLoadAllForPage(UrlUtil.PG_RACES), "race", UrlUtil.PG_RACES));
 		const styleHint = VetoolsConfig.get("styleSwitcher", "style");
-		cpyRaces.forEach(ent => UtilsEntityRace.mutMigrateForVersion(ent, {styleHint}));
+		const fnMigrate = ent => UtilsEntityRace.mutMigrateForVersion(ent, {styleHint});
+		const races = await this._pLoadAllForPage(UrlUtil.PG_RACES, "race", {
+			name: "species",
+			fnCheck: ent => {
+				fnMigrate(MiscUtil.copyFast(ent));
+				PageFilterRaces.mutateForFilters(ent);
+			},
+		});
+		const cpyRaces = MiscUtil.copyFast(this._getFilteredNonExcluded(races, "race", UrlUtil.PG_RACES));
+		cpyRaces.forEach(fnMigrate);
 		return cpyRaces;
 	}
 
 	static async _pLoadBackgrounds () {
-		const cpyBackgrounds = MiscUtil.copyFast(this._getFilteredNonExcluded(await this._pLoadAllForPage(UrlUtil.PG_BACKGROUNDS), "background", UrlUtil.PG_BACKGROUNDS));
 		const styleHint = VetoolsConfig.get("styleSwitcher", "style");
-		cpyBackgrounds.forEach(ent => UtilsEntityBackground.mutMigrateForVersion(ent, {styleHint}));
+		const fnMigrate = ent => UtilsEntityBackground.mutMigrateForVersion(ent, {styleHint});
+		const backgrounds = await this._pLoadAllForPage(UrlUtil.PG_BACKGROUNDS, "background", {
+			fnCheck: ent => {
+				fnMigrate(MiscUtil.copyFast(ent));
+				PageFilterBackgrounds.mutateForFilters(ent);
+			},
+		});
+		const cpyBackgrounds = MiscUtil.copyFast(this._getFilteredNonExcluded(backgrounds, "background", UrlUtil.PG_BACKGROUNDS));
+		cpyBackgrounds.forEach(fnMigrate);
 		return cpyBackgrounds;
 	}
 
 	static async _pLoadClasses () {
 		const [site, prerelease, brew] = await Promise.all([
 			DataUtil.class.loadJSON(),
-			DataUtil.class.loadPrerelease(),
-			DataUtil.class.loadBrew(),
+			this._pLoadOptional({pFnLoad: () => DataUtil.class.loadPrerelease(), name: "prerelease class data"}),
+			this._pLoadOptional({pFnLoad: () => DataUtil.class.loadBrew(), name: "homebrew class data"}),
 		]);
 
-		const classes = [...(site.class || []), ...(prerelease.class || []), ...(brew.class || [])]
+		const getAll = (prop, opts) => [...(site[prop] || []), ...this._getUsable([...(prerelease?.[prop] || []), ...(brew?.[prop] || [])], {prop, ...opts})];
+
+		const classes = getAll("class", {fnCheck: cls => PageFilterClassesRaw.mutateForFilters({...cls, subclasses: []})})
 			.filter(cls => !ExcludeUtil.isExcluded(UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_CLASSES](cls), "class", cls.source))
 			.map(cls => ({...cls, subclasses: []}));
 
-		[...(site.subclass || []), ...(prerelease.subclass || []), ...(brew.subclass || [])]
+		const getKey = (name, source) => `${name}|${source || Parser.SRC_PHB}`.toLowerCase();
+		const classLookup = new Map(classes.toReversed().map(cls => [getKey(cls.name, cls.source), cls]));
+
+		getAll("subclass")
 			.forEach(sc => {
-				const cls = classes.find(cls => cls.name === sc.className && cls.source === (sc.classSource || Parser.SRC_PHB));
+				const cls = classLookup.get(getKey(sc.className, sc.classSource));
 				if (!cls) return;
 				const hash = UrlUtil.URL_TO_HASH_BUILDER["subclass"]({...sc, className: cls.name, classSource: cls.source});
 				if (ExcludeUtil.isExcluded(hash, "subclass", sc.source)) return;
@@ -99,7 +160,11 @@ export class CharBuilderData {
 		Renderer.spell.populatePrereleaseLookup(await PrereleaseUtil.pGetBrewProcessed());
 		Renderer.spell.populateBrewLookup(await BrewUtil2.pGetBrewProcessed());
 
-		const spells = this._getFilteredNonExcluded(await this._pLoadAllForPage(UrlUtil.PG_SPELLS), "spell", UrlUtil.PG_SPELLS);
+		const spells = await this._pLoadSimple(UrlUtil.PG_SPELLS, "spell", {
+			fnCheck: sp => {
+				if (!Number.isInteger(sp.level) || !sp.school) throw new Error(`Homebrew spell "${sp.name}" has no level or school!`);
+			},
+		});
 		spells.forEach(sp => Renderer.spell.initBrewSources(sp));
 		return spells;
 	}
@@ -107,8 +172,8 @@ export class CharBuilderData {
 	static async _pLoadItems () {
 		const items = [
 			...(await Renderer.item.pBuildList()),
-			...(await Renderer.item.pGetItemsFromPrerelease()),
-			...(await Renderer.item.pGetItemsFromBrew()),
+			...this._getUsable(await this._pLoadOptional({pFnLoad: () => Renderer.item.pGetItemsFromPrerelease(), name: "prerelease item data"}), {prop: "item"}),
+			...this._getUsable(await this._pLoadOptional({pFnLoad: () => Renderer.item.pGetItemsFromBrew(), name: "homebrew item data"}), {prop: "item"}),
 		];
 		return this._getFilteredNonExcluded(items, "item", UrlUtil.PG_ITEMS);
 	}

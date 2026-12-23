@@ -58,7 +58,7 @@ export class CharSheetCasting {
 			if (pact?.count && pact.level >= sp.level) {
 				const way = {name: `Pact Magic slot (${Parser.getOrdinalForm(pact.level)} level)`, level: pact.level, remaining: pact.count - s.pactSpent, patch: {pactSlotsSpent: s.pactSpent + 1}};
 				// Warlocks prefer Pact Magic slots
-				if (grp.caster?.cls.name === "Warlock") out.unshift(way);
+				if (grp.caster?.isPact) out.unshift(way);
 				else out.push(way);
 			}
 		}

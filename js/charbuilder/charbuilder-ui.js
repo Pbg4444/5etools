@@ -214,6 +214,9 @@ export class CharBuilderUi extends BaseComponent {
 			.filter(Boolean);
 	}
 
+	/** The starting class gives additional proficiencies, and equipment. Other classes do not replace it if it is not loaded. */
+	getStartingClass () { return this.getClassMetas().find(({ix}) => ix === 0)?.cls || null; }
+
 	getTotalLevel () { return CharBuilderUtil.getTotalLevel(this.getClassMetas()); }
 
 	/**
@@ -225,23 +228,29 @@ export class CharBuilderUi extends BaseComponent {
 		const sg = saved?.statgen?.state || {};
 
 		const classes = (st.classes || [])
+			.filter(meta => meta.classHash)
 			.map(meta => {
 				const cls = this.getClassByHash(meta.classHash);
-				if (!cls) return null;
-				return {cls, sc: this.getSubclassByKey(cls, meta.scKey), level: Math.max(1, meta.level || 1)};
-			})
-			.filter(Boolean);
+				const sc = this.getSubclassByKey(cls, meta.scKey);
+				return {
+					name: cls ? cls.name : CharBuilderUtil.getNameFromHash(meta.classHash),
+					nameSubclass: sc ? sc.shortName || sc.name : null,
+					level: Math.max(1, meta.level || 1),
+				};
+			});
 
-		const getEntity = ({arr, hash, page}) => hash ? arr.find(ent => UrlUtil.URL_TO_HASH_BUILDER[page](ent) === hash) : null;
-		const race = getEntity({arr: this._races, hash: sg._pb_raceHash, page: UrlUtil.PG_RACES});
-		const background = getEntity({arr: this._backgrounds, hash: sg._pb_backgroundHash, page: UrlUtil.PG_BACKGROUNDS});
+		const getEntityName = ({arr, hash, page}) => {
+			if (!hash) return null;
+			const ent = arr.find(ent => UrlUtil.URL_TO_HASH_BUILDER[page](ent) === hash);
+			return ent ? CharBuilderUtil.getEntityDisplayName(ent) : CharBuilderUtil.getNameFromHash(hash);
+		};
 
 		return {
 			name: st.name?.trim() || null,
 			level: CharBuilderUtil.getTotalLevel(classes),
-			classesText: classes.map(({cls, sc, level}) => `${cls.name}${sc ? ` (${sc.shortName || sc.name})` : ""} ${level}`).join(" / "),
-			raceName: race ? CharBuilderUtil.getEntityDisplayName(race) : null,
-			backgroundName: background ? CharBuilderUtil.getEntityDisplayName(background) : null,
+			classesText: classes.map(({name, nameSubclass, level}) => `${name}${nameSubclass ? ` (${nameSubclass})` : ""} ${level}`).join(" / "),
+			raceName: getEntityName({arr: this._races, hash: sg._pb_raceHash, page: UrlUtil.PG_RACES}),
+			backgroundName: getEntityName({arr: this._backgrounds, hash: sg._pb_backgroundHash, page: UrlUtil.PG_BACKGROUNDS}),
 			isDeceased: !!st.isDeceased,
 			icon: st.icon || null,
 		};
@@ -374,7 +383,9 @@ export class CharBuilderUi extends BaseComponent {
 			const cnt = this.getClassMetas()
 				.map(meta => CharBuilderUtil.getAsiCount(meta))
 				.sum();
-			this._statGenUi.state.common_cntAsi = cnt;
+			// Keep choices made for classes which are not loaded, e.g. homebrew
+			const isAllLoaded = this._state.classes.every(({classHash}) => !classHash || this.getClassByHash(classHash));
+			this._statGenUi.state.common_cntAsi = isAllLoaded ? cnt : Math.max(cnt, this._statGenUi.state.common_cntAsi);
 		};
 		this._addHookBase("classes", hkCntAsi);
 		hkCntAsi();
@@ -555,7 +566,13 @@ export class CharBuilderUi extends BaseComponent {
 			return;
 		}
 		wrp.vee.empty();
-		step.render(wrp);
+		try {
+			step.render(wrp);
+		} catch (e) {
+			// Allow other steps to be used
+			wrp.vee.empty();
+			wrp.vee.appends(CharBuilderUtil.getEleError({name: "this step", e}));
+		}
 	}
 
 	/** Re-render the active step, if it is non-persistent. */
@@ -598,13 +615,7 @@ export class CharBuilderUi extends BaseComponent {
 		CHARBUILDER_STEPS.forEach(({id}) => {
 			const {dispStatus, btn} = this._stepNavMetas[id] || {};
 			if (!dispStatus) return;
-			let status;
-			try {
-				status = this._steps[id].getStatus?.() || {status: CHARBUILDER_STATUS_NONE};
-			} catch (e) {
-				setTimeout(() => { throw e; });
-				status = {status: CHARBUILDER_STATUS_NONE};
-			}
+			const status = this.getStepStatus(id) || {status: CHARBUILDER_STATUS_NONE};
 
 			switch (status.status) {
 				case CHARBUILDER_STATUS_COMPLETE: dispStatus.vee.html(`<span class="fas fa-circle-check ve-charbuilder__icn-complete"></span>`); break;
@@ -651,7 +662,15 @@ export class CharBuilderUi extends BaseComponent {
 		if (~ix && this.isStepVisible(stepId)) this._state.ixStep = ix;
 	}
 
-	getStepStatus (stepId) { return this._steps[stepId]?.getStatus?.() || null; }
+	getStepStatus (stepId) {
+		try {
+			return this._steps[stepId]?.getStatus?.() || null;
+		} catch (e) {
+			// Avoid preventing the character from being saved
+			setTimeout(() => { throw e; });
+			return null;
+		}
+	}
 
 	/** @return {?string} Excludes the overview; `null` if the character is complete. */
 	getFirstIncompleteStepId () {

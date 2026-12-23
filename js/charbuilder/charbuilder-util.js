@@ -72,12 +72,24 @@ export class CharBuilderUtil {
 	// region Class features
 
 	static getSubclassLevel (cls) {
-		if (!cls?.classFeatures) return null;
-		for (let i = 0; i < cls.classFeatures.length; ++i) {
-			const lvlFeatures = cls.classFeatures[i] || [];
-			if (lvlFeatures.some(it => it?.gainSubclassFeature)) return i + 1;
-		}
-		return null;
+		if (!cls) return null;
+		const ixLevel = (cls.classFeatures || []).findIndex(lvlFeatures => (lvlFeatures || []).some(it => it?.gainSubclassFeature));
+		if (~ixLevel) return ixLevel + 1;
+
+		// Homebrew classes may not mark the level
+		if (!cls.subclasses?.length) return null;
+		const levels = cls.subclasses.flatMap(sc => (sc.subclassFeatures || []).flat().map(it => it?.level)).filter(Boolean);
+		return levels.length ? Math.min(...levels) : 3;
+	}
+
+	static _BASE_CLASS_NAMES = ["Artificer", "Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard"];
+
+	/** Get the official class which a homebrew class is a version of, e.g. "Monk" for "Alternate Monk"; otherwise, the class's name. */
+	static getBaseClassName (cls) {
+		if (!cls?.name) return null;
+		if (SourceUtil.isSiteSource(cls.source)) return cls.name;
+		const names = this._BASE_CLASS_NAMES.filter(name => new RegExp(`\\b${name}\\b`, "i").test(cls.name));
+		return names.length === 1 ? names[0] : cls.name;
 	}
 
 	/** The site scrolls `.viewport-wrapper`, where available. */
@@ -150,6 +162,10 @@ export class CharBuilderUtil {
 		}
 
 		return out.sort((a, b) => SortUtil.ascSort(a.level, b.level) || SortUtil.ascSort(Number(a.isSubclass), Number(b.isSubclass)));
+	}
+
+	static hasFeature (meta, nameLower) {
+		return this.getFeatures(meta).some(({entity}) => (entity.name || "").toLowerCase() === nameLower);
 	}
 
 	static getOptionalFeatureKey ({cls, sc, entity, isSubclass, level}) {
@@ -272,7 +288,10 @@ export class CharBuilderUtil {
 	// region Hit points
 
 	static getHitDieFaces (cls) {
-		return cls?.hd?.faces || 0;
+		if (!cls) return 0;
+		const {number, faces} = cls.hd || {};
+		// Homebrew may swap these
+		return Number(faces === 1 ? number : faces) || 8;
 	}
 
 	static getHitDieAverage (faces) { return Math.floor(faces / 2) + 1; }
@@ -371,14 +390,63 @@ export class CharBuilderUtil {
 		[4, 3, 3, 3, 3, 2, 2, 1, 1],
 	];
 
+	/** Homebrew casters without spell slots, e.g. using a pool of points. */
+	static CASTER_PROGRESSION_NONE = "none";
+
+	/** Get the class or subclass which provides spellcasting. */
+	static _getCasterMeta ({cls, sc}) {
+		for (const ent of [cls, sc]) {
+			if (ent?.casterProgression) return {ent, prog: ent.casterProgression};
+		}
+		for (const ent of [cls, sc]) {
+			const prog = this._getCasterProgressionFromTable(ent);
+			if (prog) return {ent, prog};
+		}
+		return null;
+	}
+
+	/** Homebrew may not specify a progression. */
+	static _getCasterProgressionFromTable (ent) {
+		if (!ent?.spellcastingAbility) return null;
+		const slots = this._getClassTableSpellSlots(ent, this.MAX_LEVEL);
+		if (slots) return slots.findLastIndex(it => it > 0) >= 5 ? "full" : "1/2";
+		if (this.getClassTableCell(ent, this._RX_COL_SPELL_SLOTS, 1) != null) return "pact";
+		const isCaster = ent.cantripProgression
+			|| ent.spellsKnownProgression
+			|| ent.preparedSpells
+			|| [this._RX_COL_CANTRIPS, this._RX_COL_SPELLS_KNOWN, this._RX_COL_SPELLS_PREPARED].some(rx => this.getClassTableCell(ent, rx, 1) != null);
+		return isCaster ? this.CASTER_PROGRESSION_NONE : null;
+	}
+
 	static getCasterProgression ({cls, sc}) {
-		return cls?.casterProgression || sc?.casterProgression || null;
+		return this._getCasterMeta({cls, sc})?.prog || null;
 	}
 
 	/** E.g. "Elf; High Elf Lineage" to "Elf (High Elf Lineage)" */
 	static getEntityDisplayName (ent) {
 		if (!ent?.name) return "";
 		return ent.name.replace(/^(.+?); (.+)$/, "$1 ($2)");
+	}
+
+	/** Get a message for a part of the page which failed to render, e.g. due to malformed homebrew. */
+	static getEleError ({name, e}) {
+		setTimeout(() => { throw e; });
+		return veT`<div class="ve-p-2 text-danger">Failed to display ${name}! ${VeCt.STR_SEE_CONSOLE}</div>`;
+	}
+
+	static TITLE_NOT_LOADED = "This isn't loaded, e.g. as its homebrew was removed.";
+
+	/** Get the name of an entity which is not loaded. */
+	static getNameFromUid (uid) { return `${uid}`.split("|")[0].trim().toTitleCase(); }
+
+	/** Get the name of an entity which is not loaded. Note that saved hashes may be malformed. */
+	static getNameFromHash (hash) {
+		const [name] = `${hash}`.split(HASH_LIST_SEP);
+		try {
+			return decodeURIComponent(name).toTitleCase();
+		} catch {
+			return name;
+		}
 	}
 
 	/** `spellcastingAbility` is used by classes without a fixed ability, e.g. a Spellcaster Sidekick. */
@@ -408,13 +476,43 @@ export class CharBuilderUtil {
 		}
 	}
 
-	static _getClassTableSpellSlots ({cls, level}) {
-		const group = (cls?.classTableGroups || []).find(it => it.rowsSpellProgression);
-		if (!group) return null;
-		const row = group.rowsSpellProgression[level - 1];
-		if (!row) return null;
-		const out = [...new Array(9)].map((_, i) => Number(row[i]) || 0);
-		return out;
+	// region Class tables
+
+	static _RX_COL_SPELL_SLOTS = /^spell slots?$/i;
+	static _RX_COL_SLOT_LEVEL = /^(?:(?:spell )?slot|spell) level$/i;
+	static _RX_COL_MAX_SPELL_LEVEL = /^(?:(?:max\.?|maximum|highest) (?:spell|card) levels?|spell level|(?:spell|mental) limit)$/i;
+	static _RX_COL_CANTRIPS = /^cantrips(?: known)?$/i;
+	static _RX_COL_SPELLS_KNOWN = /^(?:spells? known|known spells)$/i;
+	static _RX_COL_SPELLS_PREPARED = /^(?:prepared spells|spells prepared)$/i;
+
+	static getClassTableGroups (ent) {
+		return [...(ent?.classTableGroups || []), ...(ent?.subclassTableGroups || [])];
+	}
+
+	static _getClassTableRow (rows, level) {
+		// Homebrew subclass tables may skip levels before the first feature
+		const cntSkipped = rows.length > 16 ? Math.max(0, this.MAX_LEVEL - rows.length) : 0;
+		return rows[Math.min(Math.max(1, level) - 1 - cntSkipped, rows.length - 1)];
+	}
+
+	static getClassTableLabels (group) {
+		return (group.colLabels || []).map(lbl => Renderer.stripTags(`${lbl}`).trim());
+	}
+
+	/** Get a cell from a class or subclass table, e.g. "Rages"; `null` if there is no such column. */
+	static getClassTableCell (ent, rxLabel, level) {
+		for (const group of this.getClassTableGroups(ent)) {
+			const ixCol = this.getClassTableLabels(group).findIndex(lbl => rxLabel.test(lbl));
+			if (!~ixCol || !group.rows) continue;
+			return this._getClassTableRow(group.rows, level)?.[ixCol] ?? null;
+		}
+		return null;
+	}
+
+	/** @return {?number} `null` if there is no such column. */
+	static _getClassTableNumber (ent, rxLabel, level) {
+		const cell = this.getClassTableCell(ent, rxLabel, level);
+		return cell == null ? null : this._getNumberFromCell(cell);
 	}
 
 	static _getNumberFromCell (cell) {
@@ -426,24 +524,37 @@ export class CharBuilderUtil {
 		return m ? Number(m[0]) : 0;
 	}
 
-	static _getClassTableColumnValue ({cls, level, fnMatchLabel}) {
-		for (const group of (cls?.classTableGroups || [])) {
-			if (!group.rows) continue;
-			const ixCol = (group.colLabels || []).findIndex(lbl => fnMatchLabel(Renderer.stripTags(`${lbl}`).toLowerCase().trim()));
-			if (!~ixCol) continue;
-			const row = group.rows[level - 1];
+	/** @return {?number[]} The number of slots for each spell level; `null` if the table has no slots. */
+	static _getClassTableSpellSlots (ent, level) {
+		for (const group of this.getClassTableGroups(ent)) {
+			const row = this._getClassTableRow(group.rowsSpellProgression || group.rows || [], level);
 			if (!row) continue;
-			return this._getNumberFromCell(row[ixCol]);
+			// Homebrew may use regular columns, e.g. "Cantrips Known", "1st", "2nd"
+			const labels = this.getClassTableLabels(group);
+			const ixs = [...new Array(9)].map((_, i) => labels.findIndex(lbl => new RegExp(`^${i + 1}(?:st|nd|rd|th)?$`, "i").test(lbl)));
+			if (~ixs[0] && ~ixs[1]) return ixs.map(ix => this._getNumberFromCell(row[ix]));
+			if (group.rowsSpellProgression) return ixs.map((_, i) => this._getNumberFromCell(row[i]));
 		}
 		return null;
 	}
 
-	static getPactMagic ({cls, level}) {
-		if (cls?.casterProgression !== "pact") return null;
-		const count = this._getClassTableColumnValue({cls, level, fnMatchLabel: lbl => lbl === "spell slots"});
-		const slotLevel = this._getClassTableColumnValue({cls, level, fnMatchLabel: lbl => lbl === "slot level"});
-		if (!count) return null;
-		return {count, level: slotLevel || 1};
+	// endregion
+
+	static getPactMagic ({cls, sc, level}) {
+		const {ent, prog} = this._getCasterMeta({cls, sc}) || {};
+		if (prog !== "pact") return null;
+
+		const count = this._getClassTableNumber(ent, this._RX_COL_SPELL_SLOTS, level);
+		if (count != null) return count ? {count, level: this._getClassTableNumber(ent, this._RX_COL_SLOT_LEVEL, level) || 1} : null;
+
+		// Homebrew may list slots by level; otherwise, use those of a Warlock, unless the class does not use slots
+		const slots = this._getClassTableSpellSlots(ent, level);
+		if (slots) {
+			const ix = slots.findLastIndex(it => it > 0);
+			return ~ix ? {count: slots[ix], level: ix + 1} : null;
+		}
+		if (this._getClassTableNumber(ent, this._RX_COL_MAX_SPELL_LEVEL, level) != null) return null;
+		return {count: level >= 17 ? 4 : level >= 11 ? 3 : level >= 2 ? 2 : 1, level: Math.min(5, Math.ceil(level / 2))};
 	}
 
 	/**
@@ -454,10 +565,8 @@ export class CharBuilderUtil {
 		const out = {slots: [0, 0, 0, 0, 0, 0, 0, 0, 0], pact: null};
 
 		const casters = (classMetas || [])
-			.filter(meta => {
-				const prog = this.getCasterProgression(meta);
-				return prog && prog !== "pact";
-			});
+			.map(meta => ({...meta, ...this._getCasterMeta(meta)}))
+			.filter(({prog}) => prog && prog !== "pact" && prog !== this.CASTER_PROGRESSION_NONE);
 
 		(classMetas || [])
 			.forEach(meta => {
@@ -468,14 +577,11 @@ export class CharBuilderUtil {
 			});
 
 		if (casters.length === 1) {
-			const [meta] = casters;
-			const fromTable = this._getClassTableSpellSlots(meta)
-				// Subclass casters (e.g. Eldritch Knight) store their slots on the subclass
-				|| this._getClassTableSpellSlots({cls: meta.sc, level: meta.level});
-			if (fromTable) {
-				out.slots = fromTable;
-				return out;
-			}
+			const [{ent, level}] = casters;
+			const fromTable = this._getClassTableSpellSlots(ent, level);
+			if (fromTable) return {...out, slots: fromTable};
+			// Homebrew with e.g. "Sorcery Points" and "Spell Limit" instead of slots
+			if (this._getClassTableNumber(ent, this._RX_COL_MAX_SPELL_LEVEL, level) != null) return out;
 		}
 
 		const casterLevel = casters.map(meta => this.getCasterLevel(meta)).sum();
@@ -485,21 +591,24 @@ export class CharBuilderUtil {
 	}
 
 	static getMaxSpellLevel ({cls, sc, level}) {
-		const prog = this.getCasterProgression({cls, sc});
+		const {ent, prog} = this._getCasterMeta({cls, sc}) || {};
 		if (!prog) return 0;
 
-		if (prog === "pact") return this.getPactMagic({cls, level})?.level || 0;
-
-		const fromTable = this._getClassTableSpellSlots({cls, level}) || this._getClassTableSpellSlots({cls: sc, level});
-		if (fromTable) {
-			const ix = fromTable.findLastIndex(it => it > 0);
-			return ix + 1;
+		if (prog === "pact") {
+			const pact = this.getPactMagic({cls, sc, level});
+			if (pact) return pact.level;
 		}
+
+		const slots = prog === "pact" ? null : this._getClassTableSpellSlots(ent, level);
+		if (slots) return slots.findLastIndex(it => it > 0) + 1;
+
+		const fromTable = this._getClassTableNumber(ent, this._RX_COL_MAX_SPELL_LEVEL, level);
+		if (fromTable != null) return Math.min(9, fromTable);
+		if (prog === this.CASTER_PROGRESSION_NONE) return Math.min(9, Math.ceil(level / 2));
 
 		const casterLevel = this.getCasterLevel({cls, sc, level});
 		if (!casterLevel) return 0;
-		const slots = this._MULTICLASS_SPELL_SLOTS[Math.min(casterLevel, 20) - 1];
-		return slots.findLastIndex(it => it > 0) + 1;
+		return this._MULTICLASS_SPELL_SLOTS[Math.min(casterLevel, 20) - 1].findLastIndex(it => it > 0) + 1;
 	}
 
 	/** Evaluate e.g. `"<$level$> / 2 + <$int_mod$>"`. */
@@ -507,6 +616,7 @@ export class CharBuilderUtil {
 		if (!formula) return null;
 		const expr = formula
 			.replace(/<\$level\$>/g, `${level}`)
+			.replace(/<\$prof_bonus\$>/g, `${this.getProficiencyBonus(level)}`)
 			.replace(/<\$([a-z]{3})_mod\$>/g, (...m) => `${abilityMods?.[m[1]] ?? 0}`);
 		if (!/^[-+*/()\d\s.]+$/.test(expr)) return null;
 		try {
@@ -518,18 +628,22 @@ export class CharBuilderUtil {
 		}
 	}
 
-	/** @return {?{ability: string, cntCantrips: number, cntKnown: ?number, cntPrepared: ?number, cntSpellbook: ?number, maxSpellLevel: number}} */
+	/** @return {?{ability: string, cntCantrips: number, cntKnown: ?number, cntPrepared: ?number, cntSpellbook: ?number, maxSpellLevel: number, prepareMode: ?string, isPact: boolean}} */
 	static getClassSpellcastingMeta ({cls, sc, level, abilityMods, spellcastingAbility = null}) {
-		const prog = this.getCasterProgression({cls, sc});
-		if (!prog) return null;
+		const src = this._getCasterMeta({cls, sc})?.ent;
+		if (!src) return null;
 
-		const src = cls?.casterProgression ? cls : sc;
 		const ix = level - 1;
 
-		const cntCantrips = src.cantripProgression?.[ix] ?? 0;
-		const cntKnown = src.spellsKnownProgression?.[ix] ?? null;
+		// Homebrew may only list these in the class table
+		const isFromTable = !src.spellsKnownProgression && !src.spellsKnownProgressionFixed && !src.preparedSpellsProgression && !src.preparedSpells;
+		const getFromTable = rx => isFromTable ? this._getClassTableNumber(src, rx, level) : null;
+
+		const cntCantrips = src.cantripProgression?.[ix] ?? this._getClassTableNumber(src, this._RX_COL_CANTRIPS, level) ?? 0;
+		const cntKnown = src.spellsKnownProgression?.[ix] ?? getFromTable(this._RX_COL_SPELLS_KNOWN);
 		const cntPrepared = src.preparedSpellsProgression?.[ix] ??
-			this.evaluatePreparedFormula(src.preparedSpells, {level, abilityMods});
+			this.evaluatePreparedFormula(src.preparedSpells, {level, abilityMods}) ??
+			getFromTable(this._RX_COL_SPELLS_PREPARED);
 		const cntSpellbook = src.spellsKnownProgressionFixed
 			? src.spellsKnownProgressionFixed.slice(0, level).sum()
 			: null;
@@ -542,6 +656,7 @@ export class CharBuilderUtil {
 			cntSpellbook,
 			maxSpellLevel: this.getMaxSpellLevel({cls, sc, level}),
 			prepareMode: this.getPrepareMode(src),
+			isPact: this.getCasterProgression({cls, sc}) === "pact",
 		};
 	}
 
@@ -791,7 +906,8 @@ export class CharBuilderUtil {
 		return this.getBaseItemName(item) === "shortsword" || (category === "simple" && !props.includes("2H") && !props.includes("H"));
 	}
 
-	static getMartialArtsDie ({level, edition}) {
+	static getMartialArtsDie ({level, edition, dieFaces = null}) {
+		if (dieFaces) return dieFaces;
 		const ix = level >= 17 ? 3 : level >= 11 ? 2 : level >= 5 ? 1 : 0;
 		return edition === "one" ? [6, 8, 10, 12][ix] : [4, 6, 8, 10][ix];
 	}
@@ -851,7 +967,7 @@ export class CharBuilderUtil {
 	 * @param opts.abilityMods
 	 * @param opts.pb
 	 * @param opts.weaponProfs Normalized names, e.g. `"simple"`, `"martial"`, `"longsword"`.
-	 * @param [opts.monk] `{level, edition}`, for Martial Arts.
+	 * @param [opts.monk] `{level, edition, dieFaces?}`, for Martial Arts.
 	 * @param [opts.isMonkWeapon] Override, e.g. for kensei weapons.
 	 * @param [opts.isProficient] Override, e.g. for kensei weapons.
 	 * @param [opts.abilitiesExtra] Alternatives to STR/DEX, e.g. CHA for a pact weapon.
@@ -931,7 +1047,7 @@ export class CharBuilderUtil {
 	 * @param opts
 	 * @param opts.abilityMods
 	 * @param opts.pb
-	 * @param [opts.monk] `{level, edition}`, for Martial Arts.
+	 * @param [opts.monk] `{level, edition, dieFaces?}`, for Martial Arts.
 	 * @param [opts.damageDice] E.g. from the Unarmed Fighting style.
 	 * @param [opts.abilityExtra] Alternative to STR, e.g. WIS for Arms of the Astral Self.
 	 * @param [opts.bonusToHit]
@@ -999,10 +1115,10 @@ export class CharBuilderUtil {
 	}
 
 	static getSpeedWalk (race) {
-		if (race?.speed == null) return 30;
-		if (typeof race.speed === "number") return race.speed;
-		if (typeof race.speed.walk === "number") return race.speed.walk;
-		return 30;
+		const walk = race?.speed?.walk ?? race?.speed;
+		// Homebrew may use e.g. "30 ft."
+		const num = parseInt(walk?.number ?? walk);
+		return Number.isNaN(num) ? 30 : num;
 	}
 
 	// endregion

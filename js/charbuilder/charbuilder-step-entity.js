@@ -107,7 +107,16 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 
 	_isProfSourceHere (src) { return src.group === this._profGroup; }
 
-	onShow () { this._doRenderProfs(); }
+	onShow () {
+		if (!this._getEntity()) this._doRenderPreviewEmpty();
+		this._doRenderProfs();
+	}
+
+	_doRenderPreviewEmpty () {
+		const kind = this._title.toLowerCase();
+		const name = this._parent.statGenUi.getEntityNameNotLoaded(this._propHash);
+		this._dispPreview.vee.html(name ? CharBuilderStepBase.getHtmlNotLoaded({kind, name}) : `<div class="ve-italic ve-muted">No ${kind} selected.</div>`);
+	}
 
 	_doRenderProfs () {
 		if (!this._wrpProfs) return;
@@ -168,6 +177,7 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 		const dispSummary = veT`<div class="ve-flex-col ve-mt-2"></div>`;
 		this._wrpProfs = veT`<div class="ve-flex-col ve-mt-2"></div>`;
 		const dispPreview = veT`<div class="ve-flex-col ve-mt-2"></div>`;
+		this._dispPreview = dispPreview;
 
 		const hkEntity = () => {
 			const ent = this._getEntity();
@@ -177,7 +187,7 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 			this._doRenderVersion();
 
 			if (!ent) {
-				dispPreview.vee.html(`<div class="ve-italic ve-muted">No ${this._title.toLowerCase()} selected.</div>`);
+				this._doRenderPreviewEmpty();
 				this._doRenderProfs();
 				return;
 			}
@@ -192,7 +202,7 @@ class CharBuilderStepEntityBase extends CharBuilderStepBase {
 		hkEntity();
 
 		const wrpSel = veT`<div class="ve-flex-v-center ve-charbuilder__sel-filter-wrp">${selEntity}${btnFilter}</div>`;
-		this._parent.registerLock(wrpSel, ({statgen}) => statgen[this._propHash] != null || statgen[this._propIx] != null);
+		this._parent.registerLock(wrpSel, ({statgen}) => !!this._getEntityFromSaved(statgen));
 
 		veT(wrp)`
 			${CharBuilderStepBase.getHeader(this._title, this._description)}

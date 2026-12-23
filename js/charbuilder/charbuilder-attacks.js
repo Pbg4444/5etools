@@ -57,7 +57,7 @@ export class CharBuilderAttacks {
 	 * @param opts.mods
 	 * @param opts.pb
 	 * @param opts.weaponProfs
-	 * @param opts.monk `{level, edition}`
+	 * @param opts.monk `{level, edition, dieFaces?}`
 	 * @param opts.weapons `[{item, marks}]`
 	 * @param opts.itemsEquipped
 	 * @param opts.itemsActive Magic items which are equipped, and attuned if required.

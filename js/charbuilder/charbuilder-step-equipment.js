@@ -114,7 +114,7 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 			</div>`;
 		});
 
-		const htmlText = this._getSourceDescriptionHtml(src);
+		const htmlText = src.entries ? Renderer.get().render({type: "entries", entries: src.entries}) : null;
 
 		veT`<div class="ve-flex-col ve-mb-2 ve-p-2 ve-charbuilder__prof-source">
 			<div class="ve-bold ve-mb-1">${src.label}</div>
@@ -122,14 +122,6 @@ export class CharBuilderStepEquipment extends CharBuilderStepBase {
 			${stgGold}
 			${wrpGroups}
 		</div>`.vee.appendTo(wrpSources);
-	}
-
-	_getSourceDescriptionHtml (src) {
-		if (!src.isClass) return null;
-		const se = src.ent.startingEquipment;
-		if (se.entries?.length) return Renderer.get().render({type: "entries", entries: se.entries});
-		if (se.default?.length) return `You start with: ${se.default.map(it => Renderer.get().render(it)).join("; ")}`;
-		return null;
 	}
 
 	_render_getRef ({src, ixGroup, optKey, ixItem, ref, isActive}) {

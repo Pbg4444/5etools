@@ -56,7 +56,18 @@ class CharBuilderPage {
 	}
 
 	async pInit () {
-		const data = await CharBuilderData.pLoadAll();
+		try {
+			await this._pInit();
+		} catch (e) {
+			const wrpMain = veEs(`#charbuilder-main`);
+			wrpMain.vee.empty();
+			veT(wrpMain)`<div class="ve-p-3 ve-text-center text-danger">Failed to load! If you have recently added homebrew, try removing it. ${VeCt.STR_SEE_CONSOLE}</div>`;
+			throw e;
+		}
+	}
+
+	async _pInit () {
+		const {problems, ...data} = await CharBuilderData.pLoadAll();
 
 		this._ui = new CharBuilderUi(data);
 		this._ui.setPFnOnFinish(() => this._pDoOpenSheet());
@@ -134,6 +145,8 @@ class CharBuilderPage {
 		window.addEventListener("hashchange", () => this._pHandleHashChange());
 		// Pick up changes made in other tabs
 		window.addEventListener("focus", () => this._pDoSyncFromStore());
+
+		if (problems.length) JqueryUtil.doToast({type: "warning", content: `Some homebrew could not be loaded: ${problems.join(", ")}.`});
 
 		window.dispatchEvent(new Event("toolsLoaded"));
 	}
@@ -231,6 +244,15 @@ class CharBuilderPage {
 		this._lastSavedAt = slot.lastModified || 0;
 		this._store = await CharBuilderStore.pSetActiveId(id);
 		return true;
+	}
+
+	async _pDoDeleteCharacter (id) {
+		// The stored active character may be that of another tab
+		const activeId = this._store.activeId === id ? null : this._store.activeId;
+		// Avoid saving the character again while it is being deleted
+		this._store.activeId = activeId;
+		this._store = {...await CharBuilderStore.pDeleteCharacter(id), activeId};
+		if (activeId == null) this._doSetUiState(null);
 	}
 
 	/** If storage is not persistent, all changes are treated as unsaved. */
@@ -333,14 +355,23 @@ class CharBuilderPage {
 		}
 	}
 
+	/** The URL may have been edited by hand. */
+	static _getHashPartDecoded (str) {
+		try {
+			return decodeURIComponent(str || "").trim();
+		} catch {
+			return "";
+		}
+	}
+
 	async _pHandleHashChange_ () {
 		const hash = (window.location.hash.slice(1) || "").trim();
 		const [modeRaw, ...rest] = hash.split(HASH_PART_SEP);
-		const mode = decodeURIComponent(modeRaw || "").toLowerCase();
+		const mode = this.constructor._getHashPartDecoded(modeRaw).toLowerCase();
 
 		// Saved character
 		if (mode === CharBuilderStore.HASH_SHEET || mode === CharBuilderStore.HASH_BUILD) {
-			const [idRaw, extra, extra2] = rest.map(it => decodeURIComponent(it).trim());
+			const [idRaw, extra, extra2] = rest.map(it => this.constructor._getHashPartDecoded(it));
 			if (!idRaw || !await this._pDoActivateCharacter(idRaw)) {
 				JqueryUtil.doToast({type: "warning", content: `Character not found! It may have been deleted, or made in a different browser.`});
 				return this._pDoShowHome();
@@ -408,8 +439,7 @@ class CharBuilderPage {
 			textYes: "Delete",
 			textNo: "Cancel",
 		})) return;
-		this._store = await CharBuilderStore.pDeleteCharacter(this._store.activeId);
-		this._doSetUiState(null);
+		await this._pDoDeleteCharacter(this._store.activeId);
 		await this._pDoShowHome();
 	}
 
@@ -499,8 +529,7 @@ class CharBuilderPage {
 							textYes: "Delete",
 							textNo: "Cancel",
 						})) return;
-						this._store = await CharBuilderStore.pDeleteCharacter(slot.id);
-						if (this._store.activeId == null) this._doSetUiState(null);
+						await this._pDoDeleteCharacter(slot.id);
 						this._render_home();
 					}),
 				]);

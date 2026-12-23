@@ -185,8 +185,8 @@ export class CharSheetUi {
 			s = this._ui.summary.getSummary();
 		} catch (e) {
 			this._wrpSheet.vee.empty();
-			veT(this._wrpSheet)`<div class="ve-p-3 text-danger">Failed to render character sheet! ${VeCt.STR_SEE_CONSOLE}</div>`;
-			throw e;
+			this._wrpSheet.vee.appends(CharBuilderUtil.getEleError({name: "the character sheet", e}));
+			return;
 		}
 
 		this._wrpSheet.vee.empty();
@@ -194,6 +194,7 @@ export class CharSheetUi {
 		veT(this._wrpSheet)`<div class="ve-flex-col ve-charsheet ${s.isDeceased ? "ve-charsheet--deceased" : ""}">
 			${this._render_getHeader(s)}
 			${this._isEdit ? this._render_getEditBanner() : null}
+			${s.namesNotLoaded.length ? this._render_getNotLoadedBanner(s) : null}
 			<div class="ve-charsheet__top">
 				${this._render_getAbilities(s)}
 				${this._render_getTopStats(s)}
@@ -414,6 +415,13 @@ export class CharSheetUi {
 		return veT`<div class="ve-flex-v-center ve-charsheet__edit-banner ve-print__hidden">
 			<span class="fas fa-pen ve-mr-2"></span>
 			<span>Editing: change scores, proficiencies, bonuses and features directly on the sheet. Use <b>Level Up</b> to add levels.</span>
+		</div>`;
+	}
+
+	_render_getNotLoadedBanner (s) {
+		return veT`<div class="ve-flex-v-center ve-charsheet__edit-banner ve-print__hidden">
+			<span class="fas fa-triangle-exclamation ve-mr-2"></span>
+			<span title="Load the homebrew (or prerelease) content they are from to use them again."><b>Not loaded:</b> ${s.namesNotLoaded.join(", ").qq()}</span>
 		</div>`;
 	}
 
@@ -937,21 +945,30 @@ export class CharSheetUi {
 		});
 
 		let eleContent;
-		switch (this._tab) {
-			case this.constructor.TAB_SKILLS: eleContent = this._render_tabSkills(s); break;
-			case this.constructor.TAB_SPELLS: eleContent = this._render_tabSpells(s); break;
-			case this.constructor.TAB_INVENTORY: eleContent = this._render_tabInventory(s); break;
-			case this.constructor.TAB_CREATURES: eleContent = this._creatures.render(s); break;
-			case this.constructor.TAB_FEATURES: eleContent = this._render_tabFeatures(s); break;
-			case this.constructor.TAB_BACKGROUND: eleContent = this._render_tabBackground(); break;
-			case this.constructor.TAB_NOTES: eleContent = this._render_tabNotes(); break;
-			default: eleContent = this._render_tabActions(s);
+		try {
+			eleContent = this._render_getTabContent(s);
+		} catch (e) {
+			// Allow the rest of the sheet to be used
+			eleContent = CharBuilderUtil.getEleError({name: "this tab", e});
 		}
 
 		return veT`<div class="ve-flex-col">
 			${wrpNav}
 			<div class="ve-flex-col ve-charsheet__tab-content" role="tabpanel">${eleContent}</div>
 		</div>`;
+	}
+
+	_render_getTabContent (s) {
+		switch (this._tab) {
+			case this.constructor.TAB_SKILLS: return this._render_tabSkills(s);
+			case this.constructor.TAB_SPELLS: return this._render_tabSpells(s);
+			case this.constructor.TAB_INVENTORY: return this._render_tabInventory(s);
+			case this.constructor.TAB_CREATURES: return this._creatures.render(s);
+			case this.constructor.TAB_FEATURES: return this._render_tabFeatures(s);
+			case this.constructor.TAB_BACKGROUND: return this._render_tabBackground();
+			case this.constructor.TAB_NOTES: return this._render_tabNotes();
+			default: return this._render_tabActions(s);
+		}
 	}
 
 	_render_tabSkills (s) {
@@ -1108,7 +1125,7 @@ export class CharSheetUi {
 			grantedMerged.forEach(gs => grantedRemaining.splice(grantedRemaining.indexOf(gs), 1));
 			const spellsChosen = new Set(sc.spells);
 			// Mystic Arcanum
-			const isArcanum = sp => sc.cls.name === "Warlock" && sp.level > 5;
+			const isArcanum = sp => sc.isPact && sp.level > 5;
 			return {
 				key: `caster__${sc.cls.name}|${sc.cls.source}`.toLowerCase(),
 				name: sc.cls.name,

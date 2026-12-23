@@ -1,4 +1,5 @@
 import {CharBuilderItemEffects} from "./charbuilder-item-effects.js";
+import {CharBuilderUtil} from "./charbuilder-util.js";
 
 /**
  * Limited-use features, magic item charges, and custom counters.
@@ -37,13 +38,7 @@ export class CharBuilderResources {
 	 * @return {?number} `Infinity` for "Unlimited"; the number of faces for dice; `null` if there is no such column.
 	 */
 	static getClassTableValue (cls, rxLabel, level) {
-		for (const grp of cls?.classTableGroups || []) {
-			const ixCol = (grp.colLabels || []).findIndex(lbl => rxLabel.test(Renderer.stripTags(`${lbl}`)));
-			if (!~ixCol) continue;
-			const row = grp.rows?.[Math.max(0, Math.min(level, 20) - 1)];
-			return this._getTableCellValue(row?.[ixCol]);
-		}
-		return null;
+		return this._getTableCellValue(CharBuilderUtil.getClassTableCell(cls, rxLabel, level));
 	}
 
 	static _getTableCellValue (cell) {
@@ -70,13 +65,14 @@ export class CharBuilderResources {
 	 * Class features with uses which cannot be parsed from their text.
 	 * `rxFeature` matches names of features which use the resource; `rxText`, the text of features which spend it.
 	 */
-	static _getClassResources ({cls, sc, level, mods, pb}) {
+	static _getClassResources ({cls, sc, level, mods}) {
 		const isOne = cls.edition === "one";
 		const fromTable = rx => this.getClassTableValue(cls, rx, level);
 		const out = [];
 		const add = res => { if (res.max > 0 && res.max !== Infinity) out.push(res); };
 
-		switch (cls.name) {
+		const name = CharBuilderUtil.getBaseClassName(cls);
+		switch (name) {
 			case "Barbarian": {
 				add({name: "Rage", max: fromTable(/^Rages$/i) ?? 0, recharge: isOne ? this.RECHARGE_SHORT_ONE : this.RECHARGE_LONG, rxFeature: /^rage$/i});
 				break;
@@ -103,8 +99,7 @@ export class CharBuilderResources {
 				break;
 			}
 			case "Monk": {
-				const name = isOne ? "Focus Points" : "Ki Points";
-				add({name, max: fromTable(isOne ? /^Focus Points$/i : /^Ki Points$/i) ?? 0, recharge: this.RECHARGE_SHORT, rxFeature: isOne ? /^monk's focus$/i : /^ki$/i, rxText: /\b(?:ki|focus) points?\b/i});
+				add({name: isOne ? "Focus Points" : "Ki Points", max: fromTable(isOne ? /^Focus Points$/i : /^Ki Points$/i) ?? 0, recharge: this.RECHARGE_SHORT, rxFeature: isOne ? /^monk's focus$/i : /^ki$/i, rxText: /\b(?:ki|focus) points?\b/i});
 				break;
 			}
 			case "Paladin": {
@@ -149,22 +144,22 @@ export class CharBuilderResources {
 				die: `d${getForLevel([3, 6], [5, 8], [11, 10], [17, 12])}`,
 			});
 		}
-		if (cls.name === "Barbarian" && /\bzealot$/i.test(scName) && isOne && level >= 3) {
+		if (name === "Barbarian" && /\bzealot$/i.test(scName) && isOne && level >= 3) {
 			add({name: "Warrior of the Gods", max: getForLevel([3, 4], [6, 5], [12, 6], [17, 7]), recharge: this.RECHARGE_LONG, rxFeature: /^warrior of the gods$/i, die: "d12"});
 		}
-		if (cls.name === "Druid" && /\bdreams$/i.test(scName) && level >= 2) {
+		if (name === "Druid" && /\bdreams$/i.test(scName) && level >= 2) {
 			add({name: "Balm of the Summer Court", max: level, recharge: this.RECHARGE_LONG, rxFeature: /^balm of the summer court$/i, die: "d6"});
 		}
-		if (cls.name === "Warlock" && /\bcelestial\b/i.test(scName)) {
+		if (name === "Warlock" && /\bcelestial\b/i.test(scName)) {
 			add({name: "Healing Light", max: 1 + level, recharge: this.RECHARGE_LONG, rxFeature: /^healing light$/i, die: "d6"});
 		}
-		if (cls.name === "Wizard" && /\bdivin(?:ation|er)$/i.test(scName) && level >= 2) {
+		if (name === "Wizard" && /\bdivin(?:ation|er)$/i.test(scName) && level >= 2) {
 			add({name: "Portent", max: level >= 14 ? 3 : 2, recharge: this.RECHARGE_LONG, rxFeature: /^portent$/i, die: "d20"});
 		}
-		if (cls.name === "Wizard" && /\babjur(?:ation|er)$/i.test(scName) && level >= 2) {
+		if (name === "Wizard" && /\babjur(?:ation|er)$/i.test(scName) && level >= 2) {
 			add({name: "Arcane Ward", max: 2 * level + mods.int, recharge: this.RECHARGE_LONG, rxFeature: /^arcane ward$/i, isPool: true});
 		}
-		if (cls.name === "Fighter" && /^battle master$/i.test(scName) && level >= 3) {
+		if (name === "Fighter" && /^battle master$/i.test(scName) && level >= 3) {
 			add({
 				name: "Superiority Dice",
 				max: level >= 15 ? 6 : level >= 7 ? 5 : 4,
@@ -176,6 +171,44 @@ export class CharBuilderResources {
 		}
 
 		return out;
+	}
+
+	/** Columns which list e.g. options, dice, or spells, rather than uses */
+	static _RX_COL_NOT_USES = /\b(?:known|learned|prepared|mastered|levels?|slots?|spells?|cantrips?|limit|max(?:imum)?|damage|die|size|bonus|penalty|speed|movement|mastery|styles?|features?|options?|cr|per|skills?|languages?)\b|^\W*(?:\d|$)/i;
+
+	/** Get uses listed in the tables of homebrew classes, e.g. "Psi Points", if a feature describes how these are regained. */
+	static _getTableResources ({cls, sc, level, features}) {
+		return [cls, sc]
+			.filter(ent => ent && !SourceUtil.isSiteSource(ent.source))
+			.flatMap(ent => CharBuilderUtil.getClassTableGroups(ent).flatMap(group => CharBuilderUtil.getClassTableLabels(group)))
+			.unique()
+			.filter(label => label && !this._RX_COL_NOT_USES.test(label))
+			.map(label => {
+				const rxLabel = new RegExp(`^${RegExp.escape(label)}$`, "i");
+				const ent = CharBuilderUtil.getClassTableCell(cls, rxLabel, level) != null ? cls : sc;
+				const getDice = lvl => this._getTableCellDice(CharBuilderUtil.getClassTableCell(ent, rxLabel, lvl));
+				const [max, faces] = getDice(level);
+				// Ignore dice which only increase in size
+				if (!max || (faces && !(/\b(?:dice|pool)$/i.test(label) && getDice(CharBuilderUtil.MAX_LEVEL)[0] > 1))) return null;
+
+				const rxText = new RegExp(`\\b${RegExp.escape(label.replace(/s$/i, "")).replace(/dice$/i, "di(?:c)?e")}s?\\b`, "i");
+				for (const f of features) {
+					const meta = this.getFeatureEntries(f.entity, {name: f.name})
+						.find(({text}) => this._RX_REST.test(text) && text.split(/(?<=\.)\s+/).some(it => rxText.test(it) && this._RX_USES.test(it)));
+					if (meta) return {name: label, max, die: faces ? `d${faces}` : null, recharge: this._getRechargeFromText(meta.text), rxFeature: new RegExp(`^${RegExp.escape(meta.name)}$`, "i"), rxText};
+				}
+				return null;
+			})
+			.filter(Boolean);
+	}
+
+	static _RX_USES = /\b(?:regain|expend|spen[dt]|recover|restore|replenish|times)/i;
+
+	/** @return {[number, ?number]} E.g. `[5, 10]` for "5d10", `[5, null]` for "5". */
+	static _getTableCellDice (cell) {
+		if (cell?.type === "dice") return [cell.toRoll?.[0]?.number || 0, cell.toRoll?.[0]?.faces ?? null];
+		const m = /^(\d+)(?:d(\d+))?$/i.exec(typeof cell === "string" ? Renderer.stripTags(cell).trim() : `${cell?.value ?? cell}`);
+		return m ? [Number(m[1]), m[2] ? Number(m[2]) : null] : [0, null];
 	}
 
 	static _WORD_TO_NUM = {once: 1, twice: 2, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10};
@@ -307,8 +340,20 @@ export class CharBuilderResources {
 		const out = [];
 
 		const classResources = this._getMergedChannelDivinity(
-			metas.flatMap(meta => this._getClassResources({...meta, mods, pb})
-				.map(res => ({...res, key: `class__${meta.cls.name}__${res.name}`.toLowerCase(), origin: meta.cls.name}))),
+			metas.flatMap(meta => {
+				const fromTable = this._getTableResources({...meta, features});
+				const resources = this._getClassResources({...meta, mods})
+					// Homebrew versions of a class may not have all of its features
+					.filter(res => SourceUtil.isSiteSource(meta.cls.source) || this.getEntryOfResource(features, res))
+					.map(res => {
+						const ix = fromTable.findIndex(it => it.name.replace(/s$/i, "").toLowerCase() === res.name.replace(/s$/i, "").toLowerCase());
+						if (!~ix) return res;
+						const [{max, recharge}] = fromTable.splice(ix, 1);
+						return {...res, max, recharge};
+					});
+				return [...resources, ...fromTable]
+					.map(res => ({...res, key: `class__${meta.cls.name}__${res.name}`.toLowerCase(), origin: meta.cls.name}));
+			}),
 		);
 		out.push(...classResources);
 

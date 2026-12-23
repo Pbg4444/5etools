@@ -109,7 +109,7 @@ export class CharBuilderGrantedSpells {
 		const isAbilityInherited = block?.ability === "inherit";
 		const abilityMeta = isAbilityInherited ? this.constructor._getInheritedAbility(src) : block?.ability;
 		const abilityOptions = abilityMeta?.choose?.length ? abilityMeta.choose : null;
-		const ability = typeof abilityMeta === "string"
+		const ability = Parser.ABIL_ABVS.includes(abilityMeta)
 			? abilityMeta
 			: abilityOptions
 				? (abilityOptions.length === 1 ? abilityOptions[0] : abilityOptions.includes(saved.ability) ? saved.ability : null)

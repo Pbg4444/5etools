@@ -61,7 +61,7 @@ export class CharBuilderEffects {
 			name: "Bladesong",
 			rx: /^bladesong$/i,
 			fnGet: ctx => {
-				const meta = ctx.metas.find(({cls, sc}) => cls.name === "Wizard" && /^bladesing/i.test(sc?.name || ""));
+				const meta = ctx.metas.find(({sc}) => /^bladesing/i.test(sc?.name || ""));
 				if (!meta) return null;
 				const acBonus = Math.max(1, ctx.mods.int || 0);
 				// 2014 allows light armor
@@ -704,7 +704,7 @@ export class CharBuilderEffects {
 			spellAbility,
 			level: metas.map(it => it.level).sum(),
 			totalLevel: metas.map(it => it.level).sum(),
-			getClass: name => metas.find(({cls}) => cls.name === name),
+			getClass: name => metas.find(({cls}) => CharBuilderUtil.getBaseClassName(cls) === name),
 			armorTypes: itemsEquipped.filter(it => CharBuilderUtil.isArmor(it)).map(it => CharBuilderUtil.getItemTypeAbv(it)),
 			isShield: itemsEquipped.some(it => CharBuilderUtil.isShield(it)),
 			get isHeavyArmor () { return this.armorTypes.includes(Parser.ITM_TYP_ABV__HEAVY_ARMOR); },

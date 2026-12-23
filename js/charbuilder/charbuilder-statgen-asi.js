@@ -1,3 +1,4 @@
+import {CharBuilderUtil} from "./charbuilder-util.js";
 import {VetoolsConfig} from "../utils-config/utils-config-config.js";
 import {SITE_STYLE__CLASSIC} from "../consts.js";
 
@@ -23,7 +24,7 @@ export class CharBuilderStatGenAsi {
 
 			for (; ix < this._parent.state[propCnt]; ++ix) {
 				const ix_ = ix;
-				const {propMode, propIxFeat, propIxAsiPointOne, propIxAsiPointTwo, propIxFeatAbility, propFeatAbilityChooseFrom, propSaveLoadFeatHash} = this._parent.getPropsAsi(ix_, namespace);
+				const {propMode, propIxFeat, propIxAsiPointOne, propIxAsiPointTwo, propIxFeatAbility, propFeatAbilityChooseFrom} = this._parent.getPropsAsi(ix_, namespace);
 
 				if (!this._metasAsi[namespace][ix_]) {
 					this._parent.state[propMode] = this._parent.state[propMode] || (namespace === "ability" ? "asi" : "feat");
@@ -155,7 +156,9 @@ export class CharBuilderStatGenAsi {
 				this._metasAsi[namespace][ix_].row.vee.show().vee.addClass("ve-charbuilder-statgen__asi-row");
 				this._parent.registerLock(
 					this._metasAsi[namespace][ix_].row,
-					({statgen}) => [propIxAsiPointOne, propIxFeat, propSaveLoadFeatHash].some(prop => statgen[prop] != null),
+					({statgen}) => statgen[propIxAsiPointOne] != null
+						// Allow feats which are not loaded, e.g. homebrew, to be replaced
+						|| (statgen[this._parent.constructor.getPropFeatHash(propIxFeat)] != null && this._parent.state[propIxFeat] != null),
 				);
 			}
 
@@ -182,6 +185,7 @@ export class CharBuilderStatGenAsi {
 				.filter(k => k.startsWith(prefix) && k !== propIxSel)
 				.mergeMap(k => ({[k]: null}));
 			this._parent.proxyAssignSimple("state", nxtState);
+			this._parent.doClearUnresolvedFeats(prefix);
 		};
 
 		const hkEnt = (prop) => {
@@ -248,7 +252,8 @@ export class CharBuilderStatGenAsi {
 		hkEnt();
 		this._parent.registerLock(
 			wrpRows,
-			({statgen}) => Object.entries(statgen).some(([k, v]) => k.startsWith(prefix) && k.endsWith("_ixFeat") && v != null),
+			({statgen}) => Object.keys(this._parent.state)
+				.some(k => k.startsWith(prefix) && k.endsWith("_ixFeat") && this._parent.state[k] != null && statgen[this._parent.constructor.getPropFeatHash(k)] != null),
 		);
 	}
 
@@ -369,11 +374,13 @@ export class CharBuilderStatGenAsi {
 
 			const feat = featStatic || this._parent.feats[this._parent.state[propIxFeat]];
 
+			const hashUnresolved = featStatic ? null : this._parent.getUnresolvedFeatHash(propIxFeat);
+
 			stgFeat.vee.removeClass("ve-flex-v-end").vee.addClass("ve-flex-v-center");
 			dispFeat
 				.vee.toggleClass("ve-italic", !feat)
 				.vee.toggleClass("ve-muted", !feat);
-			dispFeat.vee.html(feat ? Renderer.get().render(`{@feat ${VetoolsConfig.get("styleSwitcher", "style") === SITE_STYLE__CLASSIC ? feat.name.toLowerCase() : feat.name}|${feat.source}}`) : `(Choose a feat)`);
+			dispFeat.vee.html(feat ? Renderer.get().render(`{@feat ${VetoolsConfig.get("styleSwitcher", "style") === SITE_STYLE__CLASSIC ? feat.name.toLowerCase() : feat.name}|${feat.source}}`) : hashUnresolved ? `(${CharBuilderUtil.getNameFromHash(hashUnresolved).qq()} is not loaded)` : `(Choose a feat)`);
 
 			if (!isRetainState || this._parent.state[propIxFeatAbility] == null) this._parent.state[propIxFeatAbility] = 0;
 
@@ -611,9 +618,9 @@ export class CharBuilderStatGenAsi {
 		outFeats[namespace].push(featMeta);
 
 		if (!feat) return {isFormComplete: false, out};
-		if (!feat.ability) return {isFormComplete: true, out};
 
 		const abilitySet = this._getAbilitySet({feat, propIxFeatAbility});
+		if (!abilitySet) return {isFormComplete: true, out};
 
 		// Add static values
 		Parser.ABIL_ABVS.forEach(ab => { if (abilitySet[ab]) out[ab] = abilitySet[ab]; });

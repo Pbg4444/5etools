@@ -25,6 +25,10 @@ export class CharBuilderStepBase {
 		</div>`;
 	}
 
+	static getHtmlNotLoaded ({kind, name}) {
+		return `<div class="ve-small text-danger ve-mb-1"><span class="fas fa-triangle-exclamation ve-mr-1"></span>This character's ${kind} &quot;${name.qq()}&quot; isn't loaded (e.g. its homebrew or prerelease content isn't). Load it, or choose another ${kind}.</div>`;
+	}
+
 	/**
 	 * @param title
 	 * @param count

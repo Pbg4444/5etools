@@ -114,8 +114,8 @@ export class CharBuilderCreatures {
 	 * @return {?{level: number, isOne: boolean, isMoon: boolean, crMax: number, crMaxText: string, isSwim: boolean, isFly: boolean, isElemental: boolean, cntForms: ?number, tempHp: number}}
 	 */
 	static getWildShapeMeta (metas) {
-		const meta = metas.find(({cls}) => cls.name === "Druid");
-		if (!meta || meta.level < 2) return null;
+		const meta = metas.find(it => CharBuilderUtil.hasFeature(it, "wild shape"));
+		if (!meta) return null;
 		const {cls, sc, level} = meta;
 		const isOne = cls.edition === "one";
 		const isMoon = sc?.shortName === "Moon" && level >= (isOne ? 3 : 2);
