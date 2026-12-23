@@ -227,13 +227,14 @@ export class BrewUtil2Base {
 	async pGetBrewProcessed () {
 		if (this._cache_brewsProc) return this._cache_brewsProc; // Short-circuit if the cache is already available
 
+		let lockToken;
 		try {
-			const lockToken = await this._LOCK.pLock();
+			lockToken = await this._LOCK.pLock();
 			if (this._cache_brewsProc) return this._cache_brewsProc;
 			await this._pGetBrewProcessed_({lockToken});
 		} catch (e) {
 			setTimeout(() => { throw e; });
-			this._cache_brewsProc ||= {};
+			this._cache_brewsProc ||= await this._pGetBrewProcessed_pGetPartial({lockToken});
 		} finally {
 			this._LOCK.unlock();
 		}
@@ -259,6 +260,26 @@ export class BrewUtil2Base {
 		this._cache_brewsProc = await DataUtil.pDoMetaMerge(CryptUtil.uid(), cpyBrewsMerged, {isSkipMetaMergeCache: true});
 
 		return this._cache_brewsProc;
+	}
+
+	/** Process each file separately, skipping any which fail, e.g. if the file has a dependency which is not available. */
+	async _pGetBrewProcessed_pGetPartial ({lockToken}) {
+		const bodies = [];
+		const filenamesFailed = [];
+
+		for (const brew of [...await this.pGetBrew({lockToken}), ...this._brewsTemp]) {
+			try {
+				const cpy = MiscUtil.copyFast(brew);
+				this._pGetBrewProcessed_mutDiagnostics(cpy);
+				bodies.push(await DataUtil.pDoMetaMerge(CryptUtil.uid(), this._pGetBrewProcessed_getMergedOutput({cpyBrews: [cpy]}), {isSkipMetaMergeCache: true}));
+			} catch (e) {
+				filenamesFailed.push(brew.head?.filename || brew.body?._meta?.sources?.[0]?.full || "(unnamed)");
+			}
+		}
+
+		if (filenamesFailed.length) JqueryUtil.doToast({type: "danger", content: `Failed to load ${this.DISPLAY_NAME}: ${filenamesFailed.join(", ")}! ${VeCt.STR_SEE_CONSOLE}`});
+
+		return BrewDoc.mergeObjects(undefined, ...bodies);
 	}
 
 	/** Homebrew files can contain embedded blocklists. */
