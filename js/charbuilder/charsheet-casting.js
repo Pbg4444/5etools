@@ -1,4 +1,5 @@
 import {CharBuilderEffects} from "./charbuilder-effects.js";
+import {CharBuilderSpellRolls} from "./charbuilder-spell-rolls.js";
 import {CharSheetRolls} from "./charsheet-rolls.js";
 
 export class CharSheetCasting {
@@ -73,10 +74,10 @@ export class CharSheetCasting {
 
 	// region Casting
 
-	/** @return {?HTMLElement} `null` if there is nothing to track, e.g. for most cantrips. */
+	/** @return {?HTMLElement} `null` if there is nothing to track or roll, e.g. for some cantrips. */
 	getBtnCast ({s, entry}) {
 		const {sp} = entry;
-		if (sp.level === 0 && !this.constructor._isConcentration(sp) && !CharBuilderEffects.getIdsForSpell(sp).length) return null;
+		if (sp.level === 0 && !this.constructor._isConcentration(sp) && !CharBuilderEffects.getIdsForSpell(sp).length && !this._getRollMeta({s, entry, level: 0})) return null;
 
 		const ways = this._getWays({s, entry});
 		if (!ways.length) return null;
@@ -88,10 +89,10 @@ export class CharSheetCasting {
 			.vee.onn("click", evt => {
 				evt.stopPropagation();
 				const available = ways.filter(way => way.remaining !== 0);
-				if (available.length === 1) return this._doCast({sp, way: available[0]});
+				if (available.length === 1) return this._doCast({s, entry, way: available[0], evt});
 				const menu = ContextUtil.getMenu(ways.map(way => new ContextUtil.Action(
 					`${way.name}${way.remaining == null ? "" : ` (${way.remaining} left)`}`,
-					() => this._doCast({sp, way}),
+					evt => this._doCast({s, entry, way, evt}),
 					{isDisabled: way.remaining === 0},
 				)));
 				ContextUtil.pOpenMenu(evt, menu);
@@ -100,7 +101,8 @@ export class CharSheetCasting {
 		return btn;
 	}
 
-	_doCast ({sp, way}) {
+	_doCast ({s, entry, way, evt = null}) {
+		const {sp} = entry;
 		const isConcentration = this.constructor._isConcentration(sp);
 		const {concentration: concentrationPrev} = this._state;
 		const patch = {...(isConcentration ? this._effects.getPatchEndConcentration() : {}), ...way.patch};
@@ -124,7 +126,49 @@ export class CharSheetCasting {
 
 		const ptHow = way.isRitual ? " as a ritual" : way.patch.slotsSpent || way.patch.pactSlotsSpent != null ? ` with a ${Parser.getOrdinalForm(way.level)}-level slot` : "";
 		const ptEnded = isConcentration && concentrationPrev ? ` You no longer concentrate on ${concentrationPrev.name}.` : "";
-		JqueryUtil.doToast(`Cast ${sp.name}${ptHow}.${ptEnded}`);
+
+		const rollMeta = this._getRollMeta({s, entry, level: way.level});
+		if (sp.level || ptEnded || !rollMeta) JqueryUtil.doToast(`Cast ${sp.name}${ptHow}.${ptEnded}`);
+		if (rollMeta) this._pRollSpell({s, entry, rollMeta, evt}).then(null);
+	}
+
+	/** @return {?object} `null` if there is nothing to roll, or an object as per `CharBuilderSpellRolls.getMeta`. */
+	_getRollMeta ({s, entry, level}) {
+		const {sp, grp} = entry;
+		const isAgonizingBlast = sp.name === "Eldritch Blast" && s.features.some(({name}) => name === "Agonizing Blast");
+		const out = CharBuilderSpellRolls.getMeta({
+			sp,
+			level,
+			totalLevel: s.totalLevel,
+			abilityMod: s.abilities[grp.ability]?.mod || 0,
+			damageBonus: isAgonizingBlast ? s.abilities.cha.mod : 0,
+		});
+		if (grp.attack == null) out.isAttack = false;
+		return out.isAttack || out.rolls.length ? out : null;
+	}
+
+	async _pRollSpell ({s, entry: {sp, grp}, rollMeta: {isAttack, count, rolls}, evt}) {
+		const pRollDice = async ({name, label, formula}) => Renderer.dice.pRoll2(formula, {isUser: false, name: s.name || "Character", label: `${name} (${label})`});
+
+		const cntAttacks = isAttack ? count : 0;
+		for (let i = 0; i < cntAttacks; ++i) {
+			const name = cntAttacks > 1 ? `${sp.name} ${i + 1}` : sp.name;
+			const res = await CharSheetRolls.pRoll({
+				s,
+				bonus: grp.attack,
+				tags: CharSheetRolls.getTagsSpellAttack(grp),
+				name: `${name} (attack)`,
+				evt,
+				fnGetHtmlResult: ({natural}) => natural === 20 ? "<b>critical hit</b>" : natural === 1 ? "miss" : "",
+			});
+			if (!res) return;
+			if (res.natural === 1) continue;
+			for (const {label, formula, formulaCrit} of rolls.filter(it => it.isOnHit)) {
+				await pRollDice({name, label, formula: res.natural === 20 ? formulaCrit : formula});
+			}
+		}
+
+		for (const {label, formula} of rolls.filter(it => !isAttack || !it.isOnHit)) await pRollDice({name: sp.name, label, formula});
 	}
 
 	// endregion

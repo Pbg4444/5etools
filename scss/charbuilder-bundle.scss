@@ -6,6 +6,20 @@
 @use "includes/charsheet--night";
 
 @layer vetools {
+	// region Move the dice roller to the left by default, as the buttons of the character sheet are on the right
+	.ve-rollbox-mode--default .ve-charbuilder-view--sheet {
+		.rollbox-min {
+			right: unset;
+			left: 7px;
+		}
+
+		.rollbox {
+			right: unset;
+			left: 1em;
+		}
+	}
+	// endregion
+
 	@media screen and (width <= #{vars.$width-screen-md}) {
 		.viewport-wrapper {
 			bottom: 0;

@@ -284,6 +284,7 @@ class CharBuilderPage {
 		this._wrpHome.classList.toggle("ve-hidden", view !== this.constructor._VIEW_HOME);
 		this._wrpWizard.classList.toggle("ve-hidden", view !== this.constructor._VIEW_WIZARD);
 		this._wrpSheet.classList.toggle("ve-hidden", view !== this.constructor._VIEW_SHEET);
+		document.body.classList.toggle("ve-charbuilder-view--sheet", view === this.constructor._VIEW_SHEET);
 		this._doUpdatePageTitle();
 		if (isChanged) CharBuilderUtil.getScrollParent(this._wrpHome).scrollTop = 0;
 	}

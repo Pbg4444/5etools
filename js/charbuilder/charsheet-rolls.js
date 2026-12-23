@@ -86,7 +86,7 @@ export class CharSheetRolls {
 				isResultUsed: true,
 				fnGetMessage: natural => {
 					const res = getOut(natural);
-					return `${ptBonus ? `${ptBonus.qq()} = <b>${res.total}</b>: ` : ""}${fnGetHtmlResult(res)}`;
+					return [ptBonus ? `${ptBonus.qq()} = <b>${res.total}</b>` : "", fnGetHtmlResult(res)].filter(Boolean).join(": ");
 				},
 			},
 		);
