@@ -562,7 +562,9 @@
 				flex-wrap: nowrap !important;
 				overflow-x: auto;
 				scrollbar-width: none;
-				padding-bottom: 2px;
+				// Leave space for the hover glow of buttons
+				margin: -2px;
+				padding: 2px;
 			}
 
 			&__nav-btn {

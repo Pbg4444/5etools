@@ -90,6 +90,11 @@
 				background-color: vars--night.$rgb-border-grey--night;
 			}
 
+			// Avoid cutting off the glow in the scrollable tab bar
+			&__tab:hover {
+				box-shadow: inset 0 0 1px 1px #888;
+			}
+
 			// Avoid the day-mode red fill, which clashes with the gold accents
 			&__tab.ve-active,
 			&__tab.ve-active:hover,

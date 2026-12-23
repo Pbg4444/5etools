@@ -104,6 +104,12 @@
 	// endregion
 
 	// region Character sheet
+	// Leave space for the hover glow of buttons at the edges
+	.ve-charsheet__wrp-scroll {
+		margin: 0 -2px;
+		padding: 0 2px;
+	}
+
 	.ve-charsheet {
 		gap: 8px;
 		padding-bottom: 16px;
@@ -156,15 +162,16 @@
 		&__btn-level-ready {
 			box-shadow: 0 0 0 2px vars.$rgb-alert-text-success;
 		}
-
-		&__cb-xp {
-			min-height: 30px;
-		}
 		// endregion
 
 		&__header-actions {
 			align-items: flex-end;
-			gap: 2px;
+
+			// Keep the buttons in place if the header grows while editing
+			@media screen and (width > #{vars.$width-screen-md}) {
+				align-self: flex-start;
+				margin-top: 15px;
+			}
 		}
 
 		&__header-btns {
@@ -210,20 +217,14 @@
 			min-width: 6.6em;
 		}
 
-		&__sel-entity {
-			max-width: 220px;
+		&__header-meta {
+			gap: 2px 12px;
 		}
 
-		&__edit-entities {
-			gap: 6px 12px;
-		}
-
-		&__edit-entity {
-			width: 200px;
-
-			&:has(.ve-charsheet__cb-xp) {
-				width: auto;
-			}
+		&__sel-alignment {
+			max-width: 150px;
+			// Avoid making the header taller while editing
+			margin: -2px 0 -4px;
 		}
 
 		&__edit-banner {
@@ -995,6 +996,15 @@
 			&__header-actions {
 				align-items: stretch;
 				width: 100%;
+			}
+
+			// Fit the edit controls on one line
+			&__header-meta:has(.ve-charsheet__sel-alignment) {
+				flex-wrap: nowrap !important;
+
+				> .ve-muted {
+					display: none;
+				}
 			}
 
 			&__header-btns {

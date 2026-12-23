@@ -122,7 +122,7 @@ export class CharSheetUi {
 	render (parent) {
 		this._wrpSheet = veT`<div class="ve-flex-col ve-w-100"></div>`;
 		// Allow the page to scroll, rather than this element
-		this._wrpScroll = veT`<div class="ve-flex-col ve-w-100 ve-min-w-0 ve-overflow-x-hidden ve-charbuilder-grow ve-charsheet__wrp-scroll">${this._wrpSheet}</div>`;
+		this._wrpScroll = veT`<div class="ve-flex-col ve-min-w-0 ve-overflow-x-hidden ve-charbuilder-grow ve-charsheet__wrp-scroll">${this._wrpSheet}</div>`;
 		veT(parent)`${this._wrpScroll}`;
 
 		this._ui.addHookAllCharacter(() => {
@@ -193,7 +193,7 @@ export class CharSheetUi {
 
 		veT(this._wrpSheet)`<div class="ve-flex-col ve-charsheet ${s.isDeceased ? "ve-charsheet--deceased" : ""}">
 			${this._render_getHeader(s)}
-			${this._isEdit ? this._render_getEditBanner(s) : null}
+			${this._isEdit ? this._render_getEditBanner() : null}
 			<div class="ve-charsheet__top">
 				${this._render_getAbilities(s)}
 				${this._render_getTopStats(s)}
@@ -328,7 +328,10 @@ export class CharSheetUi {
 						${s.isDeceased ? `<span class="ve-charbuilder-sheet__deceased ve-small ve-ml-2 ve-no-shrink"><span class="fas fa-skull ve-mr-1"></span>Deceased</span>` : ""}
 					</div>
 					<div class="ve-small">Level ${s.totalLevel || 0} \u2014 ${this._getClassLineHtml(s)}</div>
-					${metaParts.length ? `<div class="ve-small ve-muted">${metaParts.join(" \u00B7 ")}</div>` : ""}
+					${this._isEdit || metaParts.length ? veT`<div class="ve-flex-v-center ve-flex-wrap ve-small ve-charsheet__header-meta">
+						${metaParts.length ? `<div class="ve-muted">${metaParts.join(" \u00B7 ")}</div>` : ""}
+						${this._isEdit ? this._render_getHeaderEditControls(s) : null}
+					</div>` : ""}
 					${xpMeta ? this._render_getXp(xpMeta) : ""}
 				</div>
 			</div>
@@ -369,47 +372,48 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	_render_getEditBanner (s) {
-		return veT`<div class="ve-flex-col ve-charsheet__edit-banner ve-print__hidden">
-			<div class="ve-flex-v-center ve-flex-wrap">
-				<span class="fas fa-pen ve-mr-2"></span>
-				<span>Editing: change scores, proficiencies, bonuses and features directly on the sheet. Use <b>Level Up</b> to add levels.</span>
-			</div>
-			${this._render_getEditEntities(s)}
-		</div>`;
-	}
-
-	_render_getEditEntities (s) {
+	_render_getHeaderEditControls (s) {
 		const selAlignment = CharBuilderStepBase.getSelSearchable({
-			values: ["L G", "N G", "C G", "L N", "N", "C N", "L E", "N E", "C E", "U"].map(it => it.replace(/ /g, "")),
+			values: ["LG", "NG", "CG", "LN", "N", "CN", "LE", "NE", "CE", "U"],
 			value: s.alignment,
 			fnDisplay: it => CharBuilderUtil.getAlignmentDisplay(it),
 			nullDisplay: "(No alignment)",
-			clazz: "ve-charsheet__sel-entity",
+			clazz: "ve-charsheet__sel-alignment",
 			fnChange: it => this._state.alignment = it,
 		});
 
-		const cbXpInput = veT`<input type="checkbox" class="ve-mr-1">`;
-		cbXpInput.checked = !!this._state.isXpLeveling;
-		cbXpInput.vee.onn("change", () => {
-			this._isRenderPending = true;
-			this._state.isXpLeveling = cbXpInput.checked;
-			if (cbXpInput.checked && s.totalLevel && (this._state.xp || 0) < CharBuilderUtil.getXpForLevel(s.totalLevel)) this._state.xp = CharBuilderUtil.getXpForLevel(s.totalLevel);
-		});
-		const cbDeceasedInput = veT`<input type="checkbox" class="ve-mr-1">`;
-		cbDeceasedInput.checked = !!s.isDeceased;
-		cbDeceasedInput.vee.onn("change", () => {
-			this._isRenderPending = true;
-			this._state.isDeceased = cbDeceasedInput.checked;
-		});
-		const cbDeceased = veT`<label class="ve-flex-v-center ve-mb-0 ve-clickable ve-charsheet__cb-xp">${cbDeceasedInput}<span>Deceased</span></label>`;
+		const getCb = ({text, title = "", isChecked, fnChange}) => {
+			const cb = veT`<input type="checkbox" class="ve-mr-1">`
+				.vee.onn("change", () => {
+					this._isRenderPending = true;
+					fnChange(cb.checked);
+				});
+			cb.checked = !!isChecked;
+			return veT`<label class="ve-flex-v-center ve-mb-0 ve-clickable ve-no-wrap" title="${title}">${cb}${text}</label>`;
+		};
 
-		const cbXp = veT`<label class="ve-flex-v-center ve-mb-0 ve-clickable ve-charsheet__cb-xp" title="Track experience points, and level up once you have enough of them. When off, you level up whenever your group does (milestones).">${cbXpInput}<span>Use XP</span></label>`;
+		const cbXp = getCb({
+			text: "Use XP",
+			title: "Track experience points, and level up once you have enough of them. When off, you level up whenever your group does (milestones).",
+			isChecked: this._state.isXpLeveling,
+			fnChange: isChecked => {
+				this._state.isXpLeveling = isChecked;
+				if (isChecked && s.totalLevel) this._state.xp = Math.max(this._state.xp || 0, CharBuilderUtil.getXpForLevel(s.totalLevel));
+			},
+		});
+		const cbDeceased = getCb({
+			text: "Deceased",
+			isChecked: s.isDeceased,
+			fnChange: isChecked => this._state.isDeceased = isChecked,
+		});
 
-		return veT`<div class="ve-flex ve-flex-wrap ve-charsheet__edit-entities ve-mt-1">
-			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Alignment</span>${selAlignment}</div>
-			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Leveling</span>${cbXp}</div>
-			<div class="ve-flex-col ve-small ve-charsheet__edit-entity"><span class="ve-muted">Status</span>${cbDeceased}</div>
+		return [selAlignment, cbXp, cbDeceased];
+	}
+
+	_render_getEditBanner () {
+		return veT`<div class="ve-flex-v-center ve-charsheet__edit-banner ve-print__hidden">
+			<span class="fas fa-pen ve-mr-2"></span>
+			<span>Editing: change scores, proficiencies, bonuses and features directly on the sheet. Use <b>Level Up</b> to add levels.</span>
 		</div>`;
 	}
 
