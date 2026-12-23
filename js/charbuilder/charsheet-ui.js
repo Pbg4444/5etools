@@ -607,7 +607,8 @@ export class CharSheetUi {
 		if (hp.isForm) return this._setHpInUse(hp, hp.current + amount);
 		this._ui.proxyAssignSimple("state", {
 			hpCurrent: hp.current + amount >= hp.max ? null : hp.current + amount,
-			...(hp.current === 0 ? {deathSaveSuccesses: 0, deathSaveFailures: 0} : {}),
+			deathSaveSuccesses: 0,
+			deathSaveFailures: 0,
 		});
 	}
 
@@ -871,7 +872,7 @@ export class CharSheetUi {
 		const isSettled = successes >= 3 || failures >= 3;
 		const titleRoll = isSettled
 			? "No more death saving throws to make"
-			: `Roll a death saving throw${s.hp.current ? "" : ", and mark its result"}. SHIFT to roll with advantage, CTRL to roll with disadvantage.`;
+			: `Roll a death saving throw, and mark its result. SHIFT to roll with advantage, CTRL to roll with disadvantage.`;
 		const btnRoll = veT`<button class="ve-btn ve-btn-default ve-btn-xxs ve-print__hidden" title="${titleRoll}"><span class="fas fa-dice-d20 ve-mr-1"></span>Roll</button>`
 			.vee.onn("click", evt => this._pRollDeathSave({s, evt}));
 		if (isSettled) btnRoll.vee.attr("disabled", true);
@@ -883,11 +884,12 @@ export class CharSheetUi {
 		</div>`;
 	}
 
-	/** Roll a death saving throw, marking the result if at 0 hit points. */
+	/** Roll a death saving throw, and mark the result. */
 	async _pRollDeathSave ({s, evt}) {
 		const getOutcome = ({natural, total}) => {
-			if (natural === 20) return {text: "<b>natural 20</b>: you regain 1 hit point", patch: {hpCurrent: 1, deathSaveSuccesses: 0, deathSaveFailures: 0}};
-			const {deathSaveSuccesses: successes, deathSaveFailures: failures} = s.play;
+			if (natural === 20) return {text: "<b>natural 20</b>: you regain 1 hit point", patch: {...(this._state.hpCurrent === 0 ? {hpCurrent: 1} : {}), deathSaveSuccesses: 0, deathSaveFailures: 0}};
+			// Use the current state, as this may have changed since the sheet was rendered
+			const {deathSaveSuccesses: successes, deathSaveFailures: failures} = this._state;
 			if (natural === 1) return {text: "<b>natural 1</b>: two failures", patch: {deathSaveFailures: Math.min(3, failures + 2)}};
 			if (total >= 10) return {text: "success", patch: {deathSaveSuccesses: Math.min(3, successes + 1)}};
 			return {text: "failure", patch: {deathSaveFailures: Math.min(3, failures + 1)}};
@@ -901,8 +903,7 @@ export class CharSheetUi {
 			evt,
 			fnGetHtmlResult: res => getOutcome(res).text,
 		});
-		if (!res || s.hp.current > 0) return;
-		this._ui.proxyAssignSimple("state", getOutcome(res).patch);
+		if (res) this._ui.proxyAssignSimple("state", getOutcome(res).patch);
 	}
 
 	// endregion
@@ -1877,11 +1878,11 @@ export class CharSheetUi {
 						const healed = Math.max(this._isRules2024() ? 1 : 0, roll + conMod);
 						const nxtCurrent = Math.min(sCur.hp.max, sCur.hp.current + healed);
 						// Regaining hit points resets death saving throws
-						const isRevived = sCur.hp.current === 0 && nxtCurrent > 0;
+						const isHealed = nxtCurrent > sCur.hp.current;
 						this._ui.proxyAssignSimple("state", {
 							hitDiceSpent: {...this._state.hitDiceSpent, [pool.faces]: poolCur.spent + 1},
 							hpCurrent: nxtCurrent >= sCur.hp.max ? null : nxtCurrent,
-							...(isRevived ? {deathSaveSuccesses: 0, deathSaveFailures: 0} : {}),
+							...(isHealed ? {deathSaveSuccesses: 0, deathSaveFailures: 0} : {}),
 						});
 						veT`<div>Rolled 1d${pool.faces} (${roll}) ${conMod >= 0 ? "+" : "\u2212"} ${Math.abs(conMod)} = <b>${healed}</b> hit points regained.</div>`.vee.appendTo(wrpLog);
 						renderPools();
