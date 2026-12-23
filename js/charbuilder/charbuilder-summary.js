@@ -354,7 +354,7 @@ export class CharBuilderSummary {
 		"survivalist": {count: 0, fixed: ["nature", "survival"]},
 	};
 
-	/** @return {{sources: Array<{key: string, label: string, count: number, fixed: string[], group: string, classIx: ?number}>, cntChoosable: number, fixed: string[]}} */
+	/** @return {{sources: Array<{key: string, label: string, count: number, fixed: string[], group: string, classIx: ?number}>, fixed: string[]}} */
 	getExpertiseMeta () {
 		const sources = [];
 
@@ -392,7 +392,6 @@ export class CharBuilderSummary {
 
 		return {
 			sources,
-			cntChoosable: sources.map(it => it.count).sum(),
 			fixed: [...new Set(sources.flatMap(it => it.fixed))],
 		};
 	}

@@ -594,14 +594,10 @@ export class CharBuilderPdf {
 		const {text, checks, warnings} = this.getFieldValues(ui, sheetType);
 
 		const fieldsByName = Object.fromEntries(form.getFields().map(field => [field.getName(), field]));
-		const missing = [];
 		const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
 
 		Object.entries(text).forEach(([name, value]) => {
 			const field = fieldsByName[name];
-			if (!field) return missing.push(name);
-			if (!(field instanceof PDFLib.PDFTextField)) return;
-
 			let str = this._getSafeText(value);
 			const maxLen = field.getMaxLength?.();
 			if (maxLen) str = str.slice(0, maxLen);
@@ -619,17 +615,9 @@ export class CharBuilderPdf {
 		});
 
 		Object.entries(checks).forEach(([name, isChecked]) => {
-			const field = fieldsByName[name];
-			if (!field) return missing.push(name);
-			if (!(field instanceof PDFLib.PDFCheckBox)) return;
-			if (isChecked) field.check();
-			else field.uncheck();
+			if (isChecked) fieldsByName[name].check();
+			else fieldsByName[name].uncheck();
 		});
-
-		if (missing.length) {
-			// eslint-disable-next-line no-console
-			console.warn(`Character sheet fields not found: ${missing.join(", ")}`);
-		}
 
 		const bytes = await doc.save({updateFieldAppearances: false});
 		return {bytes, warnings};

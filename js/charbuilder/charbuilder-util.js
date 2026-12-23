@@ -49,7 +49,7 @@ export class CharBuilderUtil {
 		return ~ixNext ? Math.max(1, ixNext) : this.MAX_LEVEL;
 	}
 
-	/** @return {{xp: number, xpLevel: number, xpCur: number, xpNext: ?number, progress: number, isLevelUpAvailable: boolean, isBelowLevel: boolean}} */
+	/** @return {{xp: number, xpLevel: number, xpNext: ?number, progress: number, isLevelUpAvailable: boolean, isBelowLevel: boolean}} */
 	static getXpMeta (xp, totalLevel) {
 		xp = Math.max(0, xp || 0);
 		const xpLevel = this.getLevelForXp(xp);
@@ -58,7 +58,6 @@ export class CharBuilderUtil {
 		return {
 			xp,
 			xpLevel,
-			xpCur,
 			xpNext,
 			progress: xpNext == null ? 1 : (xp - xpCur) / (xpNext - xpCur),
 			isLevelUpAvailable: !!totalLevel && xpLevel > totalLevel,
@@ -706,7 +705,7 @@ export class CharBuilderUtil {
 	 * @param [isNoArmor] If armor gives no benefit, e.g. for a Tortle.
 	 * @param [bonusSources] Breakdown of the bonus for display, as `[{name, bonus}]`.
 	 * @param [acMin] Minimum AC before bonuses (e.g. from Barkskin), as `{name, ac}`.
-	 * @return {{ac: number, armor: ?object, shield: ?object, isUnarmored: boolean, unarmoredDefenseAbilities?: string[], unarmoredDefenseName?: string, bonusArmored?: number, bonus: number, bonusSources: Array, acMinName: ?string}}
+	 * @return {{ac: number, armor: ?object, shield: ?object, unarmoredDefenseAbilities?: string[], unarmoredDefenseName?: string, bonusArmored?: number, bonus: number, bonusSources: Array, acMinName: ?string}}
 	 */
 	static getArmorClass ({items, abilityMods, unarmoredDefenses = [], bonus = 0, bonusArmored = 0, dexMaxMedium = null, isNoArmor = false, bonusSources = [], acMin = null}) {
 		const dexMod = abilityMods.dex || 0;
@@ -719,8 +718,8 @@ export class CharBuilderUtil {
 		const shieldAc = shield ? (shield.ac || 0) + (Number(shield.bonusAc) || 0) : 0;
 
 		const candidates = [
-			{ac: 10 + dexMod + shieldAc, armor: null, shield, isUnarmored: true},
-			...armors.map(armor => ({ac: this._getArmorAc({armor, dexMod, dexMaxMedium}) + shieldAc + bonusArmored, armor, shield, isUnarmored: false, bonusArmored: bonusArmored || undefined})),
+			{ac: 10 + dexMod + shieldAc, armor: null, shield},
+			...armors.map(armor => ({ac: this._getArmorAc({armor, dexMod, dexMaxMedium}) + shieldAc + bonusArmored, armor, shield, bonusArmored: bonusArmored || undefined})),
 			...unarmoredDefenses
 				// Shields disable unarmored defenses which forbid them
 				.filter(({isNoShield}) => !isNoShield || !shield)
@@ -730,7 +729,6 @@ export class CharBuilderUtil {
 						ac: base + (isDex ? dexMod : 0) + fromAbils + shieldAc,
 						armor: null,
 						shield,
-						isUnarmored: true,
 						unarmoredDefenseAbilities: abilities,
 						unarmoredDefenseName: name,
 					};

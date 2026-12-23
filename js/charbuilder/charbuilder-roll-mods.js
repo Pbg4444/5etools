@@ -80,7 +80,7 @@ export class CharBuilderRollMods {
 		unconscious: [["fail", "save:str", "save:dex"]],
 	};
 
-	/** @return {{isIncapacitated: boolean, speedZeroReasons: string[], speedPenalty: number, isSpeedHalved: boolean, isHpMaxHalved: boolean, isDead: boolean}} */
+	/** @return {{isIncapacitated: boolean, speedZeroReasons: string[], speedPenalty: number, isSpeedHalved: boolean, isHpMaxHalved: boolean}} */
 	addConditions ({conditions, exhaustion, isRules2024}) {
 		conditions.forEach(cond => {
 			(this.constructor._CONDITION_TO_MODS[cond] || []).forEach(([type, ...rolls]) => this.add({type, rolls, reason: cond.toTitleCase()}));
@@ -111,7 +111,6 @@ export class CharBuilderRollMods {
 			speedPenalty: isRules2024 ? 5 * exhaustion : 0,
 			isSpeedHalved: !isRules2024 && exhaustion >= 2,
 			isHpMaxHalved: !isRules2024 && exhaustion >= 4,
-			isDead: exhaustion >= 6,
 		};
 	}
 
