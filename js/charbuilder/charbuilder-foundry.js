@@ -330,7 +330,7 @@ export class CharBuilderFoundry {
 			quantity,
 			weight: {value: Number(item.weight) || 0, units: "lb"},
 			price: this._getPrice(item.value),
-			rarity: item.rarity && !["none", "unknown", "unknown (magic)"].includes(item.rarity) ? item.rarity.replace(/\s+/g, "") : "",
+			rarity: item.rarity && !["none", "unknown", "unknown (magic)", "varies"].includes(item.rarity) ? item.rarity.toCamelCase() : "",
 			identified: true,
 			...(CharBuilderItemEffects.isAttunable(item)
 				? {attunement: CharBuilderItemEffects.isAttunementNeeded(item) ? "required" : "optional", attuned: !!isAttuned}
@@ -1162,9 +1162,9 @@ export class CharBuilderFoundry {
 		const getStr = val => typeof val === "string" ? val : (val?.value || "");
 		const htmlToText = html => {
 			if (!html) return "";
-			const ele = document.createElement("div");
-			ele.innerHTML = html.replace(/<\/(p|div|h\d|li)>/gi, "$&\n\n").replace(/<br\s*\/?>/gi, "\n");
-			return ele.textContent.replace(/\n{3,}/g, "\n\n").trim();
+			const htmlSpaced = `${html}`.replace(/<\/(p|div|h\d|li)>/gi, "$&\n\n").replace(/<br\s*\/?>/gi, "\n");
+			// Avoid running any scripts, or loading any images
+			return new DOMParser().parseFromString(htmlSpaced, "text/html").body.textContent.replace(/\n{3,}/g, "\n\n").trim();
 		};
 
 		const alignment = maps.ALIGNMENT_TO_ABV[`${getStr(details.alignment)}`.toLowerCase().trim()] || null;

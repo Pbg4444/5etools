@@ -78,7 +78,8 @@ export class CharSheetCreatures {
 			...companions.map(async it => {
 				const key = this.constructor._getScaledKey(it, s);
 				const mon = await CharBuilderCreatures.pLoad(it.uid);
-				this._scaled[it.id] = {key, mon: mon ? await CharBuilderCreatures.pGetScaled(mon, {s, spellLevel: it.level}) : null};
+				this._scaled[it.id] = {key, mon};
+				if (mon) this._scaled[it.id].mon = await CharBuilderCreatures.pGetScaled(mon, {s, spellLevel: it.level});
 			}),
 		])
 			.finally(() => {

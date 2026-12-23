@@ -44,6 +44,7 @@ export class CharBuilderSavedState {
 		const typed = this.getOfDefaultTypes(state, defaults);
 		const out = Object.fromEntries(Object.keys(defaults).map(k => [k, typed[k]]));
 		["classes", "customItems", "featuresCustom", "counters"].forEach(k => out[k] = this._getObjects(out[k]));
+		out.classes = out.classes.map(it => ({...it, level: this._getNumber(it.level, 1)}));
 		["conditions", "wildShapeForms"].forEach(k => out[k] = this._getStrings(out[k]));
 		["usesSpent", "usesRestsLeft"].forEach(k => out[k] = this._getNumbers(out[k]));
 		out.concentrationDcs = out.concentrationDcs.map(it => this._getNumber(it)).filter(Boolean);

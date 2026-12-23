@@ -183,15 +183,11 @@ export class CharBuilderStepOverview extends CharBuilderStepBase {
 	}
 
 	_render_getProficiencies (s) {
-		const senses = [
-			s.darkvision ? `Darkvision ${s.darkvision} ft.` : null,
-			s.size ? `Size: ${Parser.sizeAbvToFull(s.size)}` : null,
-		].filter(Boolean);
-
 		return veT`<div class="ve-flex-col ve-charbuilder-sheet__box ve-mb-2">
 			<div class="ve-charbuilder-sheet__box-title">Proficiencies &amp; Traits</div>
 			${CharBuilderProfUi.getHtmlProficiencies(s)}
-			${senses.length ? `<div class="ve-mb-1"><b>Senses:</b> ${senses.join(", ")}</div>` : ""}
+			${s.darkvision ? `<div class="ve-mb-1"><b>Senses:</b> Darkvision ${s.darkvision} ft.</div>` : ""}
+			${s.size ? `<div class="ve-mb-1"><b>Size:</b> ${Parser.sizeAbvToFull(s.size)}</div>` : ""}
 			${CharBuilderProfUi.getHtmlDefenses(s)}
 		</div>`;
 	}
