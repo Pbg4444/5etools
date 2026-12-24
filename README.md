@@ -2,7 +2,7 @@
 
 A character builder and playable character sheet for D&D 5e, added to a copy of [5etools](https://5e.tools). It works with both the 2014 and 2024 rules, and runs in your browser with no account needed.
 
-**[Open the Character Builder](https://5e.pbg4444.eu)**
+**[Open the Character Builder](https://5e.pbg4444.eu/charbuilder.html)**
 
 ## Making a character
 
